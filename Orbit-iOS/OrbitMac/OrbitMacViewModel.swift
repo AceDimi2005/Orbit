@@ -140,7 +140,10 @@ final class OrbitMacViewModel: ObservableObject {
     @Published var fileTotal = 0
     @Published var fileTruncated = false
     @Published var fileSearch = ""
-    @Published var fileSort: MacFileSort = .name
+    /// Name / date / size / kind, direction and folders first; kept between launches.
+    @Published var fileSort: OrbitFileSorting = OrbitFileSorting(rawValue: UserDefaults.standard.string(forKey: "mac.files.sorting.v1") ?? "") ?? .standard {
+        didSet { if fileSort != oldValue { UserDefaults.standard.set(fileSort.rawValue, forKey: "mac.files.sorting.v1") } }
+    }
     @Published var isLoadingFiles = false
     @Published var filesError: String?
     @Published var filesNotice: String?

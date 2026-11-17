@@ -65,6 +65,99 @@ class FileAPITests(unittest.TestCase):
         response = self.client.get("/api/files/list", params={"path": str(self.root), "search": "ALPHA"})
         self.assertEqual(response.json()["total"], 1)
 
+    def _sorted_names(self, **params):
+        response = self.client.get("/api/files/list", params={"path": str(self.root), **params})
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        return [row["name"] for row in value["entries"]], value["sorting"]
+
+    def _sorting_fixture(self):
+        (self.root / "Photos").mkdir()
+        (self.root / "archive").mkdir()
+        for name, size, age in (("b.txt", 30, 300), ("A.pdf", 10, 100), ("c.jpg", 20, 200),
+                                ("d.txt", 20, 400), ("README", 5, 500)):
+            path = self.root / name
+            path.write_bytes(b"x" * size)
+            stamp = time.time() - age * 60
+            os.utime(path, (stamp, stamp))
+        for index, name in enumerate(("Photos", "archive")):
+            stamp = time.time() - (50 + index * 1000) * 60
+            os.utime(self.root / name, (stamp, stamp))
+
+    def test_listing_sorts_by_every_key_in_both_directions(self):
+        self._sorting_fixture()
+        names, sorting = self._sorted_names(sortBy="name", order="asc")
+        self.assertEqual(names, ["archive", "Photos", "A.pdf", "b.txt", "c.jpg", "d.txt", "README"])
+        self.assertEqual(sorting, {"by": "name", "order": "asc", "foldersFirst": True})
+        names, _ = self._sorted_names(sortBy="name", order="desc")
+        self.assertEqual(names, ["Photos", "archive", "README", "d.txt", "c.jpg", "b.txt", "A.pdf"])
+        names, sorting = self._sorted_names(sortBy="modified", order="desc")
+        self.assertEqual(names, ["Photos", "archive", "A.pdf", "c.jpg", "b.txt", "d.txt", "README"])
+        names, _ = self._sorted_names(sortBy="modified", order="asc")
+        self.assertEqual(names, ["archive", "Photos", "README", "d.txt", "b.txt", "c.jpg", "A.pdf"])
+        # Equal sizes keep A to Z by name in both directions.
+        names, _ = self._sorted_names(sortBy="size", order="desc")
+        self.assertEqual(names, ["archive", "Photos", "b.txt", "c.jpg", "d.txt", "A.pdf", "README"])
+        names, _ = self._sorted_names(sortBy="size", order="asc")
+        self.assertEqual(names, ["archive", "Photos", "README", "A.pdf", "c.jpg", "d.txt", "b.txt"])
+        names, sorting = self._sorted_names(sortBy="kind", order="asc")
+        self.assertEqual(names, ["archive", "Photos", "README", "c.jpg", "A.pdf", "b.txt", "d.txt"])
+        self.assertEqual(sorting["by"], "kind")
+        names, _ = self._sorted_names(sortBy="kind", order="desc")
+        self.assertEqual(names, ["archive", "Photos", "b.txt", "d.txt", "A.pdf", "c.jpg", "README"])
+
+    def test_listing_can_mix_folders_with_files(self):
+        self._sorting_fixture()
+        names, sorting = self._sorted_names(sortBy="name", order="asc", foldersFirst="false")
+        self.assertEqual(names, ["A.pdf", "archive", "b.txt", "c.jpg", "d.txt", "Photos", "README"])
+        self.assertFalse(sorting["foldersFirst"])
+        # Folders have no size: smallest when mixed in.
+        names, _ = self._sorted_names(sortBy="size", order="desc", foldersFirst="false")
+        self.assertEqual(names[-2:], ["archive", "Photos"])
+        names, _ = self._sorted_names(sortBy="modified", order="desc", foldersFirst="false")
+        self.assertEqual(names[0], "Photos")
+        self.assertEqual(names[-1], "archive")
+
+    def test_listing_defaults_and_legacy_sort_parameter(self):
+        self._sorting_fixture()
+        # Apps up to 1.1 send only "sort": size stays largest first, date newest first.
+        names, sorting = self._sorted_names(sort="size")
+        self.assertEqual(names[2:4], ["b.txt", "c.jpg"])
+        self.assertEqual(sorting, {"by": "size", "order": "desc", "foldersFirst": True})
+        _, sorting = self._sorted_names(sort="modified")
+        self.assertEqual(sorting["order"], "desc")
+        _, sorting = self._sorted_names()
+        self.assertEqual(sorting, {"by": "name", "order": "asc", "foldersFirst": True})
+        # New apps also send the legacy key for older companions; sortBy wins here.
+        names, sorting = self._sorted_names(sort="name", sortBy="kind", order="desc")
+        self.assertEqual(sorting["by"], "kind")
+        for bad in ({"sortBy": "colour"}, {"order": "up"}, {"sort": "random"}):
+            with self.subTest(params=bad):
+                response = self.client.get("/api/files/list", params={"path": str(self.root), **bad})
+                self.assertEqual(response.status_code, 422)
+
+    def test_sorted_pages_follow_the_chosen_order(self):
+        for index in range(7):
+            path = self.root / f"file{index}.bin"
+            path.write_bytes(b"x" * (index + 1))
+        first = self.client.get("/api/files/list", params={"path": str(self.root), "sortBy": "size", "order": "asc", "limit": 3}).json()
+        second = self.client.get("/api/files/list", params={"path": str(self.root), "sortBy": "size", "order": "asc", "limit": 3, "offset": 3}).json()
+        self.assertEqual([row["sizeBytes"] for row in first["entries"] + second["entries"]], [1, 2, 3, 4, 5, 6])
+
+    def test_folder_tree_upload_with_mkdir_and_numbered_top_folder(self):
+        """What the apps do for "Upload Folder": mkdir the top folder (409 → "Name (2)"), then subfolders, then files."""
+        (self.root / "Trip").mkdir()
+        response = self.client.post("/api/files/mkdir", json={"parent": str(self.root), "name": "Trip"})
+        self.assertEqual(response.status_code, 409)
+        response = self.client.post("/api/files/mkdir", json={"parent": str(self.root), "name": "Trip (2)"})
+        self.assertEqual(response.status_code, 200)
+        top = response.json()["path"]
+        nested = self.client.post("/api/files/mkdir", json={"parent": top, "name": "Day 1"}).json()["path"]
+        response = self.client.post("/api/files/upload", params={"directory": nested, "name": "photo.jpg"}, content=b"jpeg")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual((self.root / "Trip (2)" / "Day 1" / "photo.jpg").read_bytes(), b"jpeg")
+        self.assertEqual(list((self.root / "Trip").iterdir()), [])
+
     def test_preview_metadata_bound_does_not_restrict_regular_download(self):
         for name, size in (("small.txt", 3), ("boundary.pdf", files.MAX_PREVIEW_BYTES),
                            ("large.pdf", files.MAX_PREVIEW_BYTES + 1), ("unknown.bin", 3)):

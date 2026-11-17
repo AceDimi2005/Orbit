@@ -228,14 +228,37 @@ extension OrbitAPIClient {
     }
 }
 
+extension OrbitAPIClient {
+    /// Creates the folder `name` inside `parent` on the PC (`POST /api/files/mkdir`). When the name is
+    /// taken (HTTP 409) the next free "Name (2)", "Name (3)"… is used, like files. Returns the PC path of
+    /// the new folder and the name it got.
+    func createFolderAvoidingConflicts(parent: String, name: String) async throws -> (path: String, name: String) {
+        struct Request: Encodable { let parent: String; let name: String }
+        struct Reply: Decodable { let path: String? }
+        var attempt = 1
+        while true {
+            let candidate = OrbitFileNames.numbered(name, attempt: attempt, isFolder: true)
+            do {
+                let reply: Reply = try await send(path: "/api/files/mkdir", body: Request(parent: parent, name: candidate))
+                let separator = parent.hasSuffix("\\") || parent.hasSuffix("/") ? "" : (parent.contains("\\") ? "\\" : "/")
+                return (reply.path.flatMap { $0.isEmpty ? nil : $0 } ?? parent + separator + candidate, candidate)
+            } catch let error as OrbitError where error.statusCode == 409 && attempt < 200 {
+                attempt += 1
+            }
+        }
+    }
+}
+
 /// File names the Windows companion accepts.
 enum OrbitFileNames {
     private static let reserved: Set<String> = Set(["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
         + (1...9).map { "COM\($0)" } + (1...9).map { "LPT\($0)" })
 
     /// "IMG_0001.jpg" → attempt 2: "IMG_0001 (2).jpg".
-    static func numbered(_ name: String, attempt: Int) -> String {
+    /// Folders number the whole name: "My.Project" → "My.Project (2)".
+    static func numbered(_ name: String, attempt: Int, isFolder: Bool = false) -> String {
         guard attempt > 1 else { return name }
+        if isFolder { return "\(name) (\(attempt))" }
         let ext = (name as NSString).pathExtension
         let base = ext.isEmpty ? name : (name as NSString).deletingPathExtension
         return ext.isEmpty ? "\(base) (\(attempt))" : "\(base) (\(attempt)).\(ext)"

@@ -460,9 +460,11 @@ extension OrbitMacViewModel {
         do {
             let apiClient = try client()
             if let requestedPath {
-                let page: MacFilePage = try await apiClient.get(path: "/api/files/list", query: ["path": requestedPath, "search": requestedSearch, "sort": requestedSort.rawValue])
+                var query = requestedSort.listQuery
+                query["path"] = requestedPath; query["search"] = requestedSearch
+                let page: MacFilePage = try await apiClient.get(path: "/api/files/list", query: query)
                 guard version == generation, filePath == requestedPath, fileSearch == requestedSearch, fileSort == requestedSort else { return }
-                fileEntries = page.entries
+                fileEntries = requestedSort.isApplied(by: page.sorting) ? page.entries : requestedSort.sorted(page.entries)
                 fileParentPath = page.parentPath
                 fileTotal = page.total
                 fileTruncated = page.truncated == true
@@ -485,10 +487,14 @@ extension OrbitMacViewModel {
         isLoadingFiles = true
         defer { if version == generation { isLoadingFiles = false } }
         do {
-            let page: MacFilePage = try await client().get(path: "/api/files/list", query: ["path": path, "search": requestedSearch, "sort": requestedSort.rawValue, "offset": String(fileEntries.count)])
+            var query = requestedSort.listQuery
+            query["path"] = path; query["search"] = requestedSearch; query["offset"] = String(fileEntries.count)
+            let page: MacFilePage = try await client().get(path: "/api/files/list", query: query)
             guard version == generation, filePath == path, fileSearch == requestedSearch, fileSort == requestedSort else { return }
             let existing = Set(fileEntries.map(\.path))
             fileEntries += page.entries.filter { !existing.contains($0.path) }
+            // An older companion pages in its own order: keep what is loaded in the chosen order.
+            if !requestedSort.isApplied(by: page.sorting) { fileEntries = requestedSort.sorted(fileEntries) }
             fileTotal = page.total
         } catch {
             guard version == generation, filePath == path, fileSearch == requestedSearch, fileSort == requestedSort else { return }
@@ -633,46 +639,90 @@ extension OrbitMacViewModel {
         return candidate
     }
 
-    /// Uploads local files into the current PC folder.
-    func upload(_ urls: [URL]) async {
-        guard filesEnabled, let directory = filePath, !urls.isEmpty, transfer == nil else { return }
+    /// Picks a new listing order and reloads the folder.
+    func setFileSort(_ sorting: OrbitFileSorting) {
+        guard sorting != fileSort else { return }
+        fileSort = sorting
+        Task { await refreshFiles() }
+    }
+
+    /// Starts a download the Cancel button of the transfer bar can stop.
+    func startDownload(_ entries: [MacFileEntry], to directory: URL) {
+        guard transfer == nil else { return }
+        transferTask = Task { await download(entries, to: directory, revealInFinder: true) }
+    }
+
+    /// Opens a PC file with this Mac's default app (downloaded to a temporary folder first); cancellable.
+    func startOpening(_ entry: MacFileEntry) {
+        guard transfer == nil else { return }
+        transferTask = Task { await openWithDefaultApp(entry) }
+    }
+
+    /// Uploads files and whole folders (from the Upload panel or dropped on the list) into the current PC
+    /// folder. Folders are recreated with everything inside them (a taken top-level name becomes
+    /// "Name (2)"); .DS_Store-style junk and symbolic links are left out; a file that fails is listed and
+    /// the rest continue. The upload runs in `transferTask`, so the transfer bar's Cancel stops it.
+    func upload(_ picked: [URL]) {
+        guard filesEnabled, let directory = filePath, !picked.isEmpty, transfer == nil else { return }
         let apiClient: OrbitAPIClient
         do { apiClient = try client() } catch { filesError = error.localizedDescription; return }
+        // Finder can hand over file reference URLs (file:///.file/id=…); their name is not the file's.
+        let urls = picked.map { (($0 as NSURL).filePathURL ?? $0).standardizedFileURL }
         let version = generation
         let identifier = UUID()
         transferID = identifier
-        transfer = MacTransferState(title: "Preparing upload…")
+        transfer = MacTransferState(title: "Preparing upload…", indeterminate: true, phase: "Reading the selected items…")
         filesError = nil
         filesNotice = nil
-        var completed = 0
-        var renamed = 0
-        do {
-            for (index, url) in urls.enumerated() {
+        let destination = directory.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? directory
+        transferTask = Task { [weak self] in
+            // Items from NSOpenPanel and drag and drop come with sandbox access for this run; bookmarks
+            // resolved elsewhere need the security scope, so it is taken when offered.
+            let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
+            defer { for url in scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let self else { return }
+            do {
+                let plan = try await Task.detached(priority: .userInitiated) { try OrbitUploadPlan.make(from: urls) }.value
                 try Task.checkCancellation()
-                guard version == generation, transferID == identifier else { throw CancellationError() }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-                    throw OrbitError(message: "Select files rather than folders. Folder uploads are not supported.")
-                }
-                beginProgress(size: Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
-                let name = OrbitFileNames.windowsSafe(url.lastPathComponent) ?? "Upload \(index + 1)"
-                transfer?.title = "Uploading \(name) · \(index + 1)/\(urls.count)"
-                // A taken name becomes "name (2).ext" instead of failing the rest of the batch.
-                let saved = try await apiClient.uploadAvoidingConflicts(directory: directory, name: name, file: url,
-                                                                        progress: progressHandler(identifier, generation: version))
-                if saved != name { renamed += 1 }
-                completed += 1
+                guard version == self.generation, self.transferID == identifier else { throw CancellationError() }
+                guard !plan.isEmpty else { throw OrbitError(message: "Nothing to upload: the selection only had system files or links.") }
+                let onlyOneFolder = plan.topFolderCount == 1 && plan.files.allSatisfy { $0.parent != nil }
+                let label = onlyOneFolder ? plan.folders[0].name : "\(plan.files.count) file\(plan.files.count == 1 ? "" : "s")"
+                self.beginProgress(size: plan.totalBytes)
+                self.transfer?.title = "Uploading \(label)"
+                let summary = try await OrbitUploader.run(plan, into: directory, client: apiClient,
+                                                          progress: self.uploadProgressHandler(identifier, generation: version, label: label))
+                guard version == self.generation, self.transferID == identifier else { return }
+                let text = summary.message(destination: destination)
+                if summary.hasProblems { self.filesError = text } else { self.filesNotice = text }
+            } catch is CancellationError {
+                if version == self.generation { self.filesNotice = "Upload cancelled. Files that had finished stay on the PC." }
+            } catch {
+                if version == self.generation, self.transferID == identifier { self.filesError = error.localizedDescription }
             }
-            guard version == generation, transferID == identifier else { return }
-            filesNotice = "Uploaded \(completed) file\(completed == 1 ? "" : "s")." + (renamed > 0 ? " \(renamed) renamed because the name was already taken." : "")
-        } catch is CancellationError {
-        } catch {
-            if version == generation, transferID == identifier {
-                filesError = "\(completed > 0 ? "\(completed) file(s) uploaded. " : "")\(error.localizedDescription)"
+            if self.transferID == identifier { self.transfer = nil; self.transferTask = nil }
+            if version == self.generation { await self.refreshFiles() }
+        }
+    }
+
+    private func uploadProgressHandler(_ identifier: UUID, generation version: Int, label: String) -> @Sendable (OrbitUploadProgress) -> Void {
+        { [weak self] state in
+            Task { @MainActor in
+                guard let self, self.transferID == identifier, self.generation == version else { return }
+                self.transfer?.indeterminate = state.phase == .folders
+                self.transfer?.title = state.currentName.isEmpty ? "Uploading \(label)" : "Uploading \(label) · \(state.currentName)"
+                self.transfer?.phase = state.detail
+                // Byte reports of a finished file can arrive late; the bar never moves back.
+                self.transfer?.progress = max(self.transfer?.progress ?? 0, state.fraction)
+                let elapsed = Date().timeIntervalSince(self.transferLastTime)
+                if elapsed >= 0.25 {
+                    let bytes = Double(state.bytesDone)
+                    self.transfer?.bytesPerSecond = max(0, (bytes - self.transferLastBytes) / elapsed)
+                    self.transferLastBytes = bytes
+                    self.transferLastTime = Date()
+                }
             }
         }
-        if transferID == identifier { transfer = nil; transferTask = nil; await refreshFiles() }
     }
 
     func createFolder(named name: String) async {

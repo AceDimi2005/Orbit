@@ -371,7 +371,7 @@ struct MacFileLocation: Decodable, Identifiable, Hashable {
 
 struct MacFileRoots: Decodable { let roots: [MacFileLocation]; let shortcuts: [MacFileLocation] }
 
-struct MacFileEntry: Decodable, Identifiable, Hashable {
+struct MacFileEntry: Decodable, Identifiable, Hashable, OrbitSortableFile {
     let name: String
     let path: String
     let isDirectory: Bool
@@ -392,6 +392,10 @@ struct MacFileEntry: Decodable, Identifiable, Hashable {
         return Self.fractionalFormatter.date(from: modifiedAt) ?? Self.plainFormatter.date(from: modifiedAt)
     }
     var fileExtension: String { (name as NSString).pathExtension.lowercased() }
+    // Values the table's sortable column headers compare by (the order itself comes from the PC).
+    var sortDate: Date { modifiedDate ?? .distantPast }
+    var sortSize: Int64 { sizeBytes ?? -1 }
+    var sortKind: String { isDirectory ? "" : fileExtension }
     var sizeLabel: String {
         guard let sizeBytes else { return isDirectory ? "—" : "—" }
         return ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
@@ -433,6 +437,8 @@ struct MacFilePage: Decodable {
     let offset: Int
     let limit: Int
     let truncated: Bool?
+    /// PC Companions after 4.6.0: the order it applied. Missing on older companions, whose rows the app sorts itself.
+    let sorting: OrbitFileSortEcho?
 }
 
 struct MacArchiveJob: Decodable {
@@ -452,18 +458,6 @@ struct MacFileRenameRequest: Encodable { let path: String; let name: String }
 struct MacFileMoveRequest: Encodable { let path: String; let destinationDirectory: String }
 struct MacFilePathRequest: Encodable { let path: String }
 struct MacFileFavorite: Codable, Identifiable, Hashable { let name: String; let path: String; var id: String { path } }
-
-enum MacFileSort: String, CaseIterable, Identifiable {
-    case name, size, modified
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .name: "Name"
-        case .size: "Size"
-        case .modified: "Date modified"
-        }
-    }
-}
 
 struct MacTransferState: Equatable {
     var title: String
