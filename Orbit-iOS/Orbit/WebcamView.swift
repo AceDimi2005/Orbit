@@ -175,7 +175,11 @@ struct WebcamView: View {
         // The picture has a fixed size: its overlays grow with Dynamic Type only up to the point
         // where they would cover each other (VoiceOver still reads them in full).
         .overlay(alignment: .topLeading) {
-            previewStatusPill.padding(10)
+            previewStatusPill
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.55), in: Capsule())
+                .padding(10)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .overlay(alignment: .topTrailing) {
@@ -209,7 +213,7 @@ struct WebcamView: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             } else if model.lens == .front && model.canUseCamera {
                 Text("Mirrored preview · the PC gets the true picture")
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(2)
                     .padding(.horizontal, 9)
@@ -539,7 +543,7 @@ struct WebcamView: View {
                 .buttonStyle(OrbitGlassButtonStyle(tint: theme.accent))
                 .disabled(model.pcProblem != nil || status.runtimeMissing)
                 Text("Orbit installs Softcam, a small open-source virtual camera, on \(pcName). Windows asks for administrator permission once: a prompt appears on the PC's screen (it may only flash in the taskbar). Choose Yes there. The PC needs the Microsoft Visual C++ 2015–2022 Redistributable (x64 and x86); Orbit checks it first.")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -593,7 +597,7 @@ struct WebcamView: View {
                 VStack(alignment: .leading, spacing: 8) { runtimeButtons }
             }
             if let message = model.clipboardMessage {
-                Text(message).font(.caption2).foregroundStyle(.secondary)
+                Text(message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -668,7 +672,7 @@ struct WebcamView: View {
             Text(locked
                  ? "Stop streaming to change the resolution or frame rate. Apps on the PC then need to reopen the camera."
                  : "720p at 30 fps works well on most Wi-Fi networks. 1080p looks sharper and needs a strong connection. Hold the \(device) sideways for a full 16:9 picture.")
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -683,14 +687,8 @@ struct WebcamView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 OrbitSectionHeader("Works with", icon: "checkmark.seal.fill")
-                Text("LABS")
-                    .font(.system(size: 9, weight: .heavy))
-                    .tracking(0.8)
-                    .foregroundStyle(.black.opacity(0.85))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.yellow, in: Capsule())
-                    .padding(.top, 6)
+                OrbitBadge(text: "Labs")
+                    .padding(.top, 12)
                     .accessibilityLabel("Labs feature")
             }
             FlowChips(items: ["Chrome", "Edge", "Teams", "Discord", "Zoom", "OBS"])
@@ -699,7 +697,7 @@ struct WebcamView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("The picture travels only over your local network, encrypted, straight to your PC.")
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -724,7 +722,7 @@ struct WebcamView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.5))
                 Text("Tap to show the controls")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.white.opacity(0.4))
                     .padding(.top, 8)
             }

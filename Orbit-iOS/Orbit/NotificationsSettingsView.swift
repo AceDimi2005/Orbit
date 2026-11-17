@@ -769,7 +769,7 @@ struct NotificationsSettingsView: View {
                 }
                 Spacer(minLength: 0)
                 Text(stateTitle(item.state))
-                    .font(.caption2.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(stateTint(item.state))
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(stateTint(item.state).opacity(0.14), in: Capsule())

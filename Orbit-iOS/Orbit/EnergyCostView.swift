@@ -498,7 +498,7 @@ struct EnergyCostView: View {
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.bold))
+                    .font(.caption.weight(.bold))
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
@@ -565,7 +565,7 @@ struct EnergyCostView: View {
                         .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                             VStack(spacing: 2) {
                                 Text(selected.label).font(.caption.weight(.bold)).monospacedDigit()
-                                Text(OrbitEnergyFormat.shortDay(selected.id)).font(.caption2).foregroundStyle(.secondary)
+                                Text(OrbitEnergyFormat.shortDay(selected.id)).font(.caption).foregroundStyle(.secondary)
                             }
                             .padding(7)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -697,11 +697,11 @@ struct EnergyCostView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !price.isOverride, let source = price.source {
-                    Text("Source: \(source)").font(.caption2).foregroundStyle(.secondary)
+                    Text("Source: \(source)").font(.caption).foregroundStyle(.secondary)
                 }
                 if price.isOverride, let detected = price.detectedPrice, let value = detected.pricePerKWh, let currency = detected.currency {
                     Text("Published average: \(OrbitEnergyFormat.unitPrice(value, currency: currency)) per kWh\(OrbitEnergyFormat.period(detected.period).map { " (\($0))" } ?? "")")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Button {
                     OrbitHaptics.tap()
@@ -764,7 +764,7 @@ struct EnergyCostView: View {
             Text(model.isDemo
                  ? "Demo mode works the sample months out again with these settings. On a PC they're saved on it and apply to new readings; days already counted keep their estimate."
                  : "Saved on \(pcName). Changes apply to new readings; days already counted keep their estimate.")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(!canEdit || model.settings == nil)

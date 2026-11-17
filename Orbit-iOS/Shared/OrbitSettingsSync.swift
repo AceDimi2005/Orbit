@@ -1,6 +1,6 @@
 import Foundation
 
-// iCloud sync of Orbit's settings (theme, overview cards, Live Activity and Mac preferences) between the
+// iCloud sync of Orbit's settings (theme, background, overview cards, Live Activity and Mac preferences) between the
 // user's devices, through the same iCloud key-value storage as the saved PCs (OrbitPCSync.swift) and behind
 // the same "Sync with iCloud" switch (`OrbitCloudSyncSwitch`).
 //

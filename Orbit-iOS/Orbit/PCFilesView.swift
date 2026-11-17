@@ -416,11 +416,10 @@ struct PCFilesView: View {
     }
 
     private func sectionTitle(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.caption.weight(.bold))
-            .tracking(0.6)
-            .foregroundStyle(.secondary)
-            .textCase(.uppercase)
+        Text(title)
+            .font(.orbitSection)
+            .foregroundStyle(.primary)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func locationTile(_ name: String, icon: String) -> some View {
@@ -442,7 +441,7 @@ struct PCFilesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).foregroundStyle(.primary)
                 if let detail, detail != name {
-                    Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
             Spacer(minLength: 0)
@@ -466,7 +465,7 @@ struct PCFilesView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(location.name).foregroundStyle(.primary).lineLimit(1)
-                    Text(external ? "Removable drive" : "Local drive").font(.caption2).foregroundStyle(.secondary)
+                    Text(external ? "Removable drive" : "Local drive").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: external ? "externaldrive.fill" : "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
@@ -544,7 +543,7 @@ struct PCFilesView: View {
                     OrbitIconBadge(systemName: entry.symbol, tint: entry.isDirectory ? theme.accent : (theme.isFlat ? Color.white.opacity(0.85) : entry.tint), size: 34, filled: entry.isDirectory)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entry.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                        if !entry.detail.isEmpty { Text(entry.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                        if !entry.detail.isEmpty { Text(entry.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                     if !selecting {
@@ -636,8 +635,9 @@ struct PCFilesView: View {
                 if transferIndeterminate {
                     ProgressView().controlSize(.small).tint(theme.accent)
                 } else {
-                    Text("\(Int(transferProgress * 100))")
-                        .font(.system(size: 11, weight: .bold))
+                    Text(verbatim: "\(Int(transferProgress * 100))")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .minimumScaleFactor(0.6)
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }

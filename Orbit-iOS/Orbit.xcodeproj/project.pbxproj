@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A40000000000000000000102 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitDesignSystem.swift */; };
+		A10000000000000000000109 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitDesignSystem.swift */; };
+		A30000000000000000000106 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitDesignSystem.swift */; };
+		A50000000000000000000103 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitDesignSystem.swift */; };
+		A6000000000000000000010D /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitDesignSystem.swift */; };
+		A20000000000000000000123 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitDesignSystem.swift */; };
 		A500000000000000000055C1 /* OrbitStreamDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012D /* OrbitStreamDisplay.swift */; };
 		A500000000000000000055C2 /* OrbitStreamDisplayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012E /* OrbitStreamDisplayModels.swift */; };
 		A500000000000000000055C3 /* OrbitSecondScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000130 /* OrbitSecondScreen.swift */; };
@@ -301,6 +307,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000133 /* OrbitDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDesignSystem.swift; sourceTree = "<group>"; };
 		B200000000000000000055C0 /* OrbitTVSecondScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitTVSecondScreen.swift; sourceTree = "<group>"; };
 		B20000000000000000000132 /* OrbitMacSecondScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacSecondScreenView.swift; sourceTree = "<group>"; };
 		B20000000000000000000131 /* SecondScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondScreenView.swift; sourceTree = "<group>"; };
@@ -650,6 +657,7 @@
 				B2000000000000000000012E /* OrbitStreamDisplayModels.swift */,
 				B2000000000000000000C0DE /* OrbitPowerCountdown.swift */,
 				B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */,
+				B20000000000000000000133 /* OrbitDesignSystem.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -1039,6 +1047,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A20000000000000000000123 /* OrbitDesignSystem.swift in Sources */,
 				A9000000000000000000DA55 /* DisplayModeView.swift in Sources */,
 				A9000000000000000000DA51 /* OrbitPCDisplayAudio.swift in Sources */,
 				A9000000000000000000C5A2 /* OrbitSettingsSync.swift in Sources */,
@@ -1120,6 +1129,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000109 /* OrbitDesignSystem.swift in Sources */,
 				A10000000000000000000108 /* OrbitActivityViews.swift in Sources */,
 				A10000000000000000000107 /* OrbitBrandMark.swift in Sources */,
 				A10000000000000000000106 /* OrbitDeckIntents.swift in Sources */,
@@ -1141,6 +1151,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A30000000000000000000106 /* OrbitDesignSystem.swift in Sources */,
 				A30000000000000000000105 /* OrbitWatchPresentation.swift in Sources */,
 				A30000000000000000000104 /* OrbitPresentationModels.swift in Sources */,
 				A30000000000000000000103 /* OrbitBrandMark.swift in Sources */,
@@ -1162,6 +1173,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A40000000000000000000102 /* OrbitDesignSystem.swift in Sources */,
 				A40000000000000000000101 /* OrbitBrandMark.swift in Sources */,
 				A40000000000000000000100 /* OrbitPowerIntents.swift in Sources */,
 				A40000000000000000000001 /* OrbitWatchWidgets.swift in Sources */,
@@ -1173,6 +1185,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A50000000000000000000103 /* OrbitDesignSystem.swift in Sources */,
 				A9000000000000000000DA52 /* OrbitPCDisplayAudio.swift in Sources */,
 				A50000000000000000000102 /* OrbitBrandMark.swift in Sources */,
 				A9000000000000000000C0D5 /* OrbitPowerCountdown.swift in Sources */,
@@ -1204,6 +1217,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A6000000000000000000010D /* OrbitDesignSystem.swift in Sources */,
 				A9000000000000000000DA53 /* OrbitPCDisplayAudio.swift in Sources */,
 				A9000000000000000000C5A3 /* OrbitSettingsSync.swift in Sources */,
 				A9000000000000000000AE73 /* OrbitReviewPrompt.swift in Sources */,

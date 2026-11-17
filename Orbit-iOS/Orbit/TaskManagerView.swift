@@ -235,7 +235,7 @@ struct TaskManagerView: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(process.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text("PID \(process.pid) · \(process.status)").font(.caption2).foregroundStyle(.secondary)
+                    Text("PID \(process.pid) · \(process.status)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 if vm.endingProcessID == process.pid {
@@ -248,7 +248,7 @@ struct TaskManagerView: View {
                         .accessibilityLabel("End task: \(process.name), PID \(process.pid)")
                 } else {
                     Text("Protected")
-                        .font(.caption2.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -271,10 +271,10 @@ struct TaskManagerView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(label)
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(tint)
+                    .font(.orbitCaption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Text(value.flatMap { $0.isFinite ? String(format: "%.\(digits)f", $0) + unit : nil } ?? "—")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.orbitCaption.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.88))
                     .lineLimit(1)

@@ -653,7 +653,7 @@ struct AudioMixerView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                     sessionDetail(session)
-                        .font(.caption2)
+                        .font(.caption)
                         .lineLimit(1)
                 }
                 Spacer()

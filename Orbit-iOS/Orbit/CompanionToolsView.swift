@@ -13,6 +13,7 @@ struct CompanionToolsView: View {
     @ObservedObject private var streamSettings = MoonlightStreamSettingsStore.shared
     @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
     @AppStorage(OrbitNotificationPreferences.enabledKey) private var notificationsEnabled = false
+    @Environment(\.orbitPalette) private var palette
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: 165, maximum: 340), spacing: 12)]
@@ -225,36 +226,34 @@ struct CompanionToolsView: View {
         Button {
             showsProPaywall = true
         } label: {
-            HStack(spacing: 13) {
-                OrbitIconBadge(systemName: "crown.fill", tint: .yellow, size: 40)
+            HStack(spacing: 12) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(palette.accentText)
+                    .frame(width: OrbitSpacing.rowIconColumn)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Orbit Pro")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                    Text(proStore.isProUnlocked ? "Unlocked on all your devices" : "Themes, icons, power widgets, unlimited PCs & graphs")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .font(.orbitHeadline)
+                        .foregroundStyle(palette.text1)
+                    Text(proStore.isProUnlocked ? "Unlocked on all your devices" : "Themes, icons, power widgets, unlimited PCs and graphs")
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 4)
-                Text(proStore.isProUnlocked ? "ACTIVE" : (proStore.displayPrice ?? "PRO"))
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.yellow.opacity(0.2), in: Capsule())
-                    .foregroundStyle(.yellow)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                OrbitBadge(text: proStore.isProUnlocked ? "Active" : (proStore.displayPrice ?? "Pro"), isPro: true)
             }
-            .padding(14)
-            .liquidGlass(cornerRadius: 20, tint: .yellow)
+            .padding(16)
+            .liquidGlass()
         }
     }
 
     private var switcherStatus: some View {
         OrbitStatusPill(
-            text: vm.metrics.isOnline ? (vm.hasSecureConnection ? "Encrypted" : "Connected") : "Offline",
-            tint: vm.metrics.isOnline ? .mint : .orange,
-            pulsing: vm.metrics.isOnline && !vm.isDemoMode,
-            icon: vm.metrics.isOnline && vm.hasSecureConnection ? "lock.fill" : nil
+            vm.isDemoMode ? .demo : (vm.metrics.isOnline ? .online : .offline),
+            text: vm.metrics.isOnline ? (vm.hasSecureConnection ? "Encrypted" : "Connected") : "Offline"
         )
         .fixedSize()
     }
@@ -300,15 +299,15 @@ struct CompanionToolsView: View {
             } label: {
                 HStack(spacing: 5) {
                     Text("Switch")
-                        .font(.caption.weight(.semibold))
+                        .font(.orbitSubheadStrong)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 12, weight: .semibold))
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(theme.accent.opacity(0.16), in: Capsule())
-                .overlay(Capsule().strokeBorder(theme.accent.opacity(0.25), lineWidth: 1))
-                .foregroundStyle(theme.accent)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .background(palette.surface3, in: Capsule())
+                .foregroundStyle(palette.text1)
             }
         }
         .padding(15)
@@ -317,36 +316,31 @@ struct CompanionToolsView: View {
 
     private func toolTile(_ title: String, subtitle: String, icon: String, tint: Color, badge: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                OrbitIconBadge(systemName: icon, tint: tint, size: 38)
-                Spacer()
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: 9, weight: .heavy))
-                        .tracking(0.8)
-                        .foregroundStyle(.black.opacity(0.85))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(tint, in: Capsule())
-                }
+            HStack(spacing: 8) {
+                OrbitIconBadge(systemName: icon, tint: tint, size: 36)
+                Spacer(minLength: 4)
+                if let badge { OrbitBadge(text: badge.capitalized) }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.28))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.glyph)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                    .font(.orbitHeadline)
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 0)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlass(cornerRadius: 20, tint: tint)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .liquidGlass()
     }
 }
 
@@ -354,6 +348,7 @@ struct AppleWatchCompanionHelpView: View {
     @ObservedObject var vm: OrbitViewModel
     @ObservedObject private var watchBridge = OrbitWatchBridge.shared
     @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         ZStack {
@@ -448,7 +443,7 @@ struct AppleWatchCompanionHelpView: View {
                 .foregroundStyle(.secondary)
             if let lastSync = watchBridge.lastWatchSync {
                 Text("Last synced \(lastSync.formatted(date: .omitted, time: .standard))")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -490,14 +485,15 @@ struct AppleWatchCompanionHelpView: View {
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                     HStack(alignment: .top, spacing: 10) {
-                        Text("\(index + 1)")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(tint)
-                            .frame(width: 18, height: 18)
-                            .background(tint.opacity(0.14), in: Circle())
+                        Text(verbatim: "\(index + 1)")
+                            .font(.orbitCaption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(palette.text2)
+                            .frame(minWidth: 22, minHeight: 22)
+                            .background(palette.surface3, in: Circle())
                         Text(point)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.86))
+                            .font(.orbitFootnote)
+                            .foregroundStyle(palette.text1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

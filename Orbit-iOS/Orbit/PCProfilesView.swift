@@ -509,7 +509,7 @@ struct PCProfilesView: View {
                                     .foregroundStyle(selected && vm.usingSecondaryAddress ? theme.accent : .secondary)
                             }
                         }
-                        .font(.caption2.weight(.medium))
+                        .font(.caption.weight(.medium))
                     }
                     Spacer(minLength: 0)
                 }

@@ -48,7 +48,7 @@ struct OrbitActivityPreferences: Equatable {
         let metric = defaults.string(forKey: "orbit.activity.primaryMetric") ?? "automatic"
         primaryMetric = ["automatic", "cpu", "gpu", "ram", "fps", "cpuPower", "gpuPower", "vram"].contains(metric) ? metric : "automatic"
         let accent = defaults.string(forKey: "orbit.activity.accent") ?? "noir"
-        let knownAccents = ["noir", "ocean", "aurora", "violet", "ember", "graphite", "cyberpunk", "solarGold", "crimson", "matrix", "arctic", "sakura"]
+        let knownAccents = ["noir", "ocean", "aurora", "violet", "ember", "graphite", "signal", "cyberpunk", "solarGold", "crimson", "matrix", "arctic", "sakura", "titanium", "deepField"]
         self.accent = knownAccents.contains(accent) ? accent : "noir"
         showGame = defaults.object(forKey: "orbit.activity.showGame") as? Bool ?? true
         showTimestamp = defaults.object(forKey: "orbit.activity.showTimestamp") as? Bool ?? true

@@ -587,7 +587,7 @@ private struct OrbitHistoryDetailView: View {
                     .annotation(position: .top, spacing: 6) {
                         VStack(spacing: 3) {
                             Text(selectedMetric.formatted(point.value)).font(.caption.weight(.semibold).monospacedDigit())
-                            Text(point.date, format: .dateTime.hour().minute().second()).font(.caption2)
+                            Text(point.date, format: .dateTime.hour().minute().second()).font(.caption)
                         }
                         .padding(7).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -608,10 +608,11 @@ private struct OrbitHistoryDetailView: View {
 
     private func statistic(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title.uppercased())
-                .font(.system(size: 9.5, weight: .bold))
-                .tracking(0.8)
+            Text(title)
+                .font(.orbitFootnote)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Text(text)
                 .font(.system(size: 17, weight: .bold))
                 .monospacedDigit()
