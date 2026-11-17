@@ -67,6 +67,31 @@ struct DisplayModeView: View {
                     .orbitRow()
                 }
             }
+
+            // Wake display moved here from the old Overview tiles (and HDR from Remote's menu).
+            Section {
+                Button {
+                    OrbitHaptics.tap()
+                    Task { if await vm.sendPowerAction("restore_display") { OrbitHaptics.success() } }
+                } label: {
+                    Label("Wake display", systemImage: "sun.max")
+                }
+                .disabled(!vm.metrics.isOnline)
+                if let hdr = vm.metrics.hdrEnabled {
+                    Toggle(isOn: Binding(get: { hdr }, set: { _ in
+                        OrbitHaptics.selection()
+                        Task { await vm.sendPowerAction("toggle_hdr") }
+                    })) {
+                        Label("HDR", systemImage: "sparkles.tv")
+                    }
+                    .disabled(!vm.metrics.isOnline)
+                }
+            } header: {
+                Text("Screen")
+            } footer: {
+                Text("Wake display turns the PC's screens back on after Windows switched them off.")
+            }
+            .orbitRow()
         }
         .orbitListChrome(isOnline: vm.metrics.isOnline)
         .navigationTitle("Display Mode")
