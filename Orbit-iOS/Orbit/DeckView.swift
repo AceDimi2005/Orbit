@@ -376,6 +376,8 @@ struct DeckView: View {
     /// From `orbit://deck?button=…`: the app asks before running that button (widgets can't ask).
     var focusButtonID: String? = nil
     var showsDoneButton = false
+    /// Inside Remote › Buttons: no title of its own (the Remote title stays), and the toolbar's "Edit" opens the editor.
+    var isEmbedded = false
 
     @StateObject private var store = OrbitDeckStore()
     @ObservedObject private var proStore = OrbitProStore.shared
@@ -391,6 +393,16 @@ struct DeckView: View {
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 12)] }
 
     var body: some View {
+        if isEmbedded {
+            screen
+        } else {
+            screen
+                .navigationTitle("Buttons")
+                .navigationBarTitleDisplayMode(.large)
+        }
+    }
+
+    private var screen: some View {
         ZStack {
             OrbitAmbientBackground(isOnline: vm.metrics.isOnline || vm.isDemoMode)
             ScrollView(showsIndicators: false) {
@@ -410,8 +422,6 @@ struct DeckView: View {
         }
         .overlay(alignment: .bottom) { toastView }
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: store.toast)
-        .navigationTitle("Buttons")
-        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if showsDoneButton {
                 ToolbarItem(placement: .topBarLeading) {
@@ -423,7 +433,11 @@ struct DeckView: View {
                     editorStartsWithPresets = false
                     showsEditor = true
                 } label: {
-                    Label("Edit Buttons", systemImage: "slider.horizontal.3")
+                    if isEmbedded {
+                        Text("Edit")
+                    } else {
+                        Label("Edit Buttons", systemImage: "slider.horizontal.3")
+                    }
                 }
                 .disabled(!store.canEdit)
                 .accessibilityLabel("Edit buttons")

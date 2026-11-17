@@ -9,6 +9,21 @@ private struct ClipboardPayload: Decodable {
 private struct ClipboardWritePayload: Encodable { let text: String }
 private struct DesktopActionReply: Decodable { let status: String }
 
+/// Puts text on the PC's clipboard (`PUT /api/clipboard`): PC › Clipboard and Remote › Keyboard's paste use it.
+enum OrbitClipboardTransfer {
+    /// The agent takes at most 1 MB of UTF-16 text, without NUL characters.
+    static func fitsLimit(_ text: String) -> Bool { text.utf16.count * 2 + 2 <= 1_048_576 && !text.contains("\0") }
+
+    @MainActor
+    static func sendToPC(_ text: String, vm: OrbitViewModel) async throws {
+        try await sendToPC(text, client: vm.companionClient())
+    }
+
+    static func sendToPC(_ text: String, client: OrbitAPIClient) async throws {
+        let _: DesktopActionReply = try await client.send("/api/clipboard", method: "PUT", body: ClipboardWritePayload(text: text))
+    }
+}
+
 /// Clipboard access always follows a visible user action. There is no timer,
 /// background pasteboard read, or automatic PC-to-phone synchronization.
 struct ClipboardView: View {
