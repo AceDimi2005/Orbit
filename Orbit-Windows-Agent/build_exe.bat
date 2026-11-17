@@ -46,6 +46,7 @@ echo [2/3] Building OrbitCompanion.exe with embedded orbit.ico...
     --hidden-import "orbit_events" ^
     --hidden-import "orbit_icons" ^
     --hidden-import "orbit_input" ^
+    --hidden-import "orbit_library" ^
     --hidden-import "orbit_links" ^
     --hidden-import "orbit_notify" ^
     --hidden-import "orbit_settings" ^
