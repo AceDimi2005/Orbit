@@ -39,6 +39,7 @@ import orbit_downloads
 import orbit_energy
 import orbit_events
 import orbit_input
+import orbit_library
 import orbit_links
 import orbit_notify
 import orbit_power_after
@@ -75,7 +76,7 @@ try:
 except (ImportError, OSError):
     HAS_PYCAW = False
 
-AGENT_VERSION = "4.6.0"
+AGENT_VERSION = "4.7.0b1"
 set_agent_version(AGENT_VERSION)
 LOGGER = logging.getLogger("orbit")
 API_TOKEN = ""
@@ -121,7 +122,7 @@ STATE = {
     "cpuTemp": None, "cpuUsage": 0.0, "liquidTemp": None, "gpuTemp": None,
     "gpuUsage": None, "gpuPowerWatts": None, "vramUsedGB": None, "vramTotalGB": None,
     "ramUsedGB": 0.0, "ramTotalGB": 0.0, "ssdUsedTB": 0.0, "ssdTotalTB": 0.0,
-    "uptimeSeconds": 0, "activeGame": None, "activeGameProcess": None,
+    "uptimeSeconds": 0, "activeGame": None, "activeGameProcess": None, "activeGameID": None,
     "volume": 0.0, "isMuted": False, "volumeAvailable": False, "hdrEnabled": None, "sessionLocked": None,
     "fps": None, "fpsSource": None, "fpsUnavailableReason": "Waiting for telemetry",
     "telemetryAvailable": False, "lastUpdated": None,
@@ -286,10 +287,17 @@ def telemetry_worker():
                 sensor_cache = copy.deepcopy(SENSOR_GPU_CACHE)
                 sensor_age = time.monotonic() - LAST_SENSOR
             update.update(select_gpu_metrics(gpus, sensor_cache, sensor_age))
-            game = detect_game()
-            update.update(activeGame=game["name"] if game else None,
-                          activeGameProcess=game["process"] if game else None)
-            update.update(read_fps(game))
+            library = LIBRARY
+            game = detect_game(roots=library.install_roots())
+            # A game from the library gets its real title and ID instead of its exe name.
+            match = library.match_executable(game.get("exe")) if game else None
+            update.update(activeGame=match["title"] if match else (game["name"] if game else None),
+                          activeGameProcess=game["process"] if game else None,
+                          activeGameID=match["id"] if match else None)
+            frames = read_fps(game)
+            update.update(frames)
+            if "activeGameProcess" in frames:  # FPS came from another game than the detected one
+                update["activeGameID"] = None
             update.update(audio_metrics())
             update.update(sessionLocked=session_locked(), telemetryAvailable=True, lastUpdated=timestamp())
             with STATE_LOCK:
@@ -305,6 +313,14 @@ def telemetry_worker():
                 for key in LIVE_OPTIONAL_FIELDS:
                     STATE[key] = None
             record_history({"telemetryAvailable": False})
+
+
+def library_worker():
+    """Scan the game library once at start, so status can name the running game."""
+    try:
+        LIBRARY.scan()
+    except Exception:
+        LOGGER.exception("Game library scan failed")
 
 
 def session_locked():
@@ -343,7 +359,7 @@ async def lifespan(application):
     orbit_events.set_event_log(event_log)
     orbit_energy.start(extra_trackers=(orbit_summary.GameTracker,), boot_mode=BOOT_MODE)
     STOP_EVENT.clear()
-    threads = [threading.Thread(target=worker, daemon=True) for worker in (inventory_worker, telemetry_worker, sensor_worker)]
+    threads = [threading.Thread(target=worker, daemon=True) for worker in (inventory_worker, telemetry_worker, sensor_worker, library_worker)]
     for thread in threads:
         thread.start()
     stop_notification_features = start_notification_features()
@@ -1382,18 +1398,48 @@ def launch_sunshine_app(app: str, authorization: str = Header(None)):
     require_windows()
     for entry in sunshine_entries():
         if str(entry.get("name", "")).casefold() == app.casefold():
-            detached = entry.get("detached") or []
-            command = entry.get("cmd") or (detached[0] if isinstance(detached, list) and detached else None)
-            if not isinstance(command, str) or not command.strip():
+            if orbit_library.sunshine_command(entry) is None:
                 raise HTTPException(status_code=409, detail="This Sunshine entry has no direct launch command. Open it in Moonlight.")
             try:
-                # Only commands from the user's local Sunshine configuration are accepted.
-                subprocess.Popen(command, shell=True, cwd=entry.get("working-dir") or None,
-                                 creationflags=0x08000000)
+                run_sunshine_entry(entry)
             except OSError as error:
                 raise HTTPException(status_code=503, detail="Could not start the configured application") from error
             return {"status": "launch_requested", "app": app}
     raise HTTPException(status_code=404, detail="Application was not found in Sunshine")
+
+
+def run_sunshine_entry(entry):
+    """Starts a Sunshine app's command. Only commands from the user's local Sunshine configuration
+    are run, never one from a client."""
+    command = orbit_library.sunshine_command(entry)
+    if command is None:
+        raise PermissionError("This Sunshine app has no launch command. Open it in Moonlight.")
+    working = entry.get("working-dir")
+    subprocess.Popen(command, shell=True, cwd=working if isinstance(working, str) and working else None,
+                     creationflags=0x08000000)
+
+
+def _sunshine_entries_quietly():
+    try:
+        return sunshine_entries()
+    except HTTPException:
+        return []
+
+
+def running_executables():
+    try:
+        return [process.info.get("exe") for process in psutil.process_iter(["exe"]) if process.info.get("exe")]
+    except (psutil.Error, OSError):
+        return []
+
+
+# Every installed game (orbit_library): Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net and Sunshine's apps.
+LIBRARY = orbit_library.GameLibrary(sunshine_entries=_sunshine_entries_quietly,
+                                    sunshine_launcher=lambda entry: run_sunshine_entry(entry))
+app.include_router(orbit_library.create_library_router(
+    verify_token, require_https, lambda: LIBRARY, lambda: running_executables(),
+    require_windows=lambda: require_windows(), desktop_available=lambda: not BOOT_MODE))
+register_feature("library")
 
 
 # Full-screen streaming and the virtual second screen (orbit_stream_display) change Sunshine's
