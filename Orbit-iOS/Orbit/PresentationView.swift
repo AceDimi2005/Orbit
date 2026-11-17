@@ -1591,6 +1591,185 @@ struct PresentationView: View {
     }
 }
 
+// MARK: - Entry (Remote › Slides)
+
+/// The Slides mode of the Remote tab: what PowerPoint has ready, the talk timer and the notes size, and
+/// **Start presenting**, which opens the full-screen remote (`PresentationView`) exactly as before. It shares
+/// `OrbitPresentationStore.shared` with the full-screen remote, so the timer and the slide carry over.
+struct PresentationEntryView: View {
+    @ObservedObject var vm: OrbitViewModel
+    var gutter: CGFloat = 20
+    @ObservedObject private var store = OrbitPresentationStore.shared
+    @Environment(\.orbitPalette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("orbit.presentation.notesStep") private var notesStep = 0
+    @State private var isPresenting = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                summary
+                OrbitSectionHeader("Before you start", topPadding: OrbitSpacing.section)
+                    .padding(.bottom, OrbitSpacing.item)
+                OrbitListGroup {
+                    timerRow
+                    OrbitListDivider()
+                    notesRow
+                }
+                Button {
+                    isPresenting = true
+                } label: {
+                    Label("Start presenting", systemImage: "play.fill")
+                }
+                .buttonStyle(OrbitPrimaryButtonStyle())
+                .disabled(store.phase == .notPaired)
+                .padding(.top, OrbitSpacing.xl)
+                Text("Opens the full-screen remote: Next and Back, the slide, your notes and the timer.")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, OrbitSpacing.item)
+            }
+            .frame(maxWidth: 700)
+            .padding(.horizontal, gutter)
+            .padding(.top, 4)
+            .padding(.bottom, OrbitSpacing.section)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .fullScreenCover(isPresented: $isPresenting) {
+            NavigationStack { PresentationView(vm: vm, showsDoneButton: true) }
+        }
+        .task(id: "\(scenePhase == .active)|\(vm.connectionID)|\(vm.selectedPCID)|\(vm.isDemoMode)|\(vm.metrics.isOnline)") {
+            store.configure(vm)
+            guard scenePhase == .active else { return }
+            await store.poll()
+        }
+        .onAppear { store.setVisible(true) }
+        .onDisappear { store.setVisible(false) }
+    }
+
+    // MARK: Summary
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: OrbitSpacing.xs) {
+            OrbitStatusPill(statusKind, text: statusText)
+            Text(headline)
+                .font(.orbitTitle)
+                .foregroundStyle(palette.text1)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(message)
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(OrbitSpacing.cardPadding)
+        .orbitCard()
+    }
+
+    private var statusKind: OrbitStatusKind {
+        switch store.phase {
+        case .demo: return .demo
+        case .ready: return .online
+        case .idle, .loading: return .waking
+        default: return .offline
+        }
+    }
+
+    private var statusText: String {
+        switch store.phase {
+        case .demo: return "Demo · sample deck"
+        case .ready: return store.state?.statusTitle ?? "Connected"
+        case .idle, .loading: return "Looking for a slide show…"
+        case .offline: return "PC offline"
+        case .insecure: return "Not encrypted"
+        case .olderAgent: return "Update needed"
+        case .notPaired: return "No PC"
+        case .failed: return "Problem"
+        }
+    }
+
+    private var headline: String {
+        switch store.phase {
+        case .notPaired: return "Pair a PC first"
+        case .offline: return "Your PC is offline"
+        case .insecure: return "Encrypted connection needed"
+        case .olderAgent: return "Update the PC Companion"
+        case .failed: return "Couldn't reach the slide show"
+        default: break
+        }
+        guard let state = store.state else { return "Slides" }
+        if state.running {
+            if let position = state.spokenPosition { return state.title.isEmpty ? position : "\(state.title) · \(position)" }
+            return state.statusTitle
+        }
+        if state.isReadyInEditor { return state.title.isEmpty ? "Ready in PowerPoint" : state.title }
+        if state.isBlocked { return "PowerPoint is in front" }
+        return state.app == .powerpoint ? "No slide show yet" : "Present from any app"
+    }
+
+    private var message: String {
+        switch store.phase {
+        case .notPaired: return "The slides remote works with your Windows PC. Pair one, or try Demo mode in Settings."
+        case .offline: return "Wake your PC, or check that it's on the same network as this iPhone."
+        case .insecure: return OrbitPresentationText.needsEncryption
+        case .olderAgent: return "Slides need a newer PC Companion. Update it from Settings, then come back."
+        case .failed(let reason): return reason
+        case .demo: return "A sample deck on a pretend PC. Nothing is sent to a computer."
+        default: break
+        }
+        guard let state = store.state else { return "PowerPoint, Google Slides, a PDF: open your slides on the PC." }
+        if state.running { return "The slide show is running. Open the remote to keep going." }
+        let count = "\(state.slides) slide\(state.slides == 1 ? "" : "s")"
+        if state.isReadyInEditor { return "\(count) ready. Start the show from the remote, then use Next and Back." }
+        if state.isBlocked { return state.controlExplanation.detail }
+        return "Orbit presses keys in the window in front on the PC. Click into your slides there first."
+    }
+
+    // MARK: Settings
+
+    private var timerRow: some View {
+        Menu {
+            Button("Start Timer Now", systemImage: "timer") { store.startTimerNow() }
+            Button("Reset Timer", systemImage: "arrow.counterclockwise") { store.resetTimer() }
+                .disabled(store.timer.startedAt == nil)
+        } label: {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let elapsed = store.timer.elapsed(at: context.date)
+                OrbitListRow("Talk timer", systemImage: "timer",
+                             subtitle: store.timer.isRunning ? nil : "Starts with the show or your first slide change",
+                             value: elapsed.map(OrbitPresentationText.clock) ?? "0:00", numericValue: true, showsChevron: false)
+            }
+        }
+        .buttonStyle(OrbitRowButtonStyle())
+        .accessibilityHint("Opens timer options")
+    }
+
+    private var notesRow: some View {
+        OrbitListRow("Speaker notes size", systemImage: "textformat.size", showsChevron: false) {
+            HStack(spacing: OrbitSpacing.xs) {
+                Button {
+                    notesStep = max(-3, notesStep - 1)
+                } label: {
+                    Label("Smaller notes text", systemImage: "minus")
+                }
+                .disabled(notesStep <= -3)
+                Button {
+                    notesStep = min(8, notesStep + 1)
+                } label: {
+                    Label("Larger notes text", systemImage: "plus")
+                }
+                .disabled(notesStep >= 8)
+            }
+            .buttonStyle(OrbitIconButtonStyle(diameter: 44))
+        }
+    }
+}
+
 // MARK: - Demo slide art
 
 /// What a demo slide looks like (no PC, so no picture from PowerPoint).
