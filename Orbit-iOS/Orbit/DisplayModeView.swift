@@ -1,108 +1,79 @@
 import SwiftUI
 
-/// Win+P from the iPhone: PC screen only, Duplicate, Extend or Second screen only, plus the displays
-/// Windows sees. The PC side is `orbit_display_mode.py` (Shared/OrbitPCDisplayAudio.swift).
+/// PC › Display: Win+P from the iPhone (PC screen only, Duplicate, Extend or Second screen only), Wake display and
+/// HDR, and the displays Windows sees. The PC side is `orbit_display_mode.py` (Shared/OrbitPCDisplayAudio.swift).
 struct DisplayModeView: View {
     @ObservedObject var vm: OrbitViewModel
     @StateObject private var model = OrbitDisplayModeController()
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
+    @State private var actionMessage: String?
+    @State private var sendingAction: String?
+    @State private var actionError: String?
 
     private var canUsePC: Bool { !vm.isDemoMode && vm.metrics.isOnline }
 
     var body: some View {
         List {
-            Section {
-                HStack(spacing: 12) {
-                    OrbitIconBadge(systemName: "display.2", tint: .teal, size: 40, filled: true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Display Mode").font(.headline.weight(.bold))
-                        Text(headerSubtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    Spacer()
-                    if model.isLoading || model.switching != nil { ProgressView().tint(theme.accent) }
-                }
-                .padding(.vertical, 2)
-                if vm.isDemoMode {
-                    Label("Connect a PC to change its displays", systemImage: "sparkles")
-                        .font(.caption).foregroundStyle(.orange)
-                }
+            if vm.isDemoMode {
+                Section { PCSubpageMessage(text: "Demo · sample displays. Connect your PC to change them.") }
+                    .orbitRow()
             }
-            .orbitRow(tint: .teal)
-
-            if let error = model.error {
-                Section { Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange) }
-                    .orbitRow(tint: .orange)
-            } else if let message = model.message {
-                Section { Label(message, systemImage: "checkmark.circle").font(.caption).foregroundStyle(.mint) }
-                    .orbitRow(tint: .mint)
+            if let error = model.error ?? actionError {
+                Section { PCSubpageMessage(text: error, kind: .error) }
+                    .orbitRow()
+            } else if let message = model.message ?? actionMessage {
+                Section { PCSubpageMessage(text: message, kind: .success) }
+                    .orbitRow()
             }
 
             if model.olderAgent {
                 Section {
                     OrbitEmptyState(icon: "arrow.down.circle", title: "Update the PC Companion",
-                                    message: "Changing the display mode needs PC Companion 4.6.0 or later on the PC.", tint: .teal)
+                                    message: "Changing the display mode needs PC Companion 4.6.0 or later on the PC.")
                 }
                 .orbitRow()
             } else if let status = model.status, !status.available {
                 Section {
                     OrbitEmptyState(icon: "display.trianglebadge.exclamationmark", title: "Display mode unavailable",
-                                    message: status.reason ?? "Windows didn't report its displays.", tint: .orange)
+                                    message: status.reason ?? "Windows didn't report its displays.")
                 }
                 .orbitRow()
             } else {
                 Section {
                     ForEach(OrbitDisplayMode.allCases) { mode in modeRow(mode) }
                 } header: {
-                    Text("Project")
+                    PCSubpageHeader("Project")
                 } footer: {
-                    Text("Like Win+P on the PC. Windows remembers each mode's layout, so resolutions and positions come back as you left them.")
+                    Text(projectFooter)
                 }
                 .orbitRow()
-
-                if let displays = model.status?.displays, !displays.isEmpty {
-                    Section("Displays") {
-                        ForEach(Array(displays.enumerated()), id: \.offset) { _, display in displayRow(display) }
-                    }
-                    .orbitRow()
-                }
             }
 
-            // Wake display moved here from the old Overview tiles (and HDR from Remote's menu).
             Section {
-                Button {
-                    OrbitHaptics.tap()
-                    Task { if await vm.sendPowerAction("restore_display") { OrbitHaptics.success() } }
-                } label: {
-                    Label("Wake display", systemImage: "sun.max")
-                }
-                .disabled(!vm.metrics.isOnline)
-                if let hdr = vm.metrics.hdrEnabled {
-                    Toggle(isOn: Binding(get: { hdr }, set: { _ in
-                        OrbitHaptics.selection()
-                        Task { await vm.sendPowerAction("toggle_hdr") }
-                    })) {
-                        Label("HDR", systemImage: "sparkles.tv")
-                    }
-                    .disabled(!vm.metrics.isOnline)
-                }
+                actionRow("Wake display", systemImage: "display", subtitle: "Turns the PC's screens back on.", action: "restore_display")
+                actionRow("Turn HDR on or off", systemImage: "sun.max", subtitle: "Like Win+Alt+B on the PC.", action: "toggle_hdr")
             } header: {
-                Text("Screen")
-            } footer: {
-                Text("Wake display turns the PC's screens back on after Windows switched them off.")
+                PCSubpageHeader("Screen")
             }
             .orbitRow()
+
+            if let displays = model.status?.displays, !displays.isEmpty, !model.olderAgent {
+                Section {
+                    ForEach(Array(displays.enumerated()), id: \.offset) { _, display in displayRow(display) }
+                } header: {
+                    PCSubpageHeader("Displays")
+                }
+                .orbitRow()
+            }
         }
-        .orbitListChrome(isOnline: vm.metrics.isOnline)
-        .navigationTitle("Display Mode")
-        .navigationBarTitleDisplayMode(.inline)
+        .pcSubpageList(title: "Display")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await model.refresh(vm.companionClient) } } label: {
-                    if model.isLoading { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                    if model.isLoading || model.switching != nil { ProgressView() } else { Label("Refresh displays", systemImage: "arrow.clockwise") }
                 }
                 .disabled(model.isLoading || model.switching != nil || !canUsePC)
-                .accessibilityLabel("Refresh displays")
             }
         }
         .refreshable { if canUsePC { await model.refresh(vm.companionClient) } }
@@ -110,6 +81,8 @@ struct DisplayModeView: View {
         // a TV turned on): a slow poll keeps the list honest.
         .task(id: "\(vm.connectionID)|\(vm.isDemoMode)") {
             model.reset()
+            actionMessage = nil
+            actionError = nil
             while !Task.isCancelled {
                 if vm.isDemoMode { model.showDemo() }
                 else if scenePhase == .active, vm.metrics.isOnline { await model.refresh(vm.companionClient) }
@@ -118,59 +91,73 @@ struct DisplayModeView: View {
         }
     }
 
-    private var headerSubtitle: String {
-        guard let status = model.status, status.available else { return "PC screen only, Duplicate, Extend, Second screen only" }
-        let count = status.displays.count
-        let displays = count == 1 ? "1 display connected" : "\(count) displays connected"
-        guard let mode = status.currentMode else { return "\(displays) · custom layout" }
-        return "\(displays) · \(mode.title)"
+    private var projectFooter: String {
+        var text = "Like Win+P on the PC. Windows remembers each mode's layout, so resolutions and positions come back as you left them."
+        if let status = model.status, status.available, status.currentMode == nil {
+            text = "The PC uses a custom layout. " + text
+        }
+        return text
     }
 
     private func modeRow(_ mode: OrbitDisplayMode) -> some View {
         let current = model.status?.currentMode == mode
         let refusal = model.status?.refusal(for: mode)
-        let tint: Color = current ? theme.accent : .teal
         return Button {
-            OrbitHaptics.tap()
+            OrbitHaptics.selection()
+            actionMessage = nil
             if vm.isDemoMode { model.selectDemo(mode); return }
             Task { await model.select(mode, vm.companionClient) }
         } label: {
-            HStack(spacing: 12) {
-                OrbitIconBadge(systemName: mode.symbol, tint: tint, size: 36, filled: current)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(mode.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    Text(refusal ?? mode.subtitle).font(.caption)
-                        .foregroundStyle(refusal == nil ? Color.secondary : Color.orange)
-                        .lineLimit(2)
-                }
-                Spacer()
+            OrbitListRow(mode.title, systemImage: mode.symbol, subtitle: refusal ?? mode.subtitle, showsChevron: false) {
                 if model.switching == mode {
                     ProgressView().controlSize(.small)
                 } else if current {
-                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(theme.accent)
-                        .accessibilityLabel("Current mode")
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(palette.accentText)
+                        .accessibilityHidden(true)
                 }
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.orbitPressable)
+        .buttonStyle(OrbitRowButtonStyle())
+        .listRowInsets(EdgeInsets())
         .disabled(model.switching != nil || refusal != nil || (!canUsePC && !vm.isDemoMode) || model.status == nil)
-        .opacity(refusal != nil ? 0.55 : 1)
+        .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityHint(mode.subtitle)
     }
 
-    private func displayRow(_ display: OrbitPCDisplay) -> some View {
-        HStack(spacing: 12) {
-            OrbitIconBadge(systemName: display.symbol, tint: display.active ? .mint : .secondary, size: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(display.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(display.detail).font(.caption).foregroundStyle(.secondary)
+    private func actionRow(_ title: String, systemImage: String, subtitle: String, action: String) -> some View {
+        Button {
+            OrbitHaptics.tap()
+            actionMessage = nil
+            actionError = nil
+            sendingAction = action
+            Task {
+                await vm.sendPowerAction(action)
+                sendingAction = nil
+                guard !vm.isDemoMode else { return }
+                // The view model reports the outcome in its status line.
+                if vm.statusLog.hasPrefix("Command sent") {
+                    actionError = nil
+                    actionMessage = action == "toggle_hdr" ? "HDR switched on the PC." : "Sent Wake display to the PC."
+                } else {
+                    actionError = vm.statusLog
+                }
             }
-            Spacer()
-            Circle().fill(display.active ? Color.mint : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
-                .accessibilityLabel(display.active ? "On" : "Off")
+        } label: {
+            OrbitListRow(title, systemImage: systemImage, subtitle: subtitle, showsChevron: false) {
+                if sendingAction == action { ProgressView().controlSize(.small) }
+            }
         }
-        .padding(.vertical, 2)
+        .buttonStyle(OrbitRowButtonStyle())
+        .listRowInsets(EdgeInsets())
+        .disabled(!vm.metrics.isOnline || sendingAction != nil)
+    }
+
+    private func displayRow(_ display: OrbitPCDisplay) -> some View {
+        OrbitListRow(display.name, systemImage: display.symbol, subtitle: display.detail, showsChevron: false) {
+            OrbitStatusPill(display.active ? .online : .offline, text: display.active ? "On" : "Off")
+        }
+        .listRowInsets(EdgeInsets())
     }
 }

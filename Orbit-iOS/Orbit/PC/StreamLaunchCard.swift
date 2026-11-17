@@ -2,11 +2,12 @@ import MoonlightCore
 import SwiftUI
 
 // The PC tab's one prominent action (§3.9): stream what runs on the PC, the last game, or the desktop.
-// It starts streams exactly like the Stream tab: Sunshine through `MoonlightHostCoordinator`, the stream
-// through `MoonlightStreamController`, and the Second Screen check first. Game art comes later with the
-// Play tab; until then the thumbnail is a monogram.
+// It streams exactly like the Play tab: a Sunshine app streams itself, any other game streams the desktop
+// and asks the PC to open it; Sunshine through `MoonlightHostCoordinator`, the stream through
+// `MoonlightStreamController`, and the Second Screen check first. Art and "last played" come from the PC's
+// game library (Shared/OrbitGameLibrary.swift); older PCs fall back to what this iPhone saw running.
 
-/// The last game seen running on each PC, for the card's "Recent" state.
+/// The last game seen running on each PC: the "Recent" state for PCs without the game library.
 enum PCRecentGameStore {
     struct Entry: Codable, Equatable {
         var title: String
@@ -33,28 +34,45 @@ enum PCRecentGameStore {
 struct StreamLaunchCard: View {
     @ObservedObject var vm: OrbitViewModel
     @StateObject private var sunshine = MoonlightHostCoordinator()
+    @StateObject private var library = OrbitGameLibraryController()
+    @StateObject private var covers = OrbitGameCoverStore()
     @ObservedObject private var stream = MoonlightStreamController.shared
     @ObservedObject private var streamSettings = MoonlightStreamSettingsStore.shared
     @State private var showsPairing = false
     @State private var showsUnlockPrompt = false
     @State private var confirmsQuit = false
-    @State private var showsDemoNote = false
+    @State private var note: String?
+    @State private var noteTask: Task<Void, Never>?
     @State private var secondScreenCheck: OrbitSecondScreenStreamCheck?
     @Environment(\.orbitPalette) private var palette
     @Environment(\.orbitTheme) private var theme
 
     private enum Mode: Equatable {
-        case playing(String)
-        case recent(String, Date)
+        /// A game runs on the PC. `game` is its library entry, when the library knows it.
+        case playing(String, OrbitLibraryGame?)
+        /// Nothing runs; the most recently played game.
+        case recent(String, Date, OrbitLibraryGame?)
         case desktop
     }
 
+    private var games: [OrbitLibraryGame] {
+        PlayLibrary.libraryGames(library.games, sunshineRunningTitle: vm.isDemoMode ? nil : sunshine.runningAppTitle)
+    }
+
     private var mode: Mode {
-        if let game = vm.metrics.activeGame, !game.isEmpty { return .playing(game) }
-        // A recent game is offered only when it can be streamed by name (a Sunshine app); launcher games
-        // arrive with the Play tab.
+        if let active = vm.metrics.activeGame, !active.isEmpty {
+            let match = games.first { $0.title.caseInsensitiveCompare(active) == .orderedSame }
+                ?? games.first { $0.isRunning && !vm.isDemoMode }
+            return .playing(match?.title ?? active, match)
+        }
+        if let running = games.first(where: \.isRunning) { return .playing(running.title, running) }
+        if let last = games.filter({ $0.lastPlayed != nil }).max(by: { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }),
+           let date = last.lastPlayed {
+            return .recent(last.title, date, last)
+        }
+        // Older PC Companion: the last game this iPhone saw, when it can be streamed by name.
         if !vm.isDemoMode, let recent = PCRecentGameStore.entry(pcID: vm.selectedPCID), sunshine.app(titled: recent.title) != nil {
-            return .recent(recent.title, recent.lastSeen)
+            return .recent(recent.title, recent.lastSeen, nil)
         }
         return .desktop
     }
@@ -64,6 +82,10 @@ struct StreamLaunchCard: View {
 
     private var sunshineKey: String {
         "\(vm.selectedPCID)|\(vm.cleanHost())|\(vm.secondaryHost)|\(vm.usingSecondaryAddress)|\(vm.metrics.isOnline)|\(vm.sunshineInfo?.httpPort ?? 0)"
+    }
+
+    private var libraryKey: String {
+        "\(vm.selectedPCID)|\(vm.isDemoMode)|\(vm.metrics.isOnline)|\(vm.hasSecureConnection)"
     }
 
     var body: some View {
@@ -97,13 +119,28 @@ struct StreamLaunchCard: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, -8)
             }
+            if let note {
+                Text(note)
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity)
+            }
         }
         .padding(OrbitSpacing.cardPadding)
         .orbitCard()
         .animation(OrbitMotion.state, value: mode)
+        .animation(OrbitMotion.state, value: note)
         .task(id: sunshineKey) { await syncSunshine() }
-        .onChange(of: vm.metrics.activeGame, initial: true) { _, game in
+        .task(id: libraryKey) { await loadLibrary() }
+        .onChange(of: vm.metrics.activeGame, initial: true) { old, game in
             if let game, !vm.isDemoMode { PCRecentGameStore.note(game, pcID: vm.selectedPCID) }
+            // A game started or ended: the library knows its new "last played" and running state.
+            if old != game, !vm.isDemoMode, vm.hasSecureConnection, vm.metrics.isOnline {
+                Task { await library.refresh({ try vm.companionClient() }, maxAge: 10) }
+            }
         }
         .secondScreenStreamGuard($secondScreenCheck, context: vm.streamDisplayContext, host: sunshine)
         .sheet(isPresented: $showsPairing) {
@@ -121,35 +158,32 @@ struct StreamLaunchCard: View {
             .presentationBackground(theme.background)
         }
         .confirmationDialog(quitTitle, isPresented: $confirmsQuit, titleVisibility: .visible) {
-            Button("Quit game", role: .destructive) {
-                Task { if await vm.sendPowerAction("kill_game") { OrbitHaptics.success() } else { OrbitHaptics.error() } }
-            }
+            Button("Quit game", role: .destructive) { quitGame() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Unsaved progress in the game may be lost.")
         }
-        .alert("Streaming needs your PC", isPresented: $showsDemoNote) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("In demo mode there is no screen to stream. Connect your PC to play it here.")
-        }
     }
 
-    // MARK: Pieces
+    // MARK: Words
 
     private var title: String {
         switch mode {
-        case .playing(let game), .recent(let game, _): return game
+        case .playing(let game, _), .recent(let game, _, _): return game
         case .desktop: return "Desktop"
         }
     }
 
     private var subtitle: String? {
         switch mode {
-        case .playing:
-            return "Running on \(vm.isDemoMode ? vm.metrics.hostname : vm.selectedPCName)"
-        case .recent(_, let date):
-            return "Last played \(date.formatted(.relative(presentation: .named)))"
+        case .playing(_, let game):
+            let place = "Running on \(vm.isDemoMode ? vm.metrics.hostname : vm.selectedPCName)"
+            guard let source = game?.source, source != .sunshine else { return place }
+            return "\(place) · \(source.title)"
+        case .recent(_, let date, let game):
+            let played = "Last played \(date.formatted(.relative(presentation: .named)))"
+            guard let source = game?.source, source != .sunshine else { return played }
+            return "\(played) · \(source.title)"
         case .desktop:
             if vm.isDemoMode || !vm.metrics.isOnline { return "Your PC's screen, on this \(OrbitWebcamDevice.word)." }
             if !sunshine.isPaired { return sunshine.reachable ? "Pair with Sunshine once to stream." : "Sunshine isn't answering on the PC." }
@@ -180,39 +214,65 @@ struct StreamLaunchCard: View {
         return "\(size.shortTitle) · \(settings.frameRate) fps · \(settings.bitrateKbps(for: size) / 1000) Mbps"
     }
 
-    /// 56 × 75 portrait thumbnail: initials on `surface2`, or the display glyph for the desktop.
+    private var quitTitle: String { "Quit \(title) on the PC?" }
+
+    // MARK: Thumbnail
+
+    /// 56 × 75 portrait art: the game's cover (or icon, or monogram), or the display glyph for the desktop.
+    @ViewBuilder
     private var thumbnail: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(palette.surface2)
-            .frame(width: 56, height: 75)
-            .overlay {
-                if case .desktop = mode {
-                    Image(systemName: "display")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(palette.text3)
-                } else {
-                    Text(verbatim: Self.initials(title))
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Group {
+            switch mode {
+            case .playing(_, .some(let game)), .recent(_, _, .some(let game)):
+                GameArtwork(game: game, covers: covers, icons: vm.appIcons, shape: .portrait)
+            case .playing(let title, nil), .recent(let title, _, nil):
+                palette.surface2.overlay {
+                    Text(verbatim: OrbitLibraryGame(id: "", source: .sunshine, title: title).monogram)
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(palette.text3)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .padding(4)
                 }
+            case .desktop:
+                palette.surface2.overlay {
+                    Image(systemName: "display")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(palette.text3)
+                }
             }
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
-            .accessibilityHidden(true)
+        }
+        .frame(width: 56, height: 75)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(palette.hairline, lineWidth: 1))
+        .accessibilityHidden(true)
     }
 
-    /// "Cyberpunk 2077" → "C2", "Hades II" → "HI", "Desktop" → "D".
-    static func initials(_ title: String) -> String {
-        let words = title.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == ":" }).filter { $0.first?.isLetter == true || $0.first?.isNumber == true }
-        let letters = words.prefix(2).compactMap { $0.first.map { String($0).uppercased() } }
-        return letters.isEmpty ? "?" : letters.joined()
+    // MARK: Menu
+
+    private var playingGame: OrbitLibraryGame? {
+        if case .playing(_, let game) = mode { return game }
+        return nil
+    }
+
+    private var recentGame: OrbitLibraryGame? {
+        if case .recent(_, _, let game) = mode { return game }
+        return nil
+    }
+
+    private var isPlaying: Bool {
+        if case .playing = mode { return true }
+        return false
+    }
+
+    private var canLaunchRecent: Bool {
+        guard let game = recentGame else { return false }
+        return game.canLaunch && game.source != .sunshine && (vm.metrics.isOnline || vm.isDemoMode)
     }
 
     private var hasMenu: Bool {
-        if case .playing = mode, vm.metrics.isOnline { return true }
-        return showsUnlockOption
+        (isPlaying && vm.metrics.isOnline) || canLaunchRecent || showsUnlockOption
     }
 
     private var showsUnlockOption: Bool {
@@ -224,7 +284,10 @@ struct StreamLaunchCard: View {
             if showsUnlockOption {
                 Button("Unlock and stream…", systemImage: "lock.open") { showsUnlockPrompt = true }
             }
-            if case .playing = mode {
+            if let game = recentGame, canLaunchRecent {
+                Button("Launch on PC", systemImage: "desktopcomputer") { launchOnPC(game) }
+            }
+            if isPlaying {
                 Button("Quit game…", systemImage: "xmark.circle", role: .destructive) {
                     OrbitHaptics.warning()
                     confirmsQuit = true
@@ -243,19 +306,12 @@ struct StreamLaunchCard: View {
         .accessibilityLabel("More")
     }
 
-    private var quitTitle: String {
-        if case .playing(let game) = mode { return "Quit \(game) on the PC?" }
-        return "Quit the game on the PC?"
-    }
-
     // MARK: Primary
 
     private var primaryButton: some View {
-        Button(action: primaryAction) {
-            primaryLabel
-        }
-        .buttonStyle(OrbitPrimaryButtonStyle())
-        .disabled(primaryDisabled)
+        Button(action: primaryAction) { primaryLabel }
+            .buttonStyle(OrbitPrimaryButtonStyle())
+            .disabled(primaryDisabled)
     }
 
     @ViewBuilder
@@ -266,9 +322,9 @@ struct StreamLaunchCard: View {
             Label("Set up streaming", systemImage: "link")
         } else {
             switch mode {
-            case .playing(let game), .recent(let game, _):
+            case .playing(let game, _), .recent(let game, _, _):
                 ViewThatFits(in: .horizontal) {
-                    Label("Stream \(game)", systemImage: "play.fill").lineLimit(1).fixedSize()
+                    Label("Stream \(game)", systemImage: "play.fill").lineLimit(1)
                     Label("Stream game", systemImage: "play.fill").lineLimit(1)
                 }
             case .desktop:
@@ -286,15 +342,39 @@ struct StreamLaunchCard: View {
 
     private func primaryAction() {
         if isReturning { stream.isPresented = true; return }
-        if vm.isDemoMode { showsDemoNote = true; return }
+        if vm.isDemoMode {
+            show("Demo mode: connect your PC to stream \(title == "Desktop" ? "its desktop" : title).")
+            return
+        }
         guard sunshine.isPaired else { showsPairing = true; return }
+        OrbitHaptics.press()
         switch mode {
-        case .playing(let game), .recent(let game, _):
-            // A game that is also a Sunshine app streams as that app; anything else runs on the desktop.
-            if let app = sunshine.app(titled: game) ?? sunshine.desktopApp { startStream(app) }
+        case .playing(let name, let game):
+            // Already running: its Sunshine app, else the desktop it runs on.
+            if let app = sunshineApp(name, game) ?? sunshine.desktopApp { startStream(app) }
+        case .recent(let name, _, let game):
+            if let app = sunshineApp(name, game) {
+                startStream(app)
+            } else if let game, let desktop = sunshine.desktopApp {
+                // Like Play: stream the desktop, then ask the PC to open the game on it.
+                startStream(desktop)
+                guard game.canLaunch else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    do { try await library.launch(game) { try vm.companionClient() } }
+                    catch { show("Couldn't open \(game.title): \(error.localizedDescription)") }
+                }
+            } else {
+                startDesktop()
+            }
         case .desktop:
             startDesktop()
         }
+    }
+
+    private func sunshineApp(_ title: String, _ game: OrbitLibraryGame?) -> MoonlightApp? {
+        if let name = game?.sunshineApp, let app = sunshine.app(titled: name) { return app }
+        return sunshine.app(titled: title)
     }
 
     private func startDesktop() {
@@ -308,7 +388,49 @@ struct StreamLaunchCard: View {
         begin()
     }
 
-    // MARK: Sunshine
+    private func launchOnPC(_ game: OrbitLibraryGame) {
+        OrbitHaptics.press()
+        if vm.isDemoMode {
+            library.markRunningDemo(game.id)
+            show("Demo mode: \(game.title) would start on the PC.")
+            return
+        }
+        Task { @MainActor in
+            do {
+                try await library.launch(game) { try vm.companionClient() }
+                show("Starting \(game.title) on \(vm.selectedPCName)…")
+                try? await Task.sleep(for: .seconds(6))
+                await library.refresh { try vm.companionClient() }
+            } catch {
+                OrbitHaptics.error()
+                show(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Sunshine's own session when that is what runs, else the PC's close-active-game action (like Play).
+    private func quitGame() {
+        library.markStopped(playingGame?.id)
+        if !vm.isDemoMode, let running = sunshine.runningAppTitle, let app = playingGame?.sunshineApp,
+           running.caseInsensitiveCompare(app) == .orderedSame {
+            Task { await sunshine.quitRunningApp() }
+            OrbitHaptics.success()
+            return
+        }
+        Task { if await vm.sendPowerAction("kill_game") { OrbitHaptics.success() } else { OrbitHaptics.error() } }
+    }
+
+    private func show(_ message: String) {
+        noteTask?.cancel()
+        note = message
+        noteTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            note = nil
+        }
+    }
+
+    // MARK: Loading
 
     private var pairingAutomation: MoonlightPairingAutomation? {
         guard vm.metrics.isOnline, !vm.isDemoMode else { return nil }
@@ -322,5 +444,25 @@ struct StreamLaunchCard: View {
                            preferSecondary: vm.usingSecondaryAddress,
                            httpPort: vm.sunshineInfo?.httpPort ?? 47989, httpsPort: vm.sunshineInfo?.httpsPort ?? 47984)
         if vm.metrics.isOnline { await sunshine.refresh() }
+    }
+
+    /// The PC's game library: the cached copy first, then one fresh answer, then every couple of minutes.
+    private func loadLibrary() async {
+        if vm.isDemoMode {
+            library.showDemo()
+            covers.configure(scope: "demo", makeClient: nil)
+            return
+        }
+        library.select(pcID: vm.selectedPCID)
+        let makeClient: (() throws -> OrbitAPIClient)? = vm.hasSecureConnection ? { [vm] in try vm.companionClient() } : nil
+        covers.configure(scope: vm.selectedPCID, makeClient: makeClient)
+        guard vm.metrics.isOnline, vm.hasSecureConnection else { return }
+        vm.prepareAppIcons()
+        await library.refresh({ try vm.companionClient() }, maxAge: 30)
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(120))
+            guard !Task.isCancelled, library.support == .supported else { continue }
+            await library.refresh({ try vm.companionClient() }, maxAge: 100)
+        }
     }
 }

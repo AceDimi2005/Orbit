@@ -9,6 +9,21 @@ private struct ClipboardPayload: Decodable {
 private struct ClipboardWritePayload: Encodable { let text: String }
 private struct DesktopActionReply: Decodable { let status: String }
 
+/// Puts text on the PC's clipboard (`PUT /api/clipboard`): PC › Clipboard and Remote › Keyboard's paste use it.
+enum OrbitClipboardTransfer {
+    /// The agent takes at most 1 MB of UTF-16 text, without NUL characters.
+    static func fitsLimit(_ text: String) -> Bool { text.utf16.count * 2 + 2 <= 1_048_576 && !text.contains("\0") }
+
+    @MainActor
+    static func sendToPC(_ text: String, vm: OrbitViewModel) async throws {
+        try await sendToPC(text, client: vm.companionClient())
+    }
+
+    static func sendToPC(_ text: String, client: OrbitAPIClient) async throws {
+        let _: DesktopActionReply = try await client.send("/api/clipboard", method: "PUT", body: ClipboardWritePayload(text: text))
+    }
+}
+
 /// Clipboard access always follows a visible user action. There is no timer,
 /// background pasteboard read, or automatic PC-to-phone synchronization.
 struct ClipboardView: View {
@@ -18,126 +33,126 @@ struct ClipboardView: View {
     @State private var status: String?
     @State private var error: String?
     @State private var operation: Task<Void, Never>?
+    @Environment(\.orbitPalette) private var palette
 
-    private var fitsLimit: Bool { text.utf16.count * 2 + 2 <= 1_048_576 && !text.contains("\0") }
+    private var fitsLimit: Bool { OrbitClipboardTransfer.fitsLimit(text) }
     private var canUsePC: Bool { !vm.isDemoMode && vm.metrics.isOnline && !isBusy }
-
-    @Environment(\.orbitTheme) private var theme
 
     var body: some View {
         List {
-            Section("Clipboard Text") {
+            Section {
                 TextEditor(text: $text)
                     .frame(minHeight: 170, maxHeight: 280)
-                    .font(.body)
+                    .font(.orbitBody)
+                    .foregroundStyle(palette.text1)
                     .scrollContentBackground(.hidden)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .accessibilityLabel("Clipboard text")
-                HStack {
-                    Text("\(text.count.formatted()) chars")
-                    Spacer()
-                    if !text.isEmpty {
-                        Button("Clear", role: .destructive) { text = ""; status = nil }
-                            .disabled(isBusy)
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("Get text from the PC, or type or paste it here.")
+                                .font(.orbitBody)
+                                .foregroundStyle(palette.text3)
+                                .padding(.top, 8)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            } header: {
+                PCSubpageHeader("Text")
+            } footer: {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        countText
+                        Spacer(minLength: 8)
+                        clearButton
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        countText
+                        clearButton
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
             .orbitRow()
 
             Section {
-                HStack(spacing: 10) {
-                    transferButton("Pull from PC", icon: "arrow.down.doc.fill", tint: theme.accent, enabled: canUsePC) { readPC() }
-                    transferButton(text.isEmpty ? "Clear PC" : "Push to PC", icon: "arrow.up.doc.fill", tint: .mint, enabled: canUsePC && fitsLimit) { sendToPC() }
-                }
-                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                rowButton("Get text from PC", systemImage: "arrow.down.doc", enabled: canUsePC) { readPC() }
+                rowButton(text.isEmpty ? "Clear the PC clipboard" : "Send text to PC", systemImage: "arrow.up.doc",
+                          enabled: canUsePC && fitsLimit) { sendToPC() }
             } header: {
-                Text("Quick Transfer")
+                PCSubpageHeader("PC")
             } footer: {
                 Text("Clipboard access always follows a tap. Orbit never reads or syncs the clipboard in the background.")
             }
             .orbitRow()
 
-            Section("iPhone Clipboard") {
-
-                HStack {
-                    Label("Paste from iPhone", systemImage: "iphone")
-                    Spacer()
+            Section {
+                OrbitListRow("Paste from iPhone", systemImage: "iphone", showsChevron: false) {
                     PasteButton(payloadType: String.self) { values in
                         text = values.joined(separator: "\n")
                         status = "Pasted from iPhone."
                         error = nil
                     }
                     .labelStyle(.titleOnly)
+                    .buttonBorderShape(.capsule)
+                    .tint(palette.isDark ? palette.surface3 : palette.text2)
                     .disabled(isBusy)
                 }
-
-                Button {
+                .listRowInsets(EdgeInsets())
+                rowButton("Copy to iPhone", systemImage: "doc.on.doc", enabled: !text.isEmpty && fitsLimit && !isBusy) {
                     UIPasteboard.general.string = text
                     status = "Copied to iPhone."
                     error = nil
-                } label: {
-                    Label("Copy to iPhone Clipboard", systemImage: "doc.on.doc.fill")
                 }
-                .disabled(text.isEmpty || !fitsLimit || isBusy)
+            } header: {
+                PCSubpageHeader("iPhone")
             }
             .orbitRow()
 
-            if isBusy { Section { HStack { ProgressView(); Text("Syncing…").font(.subheadline) } }.orbitRow() }
-            if let status { Section { Label(status, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.mint) }.orbitRow(tint: .mint) }
-            if let error { Section { Label(error, systemImage: "exclamationmark.circle.fill").font(.caption).foregroundStyle(.orange) }.orbitRow(tint: .orange) }
-        }
-        .orbitListChrome(isOnline: vm.metrics.isOnline)
-        .navigationTitle("Clipboard")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Pull from PC", systemImage: "arrow.down.doc") { readPC() }
-                        .disabled(!canUsePC)
-                    Button("Push to PC", systemImage: "arrow.up.doc") { sendToPC() }
-                        .disabled(!canUsePC || !fitsLimit)
-                    Button("Copy to iPhone", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = text
-                        status = "Copied to iPhone."
-                    }
-                    .disabled(text.isEmpty)
-                    Divider()
-                    Button("Clear Editor", systemImage: "trash", role: .destructive) {
-                        text = ""; status = nil
-                    }
-                    .disabled(text.isEmpty)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
+            if vm.isDemoMode {
+                Section { PCSubpageMessage(text: "Demo · connect your PC to use its clipboard.") }.orbitRow()
             }
+            if isBusy {
+                Section {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Syncing…").font(.orbitSubhead).foregroundStyle(palette.text2)
+                    }
+                }
+                .orbitRow()
+            }
+            if let status { Section { PCSubpageMessage(text: status, kind: .success) }.orbitRow() }
+            if let error { Section { PCSubpageMessage(text: error, kind: .error) }.orbitRow() }
         }
+        .pcSubpageList(title: "Clipboard")
         .onChange(of: vm.connectionID) { _, _ in clearScreen() }
         .onDisappear { clearScreen() }
     }
 
-    private func transferButton(_ title: String, icon: String, tint: Color, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            OrbitHaptics.tap()
-            action()
-        } label: {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(tint)
-                Text(title)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
-            }
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint.opacity(0.22), lineWidth: 1))
+    private var countText: some View {
+        Text("\(text.count.formatted()) characters")
+    }
+
+    @ViewBuilder
+    private var clearButton: some View {
+        if !text.isEmpty {
+            Button("Clear", role: .destructive) { text = ""; status = nil }
+                .font(.orbitFootnote.weight(.semibold))
+                .foregroundStyle(palette.danger)
+                .frame(minHeight: OrbitSpacing.minTapTarget)
+                .disabled(isBusy)
         }
-        .buttonStyle(.orbitPressable)
+    }
+
+    private func rowButton(_ title: String, systemImage: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            OrbitListRow(title, systemImage: systemImage, showsChevron: false)
+        }
+        .buttonStyle(OrbitRowButtonStyle())
+        .listRowInsets(EdgeInsets())
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
     }
 
     private func readPC() {
@@ -171,7 +186,7 @@ struct ClipboardView: View {
         isBusy = true; status = nil; error = nil
         operation = Task { @MainActor in
             do {
-                let _: DesktopActionReply = try await client.send("/api/clipboard", method: "PUT", body: payload)
+                try await OrbitClipboardTransfer.sendToPC(payload.text, client: client)
                 guard !Task.isCancelled, generation == vm.connectionID else { return }
                 status = payload.text.isEmpty ? "PC clipboard cleared." : "Text sent to the PC clipboard."
             } catch {
@@ -446,79 +461,66 @@ struct AudioMixerView: View {
     @StateObject private var mixer = AudioMixerModel()
     @StateObject private var defaults = OrbitAudioDefaultsController()
     @Environment(\.scenePhase) private var scenePhase
-
-    @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         List {
             Section {
-                HStack(spacing: 12) {
-                    OrbitIconBadge(systemName: "slider.vertical.3", tint: .purple, size: 40, filled: true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(mixer.updated == nil ? "Audio Mixer" : "\(mixer.sessions.count) audio session\(mixer.sessions.count == 1 ? "" : "s")")
-                            .font(.headline.weight(.bold))
-                            .contentTransition(.numericText())
-                        if let updated = mixer.updated {
-                            Text("Updated \(updated.formatted(date: .omitted, time: .standard)) · \(mixer.routingAvailable ? "output routing ready" : "volume & mute")")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        } else {
-                            Text("Per-app volume, mute and output device")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    if mixer.isLoading { ProgressView().tint(theme.accent) }
-                }
-                .padding(.vertical, 2)
-                masterVolumeRow
-                if let reason = mixer.routingReason {
-                    Text(reason).font(.caption).foregroundStyle(.secondary)
-                }
-                if vm.isDemoMode {
-                    Label("Connect a PC to use the audio mixer", systemImage: "sparkles")
-                        .font(.caption).foregroundStyle(.orange)
-                }
+                RemoteVolumeControl(vm: vm)
+                    .padding(.vertical, 4)
+            } header: {
+                PCSubpageHeader("PC volume")
+            } footer: {
+                if vm.isDemoMode { Text("Demo · sample apps and devices. Connect your PC to change its audio.") }
             }
-            .orbitRow(tint: .purple)
+            .orbitRow()
+
             if let error = mixer.error {
-                Section { Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange) }
-                    .orbitRow(tint: .orange)
+                Section { PCSubpageMessage(text: error, kind: .error) }.orbitRow()
             }
             if let status = mixer.routingStatus {
-                Section { Label(status, systemImage: "speaker.wave.2").font(.caption).foregroundStyle(.mint) }
-                    .orbitRow(tint: .mint)
+                Section { PCSubpageMessage(text: status, kind: .success, systemImage: "speaker.wave.2") }.orbitRow()
             }
+
             defaultDevicesSection
+
             if mixer.sessions.isEmpty {
-                Section("Applications") {
+                Section {
                     if mixer.isLoading {
-                        HStack { ProgressView(); Text("Reading audio sessions…").padding(.leading, 8) }
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Reading audio sessions…").font(.orbitSubhead).foregroundStyle(palette.text2)
+                        }
                     } else {
-                        OrbitEmptyState(icon: "speaker.wave.2", title: "No active audio sessions",
-                                        message: "Play audio in any PC app to control its volume here.", tint: .purple)
+                        OrbitEmptyState(icon: "speaker.wave.2", title: "Nothing is playing",
+                                        message: "Play audio in any app on the PC to set its volume here.")
                     }
+                } header: {
+                    PCSubpageHeader("Apps")
                 }
                 .orbitRow()
             } else {
                 // Like Windows Task Manager: apps, then background processes, then Windows.
-                ForEach(OrbitAudioSessionKind.groups(mixer.sessions, kind: \.kind)) { group in
-                    Section(group.title) {
+                let groups = OrbitAudioSessionKind.groups(mixer.sessions, kind: \.kind)
+                ForEach(groups) { group in
+                    Section {
                         ForEach(group.sessions) { session in sessionRow(session) }
+                    } header: {
+                        PCSubpageHeader(group.title)
+                    } footer: {
+                        if group.id == groups.last?.id { mixerFooter }
                     }
                     .orbitRow()
                 }
             }
         }
-        .orbitListChrome(isOnline: vm.metrics.isOnline)
-        .navigationTitle("Audio Mixer")
-        .navigationBarTitleDisplayMode(.inline)
+        .pcSubpageList(title: "Audio")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await mixer.refresh(vm) } } label: {
-                    if mixer.isLoading { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                    if mixer.isLoading { ProgressView() } else { Label("Refresh audio sessions", systemImage: "arrow.clockwise") }
                 }
                 .disabled(mixer.isLoading || vm.isDemoMode || !vm.metrics.isOnline)
-                .accessibilityLabel("Refresh audio sessions")
             }
         }
         .refreshable {
@@ -542,22 +544,31 @@ struct AudioMixerView: View {
         .onDisappear { mixer.reset(); defaults.reset() }
     }
 
+    private var mixerFooter: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let reason = mixer.routingReason { Text(reason) }
+            if let updated = mixer.updated {
+                Text("Updated \(updated.formatted(date: .omitted, time: .standard))")
+            }
+        }
+    }
+
     // MARK: Default devices (PC Companion 4.6.0b4+: GET /api/audio/devices, POST /api/audio/default)
 
     @ViewBuilder
     private var defaultDevicesSection: some View {
         Section {
             if defaults.olderAgent {
-                Label("Update the PC Companion to 4.6.0 or later to choose the default output and input.", systemImage: "arrow.down.circle")
-                    .font(.caption).foregroundStyle(.secondary)
+                PCSubpageMessage(text: "Update the PC Companion to 4.6.0 or later to choose the default output and input.",
+                                 systemImage: "arrow.down.circle")
             } else {
                 ForEach(OrbitAudioFlow.allCases) { flow in defaultDeviceRow(flow) }
                 if let error = defaults.error {
-                    Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
+                    PCSubpageMessage(text: error, kind: .error)
                 }
             }
         } header: {
-            Text("Default Devices")
+            PCSubpageHeader("Default devices")
         } footer: {
             if !defaults.olderAgent {
                 Text("Apps that follow Windows' default switch to the new device. Calls move too, like Windows' quick settings.")
@@ -570,145 +581,118 @@ struct AudioMixerView: View {
         let list = defaults.devices?.devices(flow) ?? []
         let current = defaults.devices?.current(flow)
         let placeholder = defaults.devices == nil ? (defaults.isLoading ? "Reading devices…" : "—") : flow.emptyText
-        return HStack(spacing: 12) {
-            OrbitIconBadge(systemName: flow.symbol, tint: .purple, size: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(flow.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(current?.name ?? placeholder).font(.subheadline.weight(.semibold)).lineLimit(2)
-            }
-            Spacer(minLength: 8)
-            if defaults.changing == flow {
-                ProgressView().controlSize(.small)
-            } else {
-                Menu {
-                    ForEach(list) { device in
-                        Button {
-                            OrbitHaptics.tap()
-                            if vm.isDemoMode { defaults.chooseDemo(device, flow: flow); return }
-                            Task { await defaults.choose(device, flow: flow, vm.companionClient) }
-                        } label: {
-                            if device.isDefault { Label(device.name, systemImage: "checkmark") } else { Text(device.name) }
-                        }
-                    }
+        return Menu {
+            ForEach(list) { device in
+                Button {
+                    OrbitHaptics.selection()
+                    if vm.isDemoMode { defaults.chooseDemo(device, flow: flow); return }
+                    Task { await defaults.choose(device, flow: flow, vm.companionClient) }
                 } label: {
-                    Label("Change", systemImage: "arrow.left.arrow.right")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(theme.accent.opacity(0.14), in: Capsule())
-                        .foregroundStyle(theme.accent)
+                    if device.isDefault { Label(device.name, systemImage: "checkmark") } else { Text(device.name) }
                 }
-                .disabled(list.isEmpty || defaults.changing != nil || (!vm.isDemoMode && !vm.metrics.isOnline))
-                .accessibilityLabel("Choose the default \(flow.title.lowercased()) device")
+            }
+        } label: {
+            OrbitListRow(flow.title, systemImage: flow.symbol, subtitle: current?.name ?? placeholder, showsChevron: false) {
+                if defaults.changing == flow {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.glyph)
+                        .accessibilityHidden(true)
+                }
             }
         }
-        .padding(.vertical, 2)
+        .buttonStyle(OrbitRowButtonStyle())
+        .listRowInsets(EdgeInsets())
+        .disabled(list.isEmpty || defaults.changing != nil || (!vm.isDemoMode && !vm.metrics.isOnline))
+        .accessibilityLabel("Default \(flow.title.lowercased()): \(current?.name ?? placeholder)")
+        .accessibilityHint("Choose another device")
     }
 
-    private var masterVolumeRow: some View {
-        HStack(spacing: 12) {
-            Button {
-                OrbitHaptics.tap()
-                Task { await vm.sendPowerAction("mute") }
-            } label: {
-                OrbitIconBadge(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.3.fill", tint: vm.metrics.isMuted ? .orange : theme.accent, size: 32)
-            }
-            .buttonStyle(.orbitPressable)
-            .accessibilityLabel(vm.metrics.isMuted ? "Unmute PC" : "Mute PC")
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Master").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
-                    Spacer()
-                    Text(vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume))%"))
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(vm.metrics.isMuted ? .orange : .white)
-                        .contentTransition(.numericText())
-                }
-                Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100, step: 1) { editing in
-                    vm.isDraggingVolume = editing
-                }
-                .tint(vm.metrics.isMuted ? .orange : theme.accent)
-                .accessibilityLabel("PC master volume")
-            }
-        }
-        .disabled(!vm.metrics.isOnline || vm.metrics.volumeAvailable == false)
-        .opacity(!vm.metrics.isOnline || vm.metrics.volumeAvailable == false ? 0.5 : 1)
-    }
-
-    /// "Playing · chrome.exe · PID 22" on one line: the status first, truncated at the end.
-    private func sessionDetail(_ session: AudioMixerSession) -> Text {
-        let detail = Text(session.detail).foregroundStyle(.secondary)
-        guard session.isActive == true else { return detail }
-        return Text("\(Image(systemName: "waveform")) Playing").fontWeight(.semibold).foregroundStyle(.mint)
-            + Text(" · ").foregroundStyle(.secondary) + detail
+    /// "Playing · chrome.exe · PID 22": the status first, truncated at the end.
+    private func sessionDetail(_ session: AudioMixerSession) -> String {
+        session.isActive == true ? "Playing · \(session.detail)" : session.detail
     }
 
     private func sessionRow(_ session: AudioMixerSession) -> some View {
-        let tint: Color = session.isMuted ? .orange : .purple
-        return VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                OrbitAppIconView(store: vm.appIcons, iconID: session.iconID, size: 36, dimmed: session.isMuted) {
-                    OrbitIconBadge(systemName: session.pid == 0 ? "speaker.wave.2.bubble.fill" : "app.fill", tint: tint, size: 36)
+                OrbitAppIconView(store: vm.appIcons, iconID: session.iconID, size: 32, dimmed: session.isMuted) {
+                    OrbitIconBadge(systemName: session.pid == 0 ? "speaker.wave.2.bubble" : "app", tint: palette.text2, size: 32)
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    sessionDetail(session)
-                        .font(.caption)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.title)
+                        .font(.orbitBody)
+                        .foregroundStyle(palette.text1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(sessionDetail(session))
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
                         .lineLimit(1)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if mixer.sendingIDs.contains(session.id) { ProgressView().controlSize(.mini) }
-                Text(session.isMuted ? "Muted" : "\(Int(session.volume))%")
-                    .font(.system(size: 15, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(session.isMuted ? .orange : .white)
-                    .contentTransition(.numericText())
-                    .frame(minWidth: 48, alignment: .trailing)
+                Group {
+                    if session.isMuted { Text("Muted") } else { Text(verbatim: "\(Int(session.volume)) %") }
+                }
+                .orbitNumberFont(.row)
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+                .fixedSize()
+                .contentTransition(.numericText())
+            }
+            HStack(spacing: 12) {
                 Button {
                     OrbitHaptics.tap()
                     mixer.toggleMute(vm, id: session.id)
                 } label: {
-                    Image(systemName: session.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 32, height: 32)
-                        .background(tint.opacity(0.16), in: Circle())
-                        .foregroundStyle(tint)
+                    Label(session.isMuted ? "Unmute \(session.title)" : "Mute \(session.title)",
+                          systemImage: session.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 }
-                .buttonStyle(.orbitPressable)
-                .accessibilityLabel("\(session.isMuted ? "Unmute" : "Mute") \(session.title)")
+                .buttonStyle(OrbitIconButtonStyle(diameter: 36, isActive: session.isMuted))
+                .frame(minWidth: 44, minHeight: 44)
+                Slider(value: Binding(get: {
+                    mixer.sessions.first(where: { $0.id == session.id })?.volume ?? session.volume
+                }, set: { mixer.setVolume(vm, id: session.id, volume: $0) }), in: 0...100, step: 1,
+                       onEditingChanged: { mixer.setDragging(session.id, $0) })
+                    .tint(palette.accent)
+                    .accessibilityLabel("Volume for \(session.title)")
             }
-            Slider(value: Binding(get: {
-                mixer.sessions.first(where: { $0.id == session.id })?.volume ?? session.volume
-            }, set: { mixer.setVolume(vm, id: session.id, volume: $0) }), in: 0...100, step: 1,
-                   onEditingChanged: { mixer.setDragging(session.id, $0) })
-                .tint(tint)
-                .accessibilityLabel("Volume for \(session.title)")
-            HStack {
-                Label(session.outputDeviceName ?? "Current output", systemImage: "hifispeaker")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                Spacer()
-                if mixer.routingSessionID == session.id {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Menu {
-                        Button("System default") { mixer.route(vm, session: session, outputID: "") }
-                        ForEach(mixer.outputs) { output in
-                            Button(output.name) { mixer.route(vm, session: session, outputID: output.id) }
-                        }
-                    } label: {
-                        Label("Output", systemImage: "arrow.triangle.branch")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(theme.accent.opacity(0.14), in: Capsule())
-                            .foregroundStyle(theme.accent)
+            outputLine(session)
+        }
+        .padding(.vertical, 6)
+        // Two buttons in one row: each keeps its own tap.
+        .buttonStyle(.borderless)
+        .disabled(vm.isDemoMode || !vm.metrics.isOnline)
+    }
+
+    private func outputLine(_ session: AudioMixerSession) -> some View {
+        HStack(spacing: 8) {
+            Label(session.outputDeviceName ?? "Current output", systemImage: "hifispeaker")
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if mixer.routingSessionID == session.id {
+                ProgressView().controlSize(.mini)
+            } else {
+                Menu {
+                    Button("System default") { mixer.route(vm, session: session, outputID: "") }
+                    ForEach(mixer.outputs) { output in
+                        Button(output.name) { mixer.route(vm, session: session, outputID: output.id) }
                     }
-                    .disabled(!mixer.routingAvailable || mixer.routingSessionID != nil || session.pid == 0 || session.processCreateTime == nil)
-                    .accessibilityLabel("Choose output for \(session.title)")
+                } label: {
+                    Text("Change")
+                        .font(.orbitSubheadStrong)
+                        .foregroundStyle(palette.accentText)
+                        .frame(minHeight: OrbitSpacing.minTapTarget)
+                        .contentShape(Rectangle())
                 }
+                .disabled(!mixer.routingAvailable || mixer.routingSessionID != nil || session.pid == 0 || session.processCreateTime == nil)
+                .accessibilityLabel("Choose output for \(session.title)")
             }
         }
-        .padding(.vertical, 8)
-        .disabled(vm.isDemoMode || !vm.metrics.isOnline)
     }
 }

@@ -77,7 +77,7 @@ struct PCMetrics: Codable {
         m.gpuPowerWatts = 110; m.ramUsedGB = 12.4; m.ramTotalGB = 32
         m.vramUsedGB = 4; m.vramTotalGB = 12; m.ssdUsedTB = 0.68; m.ssdTotalTB = 1.82
         m.uptimeSeconds = 10200; m.volume = 40
-        m.activeGame = "Example game"; m.fps = 118; m.fpsSource = "Simulated preview"
+        m.activeGame = "Neon Drift"; m.fps = 118; m.fpsSource = "Simulated preview"
         return m
     }
 }
@@ -1071,7 +1071,7 @@ final class OrbitViewModel: ObservableObject {
         guard metrics.isOnline else { processesError = "Connect to your PC to view running processes."; return }
         if isDemoMode {
             processes = [
-                PCProcess(pid: 4100, name: "Example game.exe", createTime: 1, memoryMB: 2840, cpuPercent: 14.2, status: "running", canTerminate: false),
+                PCProcess(pid: 4100, name: "NeonDrift.exe", createTime: 1, memoryMB: 2840, cpuPercent: 14.2, status: "running", canTerminate: false),
                 PCProcess(pid: 4200, name: "Example browser.exe", createTime: 2, memoryMB: 620, cpuPercent: 2.8, status: "running", canTerminate: false)
             ]
             processesError = nil; lastProcessesUpdated = Date(); processGpuStatus = "Preview processes · GPU readings unavailable"
