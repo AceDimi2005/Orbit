@@ -98,6 +98,21 @@ final class OrbitPCAutomationModel: ObservableObject {
         await refreshPushStatus()
     }
 
+    /// Only the features, for the Power sheet's "Later" row (alerts and push status aren't needed there).
+    func loadFeatures() async {
+        guard !isDemo, let link else { return }
+        let version = generation
+        do {
+            let found = try await OrbitFeatureStore.shared.features(for: link, maxAge: 30)
+            guard version == generation else { return }
+            features = found
+            featuresError = nil
+        } catch {
+            guard version == generation else { return }
+            featuresError = OrbitPlainError.describe(error)
+        }
+    }
+
     func refreshPushStatus() async {
         guard !isDemo, let link, features.has("push") else { return }
         let version = generation
@@ -316,7 +331,7 @@ enum OrbitTaskWatch {
         do {
             let rule = OrbitPowerAfterRequest(trigger: "task", action: "sleep", delaySeconds: 60, taskID: task.id)
             let _: OrbitJSON = try await link.client.send("/api/power/after", method: "PUT", body: rule)
-            return Outcome(message: "\(link.name) will sleep a minute after \(label) \(finishing). Cancel it in Tools › Notifications.", ok: true)
+            return Outcome(message: "\(link.name) will sleep a minute after \(label) \(finishing). Cancel it from Power › Later on the PC tab.", ok: true)
         } catch {
             return Outcome(message: "Orbit is watching \(label), but couldn't set up sleep: \(OrbitPlainError.describe(error))", ok: false)
         }
@@ -360,7 +375,6 @@ struct NotificationsSettingsView: View {
     @State private var timeSensitive: UNNotificationSetting?
     @State private var switchError: String?
     @State private var isSwitching = false
-    @State private var pendingPowerAction: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.orbitTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -377,7 +391,6 @@ struct NotificationsSettingsView: View {
             statusNotices
             if features.has("alerts") { alertKindsSection.id("alerts") }
             if features.has("downloads") { downloadsSection.id("downloads") }
-            if features.has("powerAfter"), model.rule != nil || model.powerError != nil { powerSection.id("power") }
             if features.has("tasks") { tasksSection.id("tasks") }
         }
         #if DEBUG
@@ -413,19 +426,6 @@ struct NotificationsSettingsView: View {
         .onDisappear { model.flushPendingAlerts() }
         .onChange(of: registrar.phases[vm.selectedPCID]) { _, _ in
             Task { await model.refreshPushStatus() }
-        }
-        .confirmationDialog(powerDialogTitle, isPresented: Binding(get: { pendingPowerAction != nil }, set: { if !$0 { pendingPowerAction = nil } }),
-                            titleVisibility: .visible) {
-            if let action = pendingPowerAction {
-                Button(action == "shutdown" ? "Shut Down When Finished" : "Sleep When Finished", role: action == "shutdown" ? .destructive : nil) {
-                    pendingPowerAction = nil
-                    OrbitHaptics.press()
-                    Task { await model.schedulePower(action: action) }
-                }
-            }
-            Button("Cancel", role: .cancel) { pendingPowerAction = nil }
-        } message: {
-            Text("A minute after the last download finishes, \(pcName) \(pendingPowerAction == "shutdown" ? "shuts down" : "goes to sleep"). Orbit tells you first, and you can cancel from here or from the notification.")
         }
         .orbitAppearance()
     }
@@ -723,26 +723,6 @@ struct NotificationsSettingsView: View {
                 } else {
                     ForEach(downloads.downloads) { item in downloadRow(item) }
                 }
-                if features.has("powerAfter"), downloads.active, model.rule == nil {
-                    HStack(spacing: 10) {
-                        Button {
-                            pendingPowerAction = "sleep"
-                        } label: {
-                            Label("Sleep When Done", systemImage: "moon.zzz.fill").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(OrbitGlassButtonStyle(tint: .indigo))
-                        Button {
-                            pendingPowerAction = "shutdown"
-                        } label: {
-                            Label("Shut Down When Done", systemImage: "power").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(OrbitGlassButtonStyle(tint: .red))
-                    }
-                    .font(.caption.weight(.bold))
-                    .disabled(model.isWorking || !isOnline)
-                    .padding(.vertical, 2)
-                    .accessibilityElement(children: .contain)
-                }
             } else if let error = model.downloadsError {
                 Text("Couldn't read downloads. \(error)").font(.caption).foregroundStyle(.orange)
             } else if isOnline {
@@ -752,7 +732,7 @@ struct NotificationsSettingsView: View {
             Text("Downloads on the PC")
         } footer: {
             if let downloads = model.downloads, !downloads.downloads.isEmpty {
-                Text(storesSummary(downloads.stores, empty: false))
+                Text(storesSummary(downloads.stores, empty: false) + (features.has("powerAfter") ? " To sleep or shut down when they finish, open Power on the PC tab." : ""))
             }
         }
         .orbitRow()
@@ -826,76 +806,6 @@ struct NotificationsSettingsView: View {
         case "downloading", "staging": return .cyan; case "finished": return .mint; case "failed": return .red
         case "paused": return .yellow; default: return .secondary
         }
-    }
-
-    // MARK: Automatic sleep
-
-    private var powerDialogTitle: String {
-        pendingPowerAction == "shutdown" ? "Shut down \(pcName) when downloads finish?" : "Put \(pcName) to sleep when downloads finish?"
-    }
-
-    private var powerSection: some View {
-        Section {
-            if let rule = model.rule {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        OrbitIconBadge(systemName: rule.action == "shutdown" ? "power" : "moon.zzz.fill", tint: rule.action == "shutdown" ? .red : .indigo, size: 36, filled: rule.state == "countdown")
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(ruleTitle(rule)).font(.subheadline.weight(.semibold))
-                            if rule.state == "countdown", let end = rule.countdownEnd {
-                                TimelineView(.periodic(from: .now, by: 1)) { context in
-                                    Text(countdownText(rule, end: end, now: context.date))
-                                        .font(.title3.weight(.bold)).monospacedDigit()
-                                        .foregroundStyle(rule.action == "shutdown" ? .red : .indigo)
-                                        .contentTransition(.numericText())
-                                }
-                            } else {
-                                Text(ruleWaitingText(rule)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    Button(role: .destructive) {
-                        OrbitHaptics.press()
-                        Task { await model.cancelPower() }
-                    } label: {
-                        Label(rule.state == "countdown" ? "Cancel \(rule.action == "shutdown" ? "Shutdown" : "Sleep")" : "Cancel", systemImage: "xmark.circle.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OrbitGlassButtonStyle(tint: .red))
-                    .disabled(model.isWorking || !isOnline)
-                }
-                .padding(.vertical, 4)
-            }
-            if let error = model.powerError {
-                Text(error).font(.caption).foregroundStyle(.orange)
-            }
-        } header: {
-            Text("Automatic \(model.rule?.action == "shutdown" ? "shutdown" : "sleep")")
-        } footer: {
-            Text("You can also cancel from the notification \(pcName) sends before it goes down.")
-        }
-        .orbitRow(tint: model.rule?.state == "countdown" ? .red : nil)
-    }
-
-    private func ruleTitle(_ rule: OrbitPowerRule) -> String {
-        let verb = rule.action == "shutdown" ? "Shut down" : "Sleep"
-        if rule.trigger == "task" {
-            let label = model.tasks.first { $0.id == rule.taskID }?.label ?? "the watched app"
-            return "\(verb) when \(label) finishes"
-        }
-        return "\(verb) when downloads finish"
-    }
-
-    private func ruleWaitingText(_ rule: OrbitPowerRule) -> String {
-        let delay = rule.delaySeconds ?? 60
-        return "Waiting. \(pcName) \(rule.action == "shutdown" ? "shuts down" : "sleeps") \(delay) seconds after that, unless you cancel."
-    }
-
-    private func countdownText(_ rule: OrbitPowerRule, end: Date, now: Date) -> String {
-        let remaining = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
-        let verb = rule.action == "shutdown" ? "Shutting down" : "Sleeping"
-        return remaining == 0 ? "\(verb) now…" : "\(verb) in \(remaining / 60):\(String(format: "%02d", remaining % 60))"
     }
 
     // MARK: Watched apps

@@ -158,7 +158,7 @@ struct TaskManagerView: View {
         private var finishing: String { mode == "idle" ? "goes idle" : "closes" }
         var title: String { "Put \(pcName) to sleep when \(label) \(finishing)?" }
         var message: String {
-            var text = "A minute after \(label) \(finishing), \(pcName) goes to sleep. Orbit tells you first, and you can cancel from the notification or from Tools › Notifications."
+            var text = "A minute after \(label) \(finishing), \(pcName) goes to sleep. Orbit tells you first, and you can cancel from the notification or from Power › Later on the PC tab."
             switch existing {
             case .nothing: break
             case .rule(let rule): text += " This replaces what's set up now: \(rule)."

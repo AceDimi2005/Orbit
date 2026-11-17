@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A20000000000000000000127 /* ActivityAccessory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000137 /* ActivityAccessory.swift */; };
+		A20000000000000000000126 /* PowerLaterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000136 /* PowerLaterView.swift */; };
+		A20000000000000000000125 /* PowerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000135 /* PowerSheet.swift */; };
 		A40000000000000000000102 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000134 /* OrbitDesignSystem.swift */; };
 		A10000000000000000000109 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000134 /* OrbitDesignSystem.swift */; };
 		A30000000000000000000106 /* OrbitDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000134 /* OrbitDesignSystem.swift */; };
@@ -309,6 +312,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000137 /* ActivityAccessory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityAccessory.swift; sourceTree = "<group>"; };
+		B20000000000000000000136 /* PowerLaterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerLaterView.swift; sourceTree = "<group>"; };
+		B20000000000000000000135 /* PowerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerSheet.swift; sourceTree = "<group>"; };
 		B20000000000000000000134 /* OrbitDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDesignSystem.swift; sourceTree = "<group>"; };
 		B20000000000000000000133 /* OrbitFileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitFileTransfer.swift; sourceTree = "<group>"; };
 		B200000000000000000055C0 /* OrbitTVSecondScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitTVSecondScreen.swift; sourceTree = "<group>"; };
@@ -530,6 +536,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C20000000000000000000100 /* Power */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000135 /* PowerSheet.swift */,
+				B20000000000000000000136 /* PowerLaterView.swift */,
+				B20000000000000000000137 /* ActivityAccessory.swift */,
+			);
+			path = Power;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
@@ -587,6 +603,7 @@
 				B2000000000000000000012B /* WebcamView.swift */,
 				B2000000000000000000012C /* OrbitWebcamPipeline.swift */,
 				B20000000000000000000131 /* SecondScreenView.swift */,
+				C20000000000000000000100 /* Power */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -1051,6 +1068,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A20000000000000000000127 /* ActivityAccessory.swift in Sources */,
+				A20000000000000000000126 /* PowerLaterView.swift in Sources */,
+				A20000000000000000000125 /* PowerSheet.swift in Sources */,
 				A20000000000000000000124 /* OrbitDesignSystem.swift in Sources */,
 				A20000000000000000000123 /* OrbitFileTransfer.swift in Sources */,
 				A9000000000000000000DA55 /* DisplayModeView.swift in Sources */,
