@@ -119,6 +119,8 @@ struct TrackpadMode: View {
             }
             .buttonStyle(OrbitIconButtonStyle(diameter: 56))
         }
+        // The click halves fill their height; without this the bar grows into the trackpad's space.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func toggleDrag() {
