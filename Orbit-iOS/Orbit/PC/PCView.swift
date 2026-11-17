@@ -37,9 +37,9 @@ struct PCView: View {
             .orbitCanvas()
             .navigationTitle("PC")
             .navigationBarTitleDisplayMode(.inline)
+            // The PC's name is the header in the content; the bar keeps only its buttons ("PC" stays the back title).
+            .modifier(PCHiddenBarTitle())
             .toolbar {
-                // The PC's name is the header in the content; the bar keeps only its buttons.
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         OrbitHaptics.press()
@@ -411,5 +411,18 @@ struct PCView: View {
             .padding(.top, OrbitSpacing.xxs)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Hides the inline title without changing it, so pages pushed from the PC tab still go "back to PC".
+private struct PCHiddenBarTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.toolbar(removing: .title)
+        } else {
+            content.toolbar {
+                ToolbarItem(placement: .principal) { Text(verbatim: "").accessibilityHidden(true) }
+            }
+        }
     }
 }
