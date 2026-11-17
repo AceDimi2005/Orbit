@@ -19,6 +19,8 @@ struct MacFilesView: View {
     @State private var pendingRecycle: [MacFileEntry] = []
     @State private var appliedSearch = ""
     @State private var appliedSearchPath: String?
+    /// The table's clickable column headers, kept in step with `vm.fileSort`.
+    @State private var tableSortOrder: [KeyPathComparator<MacFileEntry>] = []
 
     var body: some View {
         Group {
@@ -110,7 +112,7 @@ struct MacFilesView: View {
         let total = max(vm.fileTotal, shown)
         var text = shown < total ? "\(shown) of \(total) items" : "\(shown) item\(shown == 1 ? "" : "s")"
         if !selection.isEmpty { text += " · \(selection.count) selected" }
-        return text
+        return text + " · " + vm.fileSort.caption
     }
 
     // MARK: - Empty / blocked states
@@ -315,7 +317,7 @@ struct MacFilesView: View {
             iconAction("folder.badge.plus", help: "New Folder (⇧⌘N)") { newFolderName = ""; showsNewFolder = true }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(!canModify)
-            iconAction("square.and.arrow.up", help: "Upload files to this folder…") { chooseUploads() }
+            iconAction("square.and.arrow.up", help: "Upload files or folders to this folder…") { chooseUploads() }
                 .disabled(!canModify)
             iconAction("square.and.arrow.down", help: "Download selection…") { chooseDownloadFolder(for: selectedEntries) }
                 .disabled(selectedEntries.isEmpty || vm.transfer != nil)
@@ -352,19 +354,8 @@ struct MacFilesView: View {
     }
 
     private var sortPicker: some View {
-        Picker("Sort", selection: Binding(get: { vm.fileSort }, set: { newValue in
-            guard newValue != vm.fileSort else { return }
-            vm.fileSort = newValue
-            Task { await vm.refreshFiles() }
-        })) {
-            ForEach(MacFileSort.allCases) { sort in Text(sort.title).tag(sort) }
-        }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .frame(width: 140)
-        .help("Sort order")
-        .accessibilityLabel("Sort order")
-        .disabled(vm.filePath == nil)
+        MacFilesSortMenu()
+            .disabled(vm.filePath == nil)
     }
 
     private func iconAction(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -477,22 +468,35 @@ struct MacFilesView: View {
 
     private var fileTable: some View {
         ZStack {
-            Table(vm.fileEntries, selection: $selection) {
-                TableColumn("Name") { entry in nameCell(entry) }
+            Table(vm.fileEntries, selection: $selection, sortOrder: $tableSortOrder) {
+                TableColumn("Name", value: \.name) { entry in nameCell(entry) }
                     .width(min: 180, ideal: 320)
-                TableColumn("Date Modified") { entry in
+                TableColumn("Date Modified", value: \.sortDate) { entry in
                     Text(Self.modifiedLabel(entry)).foregroundStyle(.secondary).monospacedDigit()
                 }
                 .width(min: 130, ideal: 150)
-                TableColumn("Size") { entry in
+                TableColumn("Size", value: \.sortSize) { entry in
                     Text(entry.sizeLabel).foregroundStyle(.secondary).monospacedDigit()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 70, ideal: 90)
-                TableColumn("Kind") { entry in
+                TableColumn("Kind", value: \.sortKind) { entry in
                     Text(MacFilesKind.label(for: entry)).foregroundStyle(.secondary)
                 }
                 .width(min: 90, ideal: 130)
+            }
+            .onAppear { tableSortOrder = MacFilesSortMenu.comparators(for: vm.fileSort) }
+            .onChange(of: vm.fileSort) { _, sorting in
+                let wanted = MacFilesSortMenu.comparators(for: sorting)
+                if tableSortOrder != wanted { tableSortOrder = wanted }
+            }
+            .onChange(of: tableSortOrder) { _, order in
+                // A header click: a new column starts in its natural direction (newest, largest, A to Z),
+                // clicking the same column again flips it.
+                guard let first = order.first, let key = MacFilesSortMenu.key(for: first) else { return }
+                var sorting = vm.fileSort
+                if key != sorting.key { sorting.select(key) } else { sorting.ascending = first.order == .forward }
+                vm.setFileSort(sorting)
             }
             .tableStyle(.inset)
             .scrollContentBackground(.hidden)
@@ -538,7 +542,7 @@ struct MacFilesView: View {
         } else if vm.fileEntries.isEmpty {
             if appliedSearch.isEmpty {
                 MacEmptyState(icon: "folder", title: "Empty folder",
-                              message: "Drop files here or use Upload to copy files from this Mac to \(currentFolderName).",
+                              message: "Drop files or folders here, or use Upload to copy them from this Mac to \(currentFolderName).",
                               tint: theme.accent, actionTitle: canModify ? "Upload files…" : nil) { chooseUploads() }
             } else {
                 MacEmptyState(icon: "magnifyingglass", title: "No matches",
@@ -556,7 +560,7 @@ struct MacFilesView: View {
                 Image(systemName: "arrow.down.doc.fill")
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(theme.accent)
-                Text(canModify ? "Drop to upload to \(currentFolderName)" : "Open a folder first")
+                Text(canModify ? "Drop files or folders to upload to \(currentFolderName)" : "Open a folder first")
                     .font(.headline.weight(.semibold))
             }
         }
@@ -625,6 +629,7 @@ struct MacFilesView: View {
         if items.isEmpty {
             Button("New Folder…") { newFolderName = ""; showsNewFolder = true }.disabled(!canModify)
             Button("Upload Files…") { chooseUploads() }.disabled(!canModify)
+            Button("Upload Folder…") { chooseUploads(foldersOnly: true) }.disabled(!canModify)
             Button("Refresh") { Task { await vm.refreshFiles() } }
         } else {
             Button(items.count == 1 && items[0].isDirectory ? "Open" : "Open with Default App") { openEntries(items) }
@@ -661,7 +666,7 @@ struct MacFilesView: View {
         if first.isDirectory {
             vm.openLocation(first.path)
         } else {
-            Task { await vm.openWithDefaultApp(first) }
+            vm.startOpening(first)
         }
     }
 
@@ -695,18 +700,22 @@ struct MacFilesView: View {
         Task { await vm.rename(target, to: name) }
     }
 
-    private func chooseUploads() {
+    /// Files and folders in one panel (folders are uploaded with everything inside them).
+    private func chooseUploads(foldersOnly: Bool = false) {
         guard canModify else { return }
         let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
+        panel.canChooseFiles = !foldersOnly
+        panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = false
         panel.prompt = "Upload"
-        panel.message = "Choose files to upload to \(currentFolderName) on \(vm.selectedPCName)."
+        panel.message = foldersOnly
+            ? "Choose folders to upload to \(currentFolderName) on \(vm.selectedPCName). Everything inside them is copied."
+            : "Choose files or folders to upload to \(currentFolderName) on \(vm.selectedPCName)."
         guard panel.runModal() == .OK else { return }
         let urls = panel.urls
         guard !urls.isEmpty else { return }
-        Task { await vm.upload(urls) }
+        vm.upload(urls)
     }
 
     private func chooseDownloadFolder(for items: [MacFileEntry]) {
@@ -720,7 +729,7 @@ struct MacFilesView: View {
         panel.message = "Choose where to save \(items.count) item\(items.count == 1 ? "" : "s"). Folders are downloaded as ZIP archives."
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await vm.download(items, to: url, revealInFinder: true) }
+        vm.startDownload(items, to: url)
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -730,7 +739,7 @@ struct MacFilesView: View {
         Task { @MainActor in
             let urls = await MacFilesDropLoader.urls(from: candidates)
             guard !urls.isEmpty else { return }
-            await vm.upload(urls)
+            vm.upload(urls)
         }
         return true
     }
@@ -851,9 +860,74 @@ private enum MacFilesDropLoader {
                 } else {
                     resolved = nil
                 }
-                continuation.resume(returning: resolved)
+                // Finder may put a file reference URL (file:///.file/id=…) on the pasteboard: use the path.
+                continuation.resume(returning: resolved.map { (($0 as NSURL).filePathURL ?? $0) })
             }
         }
+    }
+}
+
+// MARK: - Sort menu
+
+/// The Sort button: Name / Date Modified / Size / Kind, the direction in plain words ("Newest first",
+/// "A to Z"…) and Folders First. The table's column headers sort too; both go through `vm.setFileSort`.
+private struct MacFilesSortMenu: View {
+    @EnvironmentObject var vm: OrbitMacViewModel
+
+    var body: some View {
+        let sorting = vm.fileSort
+        Menu {
+            Section("Sort By") {
+                Picker("Sort By", selection: Binding(get: { sorting.key }, set: { key in
+                    var next = vm.fileSort; next.select(key); vm.setFileSort(next)
+                })) {
+                    ForEach(OrbitFileSortKey.allCases) { key in Text(key.title).tag(key) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            Section("Order") {
+                Picker("Order", selection: Binding(get: { sorting.ascending }, set: { ascending in
+                    var next = vm.fileSort; next.ascending = ascending; vm.setFileSort(next)
+                })) {
+                    ForEach([sorting.key.defaultAscending, !sorting.key.defaultAscending], id: \.self) { ascending in
+                        Text(sorting.key.directionTitle(ascending: ascending)).tag(ascending)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            Divider()
+            Toggle("Folders First", isOn: Binding(get: { sorting.foldersFirst }, set: { value in
+                var next = vm.fileSort; next.foldersFirst = value; vm.setFileSort(next)
+            }))
+        } label: {
+            Label("\(sorting.key.title), \(sorting.directionTitle)", systemImage: "arrow.up.arrow.down")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .help(sorting.caption)
+        .accessibilityLabel("Sort")
+        .accessibilityValue(sorting.caption)
+    }
+
+    static func comparators(for sorting: OrbitFileSorting) -> [KeyPathComparator<MacFileEntry>] {
+        let order: SortOrder = sorting.ascending ? .forward : .reverse
+        switch sorting.key {
+        case .name: return [KeyPathComparator(\MacFileEntry.name, order: order)]
+        case .modified: return [KeyPathComparator(\MacFileEntry.sortDate, order: order)]
+        case .size: return [KeyPathComparator(\MacFileEntry.sortSize, order: order)]
+        case .kind: return [KeyPathComparator(\MacFileEntry.sortKind, order: order)]
+        }
+    }
+
+    static func key(for comparator: KeyPathComparator<MacFileEntry>) -> OrbitFileSortKey? {
+        let path: PartialKeyPath<MacFileEntry> = comparator.keyPath
+        if path == \MacFileEntry.name as PartialKeyPath<MacFileEntry> { return .name }
+        if path == \MacFileEntry.sortDate as PartialKeyPath<MacFileEntry> { return .modified }
+        if path == \MacFileEntry.sortSize as PartialKeyPath<MacFileEntry> { return .size }
+        if path == \MacFileEntry.sortKind as PartialKeyPath<MacFileEntry> { return .kind }
+        return nil
     }
 }
 

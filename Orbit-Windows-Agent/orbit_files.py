@@ -206,7 +206,42 @@ def _entry(path):
             "canPreview": not folder and info.st_size <= MAX_PREVIEW_BYTES and path.suffix.casefold() in PREVIEW_EXTENSIONS}
 
 
-def list_directory(path, search="", sort="name", offset=0, limit=200):
+# Listing order. Every key breaks ties by name (A to Z) whichever direction is chosen; "kind" groups by
+# file extension the way Explorer's Type column roughly does. Defaults keep the 4.6.0 order per key.
+SORT_KEYS = ("name", "modified", "size", "kind")
+DEFAULT_SORT_ORDER = {"name": "asc", "modified": "desc", "size": "desc", "kind": "asc"}
+
+
+def _kind_key(row):
+    if row["isDirectory"]:
+        return (0, "")
+    suffix = Path(row["name"]).suffix.casefold()
+    return (1, suffix[1:] if suffix else "")
+
+
+def sort_rows(rows, by="name", order=None, folders_first=True):
+    """Sorts listing rows in place and returns the sorting that was applied (echoed to the apps)."""
+    if by not in SORT_KEYS:
+        by = "name"
+    if order not in ("asc", "desc"):
+        order = DEFAULT_SORT_ORDER[by]
+    rows.sort(key=lambda r: (r["name"].casefold(), r["name"]))
+    primary = {"name": None,
+               "size": lambda r: -1 if r["sizeBytes"] is None else r["sizeBytes"],
+               "modified": lambda r: str(r["modifiedAt"] or ""),
+               "kind": _kind_key}[by]
+    if primary is None:
+        if order == "desc":
+            rows.reverse()
+    else:
+        # Python's sort is stable even with reverse=True, so equal keys stay A to Z by name.
+        rows.sort(key=primary, reverse=order == "desc")
+    if folders_first:
+        rows.sort(key=lambda r: not r["isDirectory"])
+    return {"by": by, "order": order, "foldersFirst": bool(folders_first)}
+
+
+def list_directory(path, search="", sort="name", offset=0, limit=200, order=None, folders_first=True):
     folder = _exists(checked_path(path, directory=True))
     rows = []
     truncated = False
@@ -225,14 +260,10 @@ def list_directory(path, search="", sort="name", offset=0, limit=200):
                     continue
     except OSError as exc:
         _os_error(exc)
-    key = {"name": lambda r: (r["name"].casefold(), r["name"]),
-           "size": lambda r: (-(r["sizeBytes"] or 0), r["name"].casefold()),
-           "modified": lambda r: (str(r["modifiedAt"]), r["name"].casefold())}[sort]
-    rows.sort(key=key, reverse=sort == "modified")
-    rows.sort(key=lambda r: not r["isDirectory"])
+    sorting = sort_rows(rows, sort, order, folders_first)
     parent = None if folder.parent == folder else str(folder.parent)
     return {"path": str(folder), "parentPath": parent, "entries": rows[offset:offset + limit],
-            "total": len(rows), "offset": offset, "limit": limit, "truncated": truncated}
+            "total": len(rows), "offset": offset, "limit": limit, "truncated": truncated, "sorting": sorting}
 
 
 def _known_folder(identifier):
@@ -1020,9 +1051,14 @@ def create_files_router(verify_control, archive_manager=None):
 
     @router.get("/list")
     def listing(path: str = Query(max_length=32767), search: str = Query(default="", max_length=255),
-                sort: str = Query(default="name", pattern="^(name|size|modified)$"),
-                offset: int = Query(default=0, ge=0), limit: int = Query(default=200, ge=1, le=500)):
-        return list_directory(path, search, sort, offset, limit)
+                sort: str = Query(default="name", pattern="^(name|size|modified|kind)$"),
+                offset: int = Query(default=0, ge=0), limit: int = Query(default=200, ge=1, le=500),
+                sortBy: str | None = Query(default=None, pattern="^(name|size|modified|kind)$"),
+                order: str | None = Query(default=None, pattern="^(asc|desc)$"),
+                foldersFirst: bool = Query(default=True)):
+        # Newer apps send sortBy/order/foldersFirst next to the legacy "sort" (which older
+        # companions read), and trust the order only when the reply echoes "sorting".
+        return list_directory(path, search, sortBy or sort, offset, limit, order, foldersFirst)
 
     @router.get("/download")
     def download(request: Request, path: str = Query(max_length=32767)):

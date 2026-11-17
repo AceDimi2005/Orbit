@@ -17,7 +17,7 @@ private struct PCFileRoots: Decodable {
     let shortcuts: [PCFileLocation]
 }
 
-private struct PCFileEntry: Decodable, Identifiable {
+private struct PCFileEntry: Decodable, Identifiable, OrbitSortableFile {
     let name: String
     let path: String
     let isDirectory: Bool
@@ -49,20 +49,8 @@ private struct PCFileEntry: Decodable, Identifiable {
         if type?.conforms(to: .executable) == true { return .green }
         return .secondary
     }
-    private static let fractionalDateFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-    private static let regularDateFormatter = ISO8601DateFormatter()
-    var detail: String {
-        var values: [String] = isDirectory ? ["Folder"] : []
-        if let sizeBytes { values.append(ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)) }
-        if let modifiedAt, let date = Self.fractionalDateFormatter.date(from: modifiedAt) ?? Self.regularDateFormatter.date(from: modifiedAt) {
-            values.append(date.formatted(date: .abbreviated, time: .shortened))
-        }
-        return values.joined(separator: " · ")
-    }
+    /// "1.2 MB · Today 14:05", "Folder · 3 Mar".
+    var detail: String { OrbitFileFormat.rowDetail(isDirectory: isDirectory, sizeBytes: sizeBytes, modifiedAt: modifiedAt) }
 }
 
 private struct PCFilePage: Decodable {
@@ -73,6 +61,8 @@ private struct PCFilePage: Decodable {
     let offset: Int
     let limit: Int
     let truncated: Bool?
+    /// PC Companions after 4.6.0: the order it applied. Missing on older companions, whose rows the app sorts itself.
+    let sorting: OrbitFileSortEcho?
 }
 
 private struct PCFileArchiveJob: Decodable {
@@ -89,7 +79,6 @@ private struct PCFileArchiveJob: Decodable {
 private struct PCFileNavigationLocation {
     let path: String?
     let search: String
-    let sort: PCFileSort
 }
 
 private struct PCFileResult: Decodable { let ok: Bool; let path: String? }
@@ -99,7 +88,7 @@ private struct PCFileMoveRequest: Encodable { let path: String; let destinationD
 private struct PCFilePathRequest: Encodable { let path: String }
 private struct PCFileFavorite: Codable, Identifiable { let name: String; let path: String; var id: String { path } }
 private enum PCFilePrompt: String, Identifiable { case folder, rename, move; var id: String { rawValue } }
-private enum PCFileSort: String, CaseIterable { case name, size, modified; var title: String { switch self { case .name: "Name"; case .size: "Size"; case .modified: "Date modified" } } }
+private enum PCFileImportMode { case files, folder }
 
 /// Files always use an immutable, pinned HTTPS client for the selected PC.
 /// A connection generation change cancels transfers and discards old results.
@@ -113,7 +102,8 @@ struct PCFilesView: View {
     @State private var entries: [PCFileEntry] = []
     @State private var favorites: [PCFileFavorite] = []
     @State private var search = ""
-    @State private var sort: PCFileSort = .name
+    /// Name / date / size / kind, direction and folders first; kept between launches and folders.
+    @AppStorage("orbit.files.sorting.v1") private var sorting: OrbitFileSorting = .standard
     @State private var selected = Set<String>()
     @State private var selecting = false
     @State private var loading = false
@@ -126,6 +116,7 @@ struct PCFilesView: View {
     @State private var actionEntries: [PCFileEntry] = []
     @State private var confirmTrash = false
     @State private var showImporter = false
+    @State private var importMode: PCFileImportMode = .files
     @State private var photos: [PhotosPickerItem] = []
     /// The photo picker is presented from the List, not from inside the toolbar menu: a picker
     /// living in a Menu is torn down with the menu and never appears.
@@ -150,7 +141,7 @@ struct PCFilesView: View {
     @State private var refreshID = UUID()
     private var enabled: Bool { vm.metrics.isOnline && !vm.isDemoMode }
     private var favoritesKey: String { "Orbit.Files.Favorites.\(vm.selectedPCStorageKey)" }
-    private var queryIdentity: String { "\(vm.connectionID)|\(currentPath ?? "")|\(search)|\(sort.rawValue)|\(refreshID)" }
+    private var queryIdentity: String { "\(vm.connectionID)|\(currentPath ?? "")|\(search)|\(sorting.rawValue)|\(refreshID)" }
 
     @Environment(\.orbitTheme) private var theme
 
@@ -206,9 +197,11 @@ struct PCFilesView: View {
         .quickLookPreview($previewURL)
         .sheet(isPresented: $showShare) { PCFileShareSheet(urls: shareURLs) }
         .sheet(item: $prompt) { item in promptSheet(item) }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        // One importer for both modes: two .fileImporter modifiers on the same view do not both present.
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: importMode == .folder ? [.folder] : [.item],
+                      allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): uploadFiles(urls, securityScoped: true)
+            case .success(let urls): uploadItems(urls)
             case .failure(let failure): error = failure.localizedDescription
             }
         }
@@ -291,14 +284,6 @@ struct PCFilesView: View {
         .frame(height: 30)
     }
 
-    private var sortSummary: String {
-        switch sort {
-        case .name: return "by name"
-        case .size: return "by size"
-        case .modified: return "by date"
-        }
-    }
-
     private func folderHeader(_ path: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -310,8 +295,9 @@ struct PCFilesView: View {
                 OrbitIconBadge(systemName: "folder.fill", tint: theme.accent, size: 40, filled: true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(folderName(path)).font(.title3.weight(.bold)).lineLimit(1)
-                    Text(loading && entries.isEmpty ? "Reading folder…" : "\(total) item\(total == 1 ? "" : "s") · \(sortSummary)")
+                    Text(loading && entries.isEmpty ? "Reading folder…" : "\(total) item\(total == 1 ? "" : "s")")
                         .font(.caption).foregroundStyle(.secondary).contentTransition(.numericText())
+                    Text(sorting.caption).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 Button {
@@ -327,20 +313,20 @@ struct PCFilesView: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Favorite folder")
+                PCFilesSortMenu(sorting: $sorting)
+                    .disabled(!enabled || transferTitle != nil)
                 Menu {
-                    Picker("Sort by", selection: $sort) { ForEach(PCFileSort.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    Divider()
                     Button("Download this folder as ZIP", systemImage: "arrow.down.doc") { download([folderEntry(path)], preview: false) }
                     Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = path }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
+                    Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .bold))
                         .frame(width: 34, height: 34)
                         .background(.white.opacity(0.06), in: Circle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!enabled || transferTitle != nil)
-                .accessibilityLabel("Sort and folder actions")
+                .accessibilityLabel("Folder actions")
             }
             if selecting {
                 HStack(spacing: 10) {
@@ -594,7 +580,8 @@ struct PCFilesView: View {
                 Menu {
                     Section("Add to \(folderName(currentPath))") {
                         Button("New folder", systemImage: "folder.badge.plus") { actionEntries = []; promptValue = ""; prompt = .folder }
-                        Button("Upload from Files", systemImage: "square.and.arrow.up") { showImporter = true }
+                        Button("Upload from Files", systemImage: "square.and.arrow.up") { importMode = .files; showImporter = true }
+                        Button("Upload Folder", systemImage: "folder.badge.plus") { importMode = .folder; showImporter = true }
                         Button("Upload photos or videos", systemImage: "photo.on.rectangle.angled") { showPhotoPicker = true }
                     }
                     Section("Photo & video format") {
@@ -715,10 +702,14 @@ struct PCFilesView: View {
         do {
             let client = try vm.companionClient()
             if let requestedPath {
-                let page: PCFilePage = try await client.get(path: "/api/files/list", query: ["path": requestedPath, "search": search, "sort": sort.rawValue])
+                let requestedSorting = sorting
+                var query = requestedSorting.listQuery
+                query["path"] = requestedPath; query["search"] = search
+                let page: PCFilePage = try await client.get(path: "/api/files/list", query: query)
                 try Task.checkCancellation()
-                guard vm.connectionID == generation && currentPath == requestedPath else { return }
-                entries = page.entries; parentPath = page.parentPath; total = page.total; truncated = page.truncated == true
+                guard vm.connectionID == generation && currentPath == requestedPath && sorting == requestedSorting else { return }
+                entries = requestedSorting.isApplied(by: page.sorting) ? page.entries : requestedSorting.sorted(page.entries)
+                parentPath = page.parentPath; total = page.total; truncated = page.truncated == true
                 selected.formIntersection(Set(entries.map(\.path)))
             } else {
                 let locations: PCFileRoots = try await client.get(path: "/api/files/roots")
@@ -734,20 +725,24 @@ struct PCFilesView: View {
     @MainActor private func loadMore() async {
         guard enabled, let path = currentPath, !loading else { return }
         let generation = vm.connectionID
-        let requestedSearch = search, requestedSort = sort
+        let requestedSearch = search, requestedSorting = sorting
         loading = true
         defer { if vm.connectionID == generation { loading = false } }
         do {
-            let page: PCFilePage = try await vm.companionClient().get(path: "/api/files/list", query: ["path": path, "search": search, "sort": sort.rawValue, "offset": String(entries.count)])
-            guard vm.connectionID == generation && currentPath == path && search == requestedSearch && sort == requestedSort else { return }
+            var query = requestedSorting.listQuery
+            query["path"] = path; query["search"] = search; query["offset"] = String(entries.count)
+            let page: PCFilePage = try await vm.companionClient().get(path: "/api/files/list", query: query)
+            guard vm.connectionID == generation && currentPath == path && search == requestedSearch && sorting == requestedSorting else { return }
             let previous = Set(entries.map(\.path))
             entries += page.entries.filter { !previous.contains($0.path) }
+            // An older companion pages in its own order: keep what is loaded in the chosen order.
+            if !requestedSorting.isApplied(by: page.sorting) { entries = requestedSorting.sorted(entries) }
             total = page.total
         } catch { if vm.connectionID == generation { self.error = error.localizedDescription } }
     }
 
     private var navigationLocation: PCFileNavigationLocation {
-        PCFileNavigationLocation(path: currentPath, search: search, sort: sort)
+        PCFileNavigationLocation(path: currentPath, search: search)
     }
 
     private func open(_ path: String?) {
@@ -755,7 +750,7 @@ struct PCFilesView: View {
         backHistory.append(navigationLocation)
         if backHistory.count > 100 { backHistory.removeFirst() }
         forwardHistory = []
-        restoreLocation(PCFileNavigationLocation(path: path, search: "", sort: sort))
+        restoreLocation(PCFileNavigationLocation(path: path, search: ""))
     }
 
     private func goBack() {
@@ -771,7 +766,7 @@ struct PCFilesView: View {
     }
 
     private func restoreLocation(_ location: PCFileNavigationLocation) {
-        currentPath = location.path; search = location.search; sort = location.sort
+        currentPath = location.path; search = location.search
         parentPath = nil; entries = []; total = 0; selected = []; selecting = false; error = nil; notice = nil
     }
 
@@ -973,6 +968,65 @@ struct PCFilesView: View {
         }
     }
 
+    /// Files and folders picked in the Files app (Upload from Files / Upload Folder). Folders are recreated
+    /// on the PC with everything inside them (a taken top-level name becomes "Name (2)"); .DS_Store-style
+    /// junk and symbolic links are left out. Access to the picked items is held until the upload ends.
+    private func uploadItems(_ urls: [URL]) {
+        guard enabled, let directory = currentPath, !urls.isEmpty, transferTitle == nil else { return }
+        let client: OrbitAPIClient
+        do { client = try vm.companionClient() } catch { self.error = error.localizedDescription; return }
+        let generation = vm.connectionID
+        let identifier = UUID(); transferID = identifier
+        let destination = folderName(directory)
+        transferTitle = "Preparing upload…"; transferProgress = 0; transferSpeed = 0; transferIndeterminate = true
+        transferPhase = "Reading the selected items…"; error = nil; notice = nil
+        transferTask = Task { @MainActor in
+            let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
+            defer {
+                for url in scoped { url.stopAccessingSecurityScopedResource() }
+                if transferID == identifier { transferTitle = nil; transferTask = nil; transferIndeterminate = false; refreshID = UUID() }
+            }
+            do {
+                let plan = try await Task.detached(priority: .userInitiated) { try OrbitUploadPlan.make(from: urls) }.value
+                try Task.checkCancellation()
+                guard generation == vm.connectionID, transferID == identifier else { throw CancellationError() }
+                guard !plan.isEmpty else {
+                    throw OrbitError(message: "Nothing to upload: the selection only had system files or links.")
+                }
+                let onlyOneFolder = plan.topFolderCount == 1 && plan.files.allSatisfy { $0.parent != nil }
+                let label = onlyOneFolder ? plan.folders[0].name : "\(plan.files.count) file\(plan.files.count == 1 ? "" : "s")"
+                beginProgress(size: plan.totalBytes)
+                transferTitle = "Uploading \(label)"
+                let summary = try await OrbitUploader.run(plan, into: directory, client: client,
+                                                          progress: uploadProgressHandler(identifier, generation: generation, label: label))
+                guard generation == vm.connectionID, transferID == identifier else { return }
+                let text = summary.message(destination: destination)
+                if summary.hasProblems { error = text } else { notice = text }
+            } catch is CancellationError {
+                if generation == vm.connectionID { notice = "Upload cancelled. Files that had finished stay on the PC." }
+            } catch {
+                if generation == vm.connectionID && transferID == identifier { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func uploadProgressHandler(_ identifier: UUID, generation: Int, label: String) -> @Sendable (OrbitUploadProgress) -> Void {
+        { state in Task { @MainActor in
+            guard transferID == identifier && vm.connectionID == generation else { return }
+            transferIndeterminate = state.phase == .folders
+            transferTitle = state.currentName.isEmpty ? "Uploading \(label)" : "Uploading \(label) · \(state.currentName)"
+            transferPhase = state.detail
+            // Byte reports of a finished file can arrive late; the bar never moves back.
+            transferProgress = max(transferProgress, state.fraction)
+            let elapsed = Date().timeIntervalSince(lastProgressTime)
+            if elapsed >= 0.25 {
+                let bytes = Double(state.bytesDone)
+                transferSpeed = max(0, (bytes - lastProgressBytes) / elapsed)
+                lastProgressBytes = bytes; lastProgressTime = Date()
+            }
+        } }
+    }
+
     private static let photoStampFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1075,6 +1129,43 @@ struct PCFilesView: View {
                 if generation == vm.connectionID && transferID == identifier { self.error = error.localizedDescription }
             }
         }
+    }
+}
+
+/// The Sort button of a PC folder: Name / Date Modified / Size / Kind, the direction in plain words
+/// ("Newest first", "A to Z"…) and Folders first. The choice is kept in `orbit.files.sorting.v1`.
+private struct PCFilesSortMenu: View {
+    @Binding var sorting: OrbitFileSorting
+
+    var body: some View {
+        Menu {
+            Section("Sort by") {
+                Picker("Sort by", selection: Binding(get: { sorting.key }, set: { key in OrbitHaptics.selection(); sorting.select(key) })) {
+                    ForEach(OrbitFileSortKey.allCases) { key in Label(key.title, systemImage: key.symbol).tag(key) }
+                }
+                .pickerStyle(.inline)
+            }
+            Section("Order") {
+                Picker("Order", selection: $sorting.ascending) {
+                    // The natural direction first: Newest first, Largest first, A to Z.
+                    ForEach([sorting.key.defaultAscending, !sorting.key.defaultAscending], id: \.self) { ascending in
+                        Text(sorting.key.directionTitle(ascending: ascending)).tag(ascending)
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+            Section {
+                Toggle("Folders first", systemImage: "folder", isOn: $sorting.foldersFirst)
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 13, weight: .bold))
+                .frame(width: 34, height: 34)
+                .background(.white.opacity(0.06), in: Circle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Sort")
+        .accessibilityValue(sorting.caption)
     }
 }
 
