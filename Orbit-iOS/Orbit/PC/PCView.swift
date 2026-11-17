@@ -14,7 +14,8 @@ struct PCView: View {
     @State private var showsPCs = false
     @Environment(\.orbitPalette) private var palette
 
-    private var isLive: Bool { vm.metrics.isOnline || vm.isDemoMode }
+    /// Demo metrics are online too; a demo Sleep or Shut down shows the offline state with a working Wake PC.
+    private var isLive: Bool { vm.metrics.isOnline }
     private var isPaired: Bool { vm.isConfigured || vm.isDemoMode }
     private var pcName: String { vm.isDemoMode ? vm.metrics.hostname : vm.selectedPCName }
 
@@ -314,7 +315,7 @@ struct PCView: View {
                 .padding(.top, OrbitSpacing.xs)
 
             Group {
-                if vm.pcMAC.isEmpty {
+                if vm.pcMAC.isEmpty && !vm.isDemoMode {
                     Button {
                         OrbitHaptics.tap()
                         Task { await vm.connect() }
@@ -336,19 +337,21 @@ struct PCView: View {
             .frame(maxWidth: 360)
             .padding(.top, OrbitSpacing.xl)
 
-            Button(vm.pcMAC.isEmpty ? "Find my PC" : "Retry connection") {
-                if vm.pcMAC.isEmpty {
-                    showsDiscovery = true
-                } else {
-                    OrbitHaptics.tap()
-                    Task { await vm.connect() }
+            if !vm.isDemoMode {
+                Button(vm.pcMAC.isEmpty ? "Find my PC" : "Retry connection") {
+                    if vm.pcMAC.isEmpty {
+                        showsDiscovery = true
+                    } else {
+                        OrbitHaptics.tap()
+                        Task { await vm.connect() }
+                    }
                 }
+                .buttonStyle(OrbitTextButtonStyle())
+                .disabled(vm.isWakingUp)
+                .padding(.top, OrbitSpacing.xxs)
             }
-            .buttonStyle(OrbitTextButtonStyle())
-            .disabled(vm.isWakingUp)
-            .padding(.top, OrbitSpacing.xxs)
 
-            if !vm.statusLog.isEmpty {
+            if !vm.statusLog.isEmpty, !vm.isDemoMode {
                 Text(vm.statusLog)
                     .font(.orbitFootnote)
                     .foregroundStyle(palette.text3)
@@ -371,6 +374,7 @@ struct PCView: View {
 
     private var offlineMessage: String {
         if vm.isWakingUp { return "Wake-on-LAN sent. This takes up to half a minute." }
+        if vm.isDemoMode { return "The sample PC is asleep. Wake it to see the demo again." }
         if vm.pcMAC.isEmpty { return "Orbit can wake it once it has seen the PC on. Turn it on, then retry." }
         return "Wake it over your network."
     }

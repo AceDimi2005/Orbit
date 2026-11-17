@@ -94,22 +94,23 @@ struct PowerSheet: View {
                         }
                     }
                     .padding(.horizontal, gutter)
+                    .padding(.top, OrbitSpacing.l)
                     .padding(.bottom, OrbitSpacing.xl)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // The title row carries the close button, so no empty bar sits above "Power".
+                .overlay(alignment: .topTrailing) {
+                    closeButton
+                        .padding(.trailing, gutter - 4)
+                        .padding(.top, OrbitSpacing.s)
+                }
             }
             .animation(OrbitMotion.resolved(OrbitMotion.state, reduceMotion: reduceMotion), value: confirming)
             .animation(OrbitMotion.resolved(OrbitMotion.state, reduceMotion: reduceMotion), value: vm.powerCountdown.countdown)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
-                }
-            }
+            .navigationTitle("Power")
+            .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -127,16 +128,30 @@ struct PowerSheet: View {
             header
             if let countdown = vm.powerCountdown.visible() {
                 PowerCountdownHero(vm: vm, countdown: countdown, pcName: pcName)
-            } else if !isOnline && !vm.isDemoMode {
+            } else if !isOnline {
                 offlineState
             } else {
                 actions
             }
-            if isOnline || vm.isDemoMode || automation.rule != nil {
+            if isOnline || automation.rule != nil {
                 later
             }
         }
-        .padding(.top, OrbitSpacing.xxs)
+    }
+
+    /// A glass circle over the sheet's top-right corner (44 pt to tap).
+    private var closeButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(palette.text1)
+                .frame(width: 36, height: 36)
+                .orbitGlass(in: Circle(), interactive: true)
+                .frame(width: OrbitSpacing.minTapTarget, height: OrbitSpacing.minTapTarget)
+                .contentShape(Circle())
+        }
+        .buttonStyle(OrbitPlainPressStyle())
+        .accessibilityLabel("Close")
     }
 
     private var header: some View {
@@ -147,6 +162,7 @@ struct PowerSheet: View {
                 .accessibilityAddTraits(.isHeader)
             OrbitStatusPill(statusKind, text: "\(pcName) · \(statusWord)")
         }
+        .padding(.trailing, OrbitSpacing.minTapTarget)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -248,7 +264,7 @@ struct PowerSheet: View {
                 .frame(width: 88, height: 88)
                 .overlay(Circle().stroke(palette.track, lineWidth: 8).padding(4))
                 .accessibilityHidden(true)
-            Text(vm.isConfigured ? "\(pcName) is offline" : "No PC paired yet")
+            Text(vm.isConfigured || vm.isDemoMode ? "\(pcName) is offline" : "No PC paired yet")
                 .font(.orbitTitle)
                 .foregroundStyle(palette.text1)
                 .multilineTextAlignment(.center)
@@ -270,17 +286,20 @@ struct PowerSheet: View {
                 }
             }
             .buttonStyle(OrbitPrimaryButtonStyle())
-            .disabled(vm.isWakingUp || !vm.isConfigured || vm.pcMAC.isEmpty)
+            .disabled(vm.isWakingUp || (!vm.isDemoMode && (!vm.isConfigured || vm.pcMAC.isEmpty)))
             .padding(.top, OrbitSpacing.xl)
-            Button("Wake-on-LAN settings") { openSettings() }
-                .buttonStyle(OrbitTextButtonStyle())
-                .padding(.top, OrbitSpacing.xxs)
+            if !vm.isDemoMode {
+                Button("Wake-on-LAN settings") { openSettings() }
+                    .buttonStyle(OrbitTextButtonStyle())
+                    .padding(.top, OrbitSpacing.xxs)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, OrbitSpacing.xs)
     }
 
     private var wakeStatus: String {
+        if vm.isDemoMode { return "Demo · the sample PC wakes right away." }
         guard vm.isConfigured else { return "Pair your PC first, then Orbit can wake it over your network." }
         if vm.pcMAC.isEmpty { return "No MAC address saved yet. Connect once while the PC is on, and Orbit saves it for waking." }
         return "MAC address saved. Orbit wakes it over your network."
@@ -298,7 +317,7 @@ struct PowerSheet: View {
     // MARK: Confirmation step
 
     private func confirmStep(_ action: PCPowerAction) -> some View {
-        let canSend = isOnline || vm.isDemoMode
+        let canSend = isOnline
         return VStack(spacing: 0) {
             Image(systemName: action.symbol)
                 .font(.system(size: 24, weight: .semibold))
