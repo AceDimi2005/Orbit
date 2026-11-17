@@ -7,6 +7,9 @@ struct GamepadMode: View {
     @ObservedObject var vm: OrbitViewModel
     var gutter: CGFloat
     @Environment(\.orbitPalette) private var palette
+    /// Measured, so large text sizes shrink the circles instead of pushing the footnote off screen.
+    @State private var footnoteHeight: CGFloat = 40
+    @State private var menuRowHeight: CGFloat = 44
 
     private static let spacing: CGFloat = 6
 
@@ -16,7 +19,8 @@ struct GamepadMode: View {
             let width = proxy.size.width - 2 * gutter
             let centre: CGFloat = landscape ? 140 : 0
             let byWidth = (width - centre - 32 - 4 * Self.spacing) / 6
-            let byHeight = (proxy.size.height - (landscape ? 80 : 180) - 2 * Self.spacing) / 3
+            let reserved = footnoteHeight + OrbitSpacing.m + 2 * OrbitSpacing.l + (landscape ? 0 : menuRowHeight + OrbitSpacing.l)
+            let byHeight = (proxy.size.height - reserved - 2 * Self.spacing) / 3
             let diameter = max(44, min(64, byWidth, byHeight))
 
             VStack(spacing: OrbitSpacing.l) {
@@ -36,9 +40,11 @@ struct GamepadMode: View {
                         faceButtons(diameter)
                     }
                     HStack(spacing: OrbitSpacing.item) { menuButtons }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuRowHeight = $0 }
                 }
                 Spacer(minLength: 0)
                 footnote(landscape: landscape)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footnoteHeight = $0 }
             }
             .padding(.horizontal, gutter)
             .padding(.bottom, OrbitSpacing.m)

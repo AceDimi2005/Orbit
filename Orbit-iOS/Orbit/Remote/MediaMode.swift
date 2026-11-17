@@ -59,7 +59,7 @@ struct MediaMode: View {
                 Text("Playback")
                     .font(.orbitHeadline)
                     .foregroundStyle(palette.text1)
-                Text("Controls whatever plays on \(vm.selectedPCName.isEmpty ? "your PC" : vm.selectedPCName).")
+                Text("Controls whatever plays on \(pcName).")
                     .font(.orbitFootnote)
                     .foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -91,6 +91,11 @@ struct MediaMode: View {
         }
         .padding(OrbitSpacing.cardPadding)
         .orbitCard()
+    }
+
+    private var pcName: String {
+        if vm.isDemoMode { return vm.metrics.hostname }
+        return vm.selectedPCName.isEmpty ? "your PC" : vm.selectedPCName
     }
 
     private func run(_ action: String) {
