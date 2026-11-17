@@ -77,7 +77,7 @@ struct PCMetrics: Codable {
         m.gpuPowerWatts = 110; m.ramUsedGB = 12.4; m.ramTotalGB = 32
         m.vramUsedGB = 4; m.vramTotalGB = 12; m.ssdUsedTB = 0.68; m.ssdTotalTB = 1.82
         m.uptimeSeconds = 10200; m.volume = 40
-        m.activeGame = "Example game"; m.fps = 118; m.fpsSource = "Simulated preview"
+        m.activeGame = "Neon Drift"; m.fps = 118; m.fpsSource = "Simulated preview"
         return m
     }
 }
@@ -507,6 +507,8 @@ final class OrbitViewModel: ObservableObject {
     @Published private(set) var powerCountdown = OrbitPowerCountdownTracker()
     @Published private(set) var isCancellingPower = false
     @Published var powerCancelError: String?
+    /// The Power sheet (Orbit/Power/PowerSheet.swift), the one place Sleep, Restart and Shut down start from.
+    @Published var powerSheet: OrbitPowerSheetRequest?
     private let activity = OrbitLiveActivityCoordinator()
     private var activitySubscription: AnyCancellable?
     private var monitoringTask: Task<Void, Never>?
@@ -880,6 +882,11 @@ final class OrbitViewModel: ObservableObject {
     /// gauges and sparklines alive without pretending to be a sensor.
     private func applyDemoJitter() {
         guard isDemoMode, metrics.isOnline else { return }
+        // The demo countdown ran out: a demo shutdown ends offline, a restart comes straight back.
+        if let countdown = powerCountdown.countdown, !countdown.isRunning() {
+            powerCountdown.set(nil)
+            if !countdown.isRestart { metrics.isOnline = false; return }
+        }
         func drift(_ value: Double, by amount: Double, in range: ClosedRange<Double>) -> Double {
             min(range.upperBound, max(range.lowerBound, value + Double.random(in: -amount...amount)))
         }
@@ -1064,7 +1071,7 @@ final class OrbitViewModel: ObservableObject {
         guard metrics.isOnline else { processesError = "Connect to your PC to view running processes."; return }
         if isDemoMode {
             processes = [
-                PCProcess(pid: 4100, name: "Example game.exe", createTime: 1, memoryMB: 2840, cpuPercent: 14.2, status: "running", canTerminate: false),
+                PCProcess(pid: 4100, name: "NeonDrift.exe", createTime: 1, memoryMB: 2840, cpuPercent: 14.2, status: "running", canTerminate: false),
                 PCProcess(pid: 4200, name: "Example browser.exe", createTime: 2, memoryMB: 620, cpuPercent: 2.8, status: "running", canTerminate: false)
             ]
             processesError = nil; lastProcessesUpdated = Date(); processGpuStatus = "Preview processes · GPU readings unavailable"
@@ -1214,22 +1221,27 @@ final class OrbitViewModel: ObservableObject {
             OrbitReviewPrompter.shared.noteError()
         } catch { if generation == version { statusLog = error.localizedDescription; OrbitReviewPrompter.shared.noteError() } }
     }
-    func sendPowerAction(_ action: String) async {
+    /// True when the PC took the command (`statusLog` says why when it didn't).
+    @discardableResult
+    func sendPowerAction(_ action: String) async -> Bool {
         if isDemoMode {
-            if ["sleep", "shutdown", "restart"].contains(action) { metrics.isOnline = false }
+            // Demo Shut Down and Restart count down like a PC with Windows' 30-second warning.
+            if let countdown = OrbitPowerCountdown(action: action, seconds: 30) { powerCountdown.set(countdown); powerCancelError = nil }
+            else if action == "sleep" { metrics.isOnline = false }
             if action == "mute" { metrics.isMuted.toggle() }
             if action == "kill_game" { metrics.activeGame = nil; metrics.fps = nil }
-            statusLog = "Preview command • \(action)"; return
+            statusLog = "Preview command • \(action)"; return true
         }
-        guard metrics.isOnline else { statusLog = "Connect to your PC first."; return }
+        guard metrics.isOnline else { statusLog = "Connect to your PC first."; return false }
         let version = generation
         do {
             let data = try await request("/api/action/\(action)", method: "POST")
-            guard generation == version else { return }
+            guard generation == version else { return false }
             statusLog = "Command sent • \(action.replacingOccurrences(of: "_", with: " "))"
             await noteActionSent(action, response: data)
             if OrbitReviewPrompter.powerActions.contains(action) { OrbitReviewPrompter.shared.noteGoodMoment(.powerAction) }
-        } catch { if generation == version { statusLog = error.localizedDescription; OrbitReviewPrompter.shared.noteError() } }
+            return true
+        } catch { if generation == version { statusLog = error.localizedDescription; OrbitReviewPrompter.shared.noteError() }; return false }
     }
 
     /// After a PC action went through, here or for the Watch. Shut Down and Restart on a PC with
@@ -1254,6 +1266,7 @@ final class OrbitViewModel: ObservableObject {
     /// Stops Windows' countdown (`POST /api/power/cancel`). True when nothing is left counting down.
     @discardableResult
     func cancelPowerCountdown() async -> Bool {
+        if isDemoMode, powerCountdown.running() != nil { noteCountdownCancelled(); return true }
         guard !isCancellingPower, !isDemoMode, let pending = powerCountdown.running() else { return false }
         isCancellingPower = true
         defer { isCancellingPower = false }

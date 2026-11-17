@@ -7,6 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A2000000000000000000013C /* ReadingsEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014C /* ReadingsEditorView.swift */; };
+		A2000000000000000000013B /* MetricDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014B /* MetricDetailSheet.swift */; };
+		A2000000000000000000013A /* ReadingsGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014A /* ReadingsGrid.swift */; };
+		A20000000000000000000139 /* StreamLaunchCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000149 /* StreamLaunchCard.swift */; };
+		A20000000000000000000138 /* RingCluster.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000148 /* RingCluster.swift */; };
+		A20000000000000000000137 /* PCHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000147 /* PCHeader.swift */; };
+		A20000000000000000000136 /* PCView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000146 /* PCView.swift */; };
+		A20000000000000000000135 /* ActivityAccessory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000145 /* ActivityAccessory.swift */; };
+		A20000000000000000000134 /* PowerLaterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000144 /* PowerLaterView.swift */; };
+		A20000000000000000000133 /* PowerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000143 /* PowerSheet.swift */; };
 		A20000000000000000000132 /* PlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000142 /* PlayView.swift */; };
 		A20000000000000000000131 /* GameDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000141 /* GameDetailSheet.swift */; };
 		A20000000000000000000130 /* LauncherFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000140 /* LauncherFilter.swift */; };
@@ -327,6 +337,16 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B2000000000000000000014C /* ReadingsEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingsEditorView.swift; sourceTree = "<group>"; };
+		B2000000000000000000014B /* MetricDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDetailSheet.swift; sourceTree = "<group>"; };
+		B2000000000000000000014A /* ReadingsGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingsGrid.swift; sourceTree = "<group>"; };
+		B20000000000000000000149 /* StreamLaunchCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamLaunchCard.swift; sourceTree = "<group>"; };
+		B20000000000000000000148 /* RingCluster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingCluster.swift; sourceTree = "<group>"; };
+		B20000000000000000000147 /* PCHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCHeader.swift; sourceTree = "<group>"; };
+		B20000000000000000000146 /* PCView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCView.swift; sourceTree = "<group>"; };
+		B20000000000000000000145 /* ActivityAccessory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityAccessory.swift; sourceTree = "<group>"; };
+		B20000000000000000000144 /* PowerLaterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerLaterView.swift; sourceTree = "<group>"; };
+		B20000000000000000000143 /* PowerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerSheet.swift; sourceTree = "<group>"; };
 		B20000000000000000000142 /* PlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayView.swift; sourceTree = "<group>"; };
 		B20000000000000000000141 /* GameDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDetailSheet.swift; sourceTree = "<group>"; };
 		B20000000000000000000140 /* LauncherFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherFilter.swift; sourceTree = "<group>"; };
@@ -562,6 +582,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C20000000000000000000103 /* Power */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000143 /* PowerSheet.swift */,
+				B20000000000000000000144 /* PowerLaterView.swift */,
+				B20000000000000000000145 /* ActivityAccessory.swift */,
+			);
+			path = Power;
+			sourceTree = "<group>";
+		};
 		C20000000000000000000102 /* Play */ = {
 			isa = PBXGroup;
 			children = (
@@ -578,6 +608,13 @@
 			isa = PBXGroup;
 			children = (
 				B2000000000000000000013B /* PCSubpageStyle.swift */,
+				B20000000000000000000146 /* PCView.swift */,
+				B20000000000000000000147 /* PCHeader.swift */,
+				B20000000000000000000148 /* RingCluster.swift */,
+				B20000000000000000000149 /* StreamLaunchCard.swift */,
+				B2000000000000000000014A /* ReadingsGrid.swift */,
+				B2000000000000000000014B /* MetricDetailSheet.swift */,
+				B2000000000000000000014C /* ReadingsEditorView.swift */,
 			);
 			path = PC;
 			sourceTree = "<group>";
@@ -655,6 +692,7 @@
 				C20000000000000000000100 /* Remote */,
 				C20000000000000000000101 /* PC */,
 				C20000000000000000000102 /* Play */,
+				C20000000000000000000103 /* Power */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -1121,6 +1159,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2000000000000000000013C /* ReadingsEditorView.swift in Sources */,
+				A2000000000000000000013B /* MetricDetailSheet.swift in Sources */,
+				A2000000000000000000013A /* ReadingsGrid.swift in Sources */,
+				A20000000000000000000139 /* StreamLaunchCard.swift in Sources */,
+				A20000000000000000000138 /* RingCluster.swift in Sources */,
+				A20000000000000000000137 /* PCHeader.swift in Sources */,
+				A20000000000000000000136 /* PCView.swift in Sources */,
+				A20000000000000000000135 /* ActivityAccessory.swift in Sources */,
+				A20000000000000000000134 /* PowerLaterView.swift in Sources */,
+				A20000000000000000000133 /* PowerSheet.swift in Sources */,
 				A20000000000000000000132 /* PlayView.swift in Sources */,
 				A20000000000000000000131 /* GameDetailSheet.swift in Sources */,
 				A20000000000000000000130 /* LauncherFilter.swift in Sources */,
