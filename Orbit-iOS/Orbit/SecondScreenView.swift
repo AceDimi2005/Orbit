@@ -689,14 +689,14 @@ private struct OrbitStreamDisplaySelfTestScreen: View {
     }
 }
 
-/// The Stream tab with scripted steps (`OrbitStreamDisplaySelfTest`, mode `library`).
+/// The Play tab with scripted steps (`OrbitStreamDisplaySelfTest`, mode `library`).
 private struct OrbitStreamDisplayLibrarySelfTestScreen: View {
     @ObservedObject var vm: OrbitViewModel
     @StateObject private var host = MoonlightHostCoordinator()
     @State private var check: OrbitSecondScreenStreamCheck?
 
     var body: some View {
-        GameLibraryView(vm: vm)
+        PlayView(vm: vm)
             .secondScreenStreamGuard($check, context: vm.streamDisplayContext, host: host)
             .task { await run() }
     }

@@ -7,6 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A20000000000000000000132 /* PlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000142 /* PlayView.swift */; };
+		A20000000000000000000131 /* GameDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000141 /* GameDetailSheet.swift */; };
+		A20000000000000000000130 /* LauncherFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000140 /* LauncherFilter.swift */; };
+		A2000000000000000000012F /* GameCoverCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013F /* GameCoverCard.swift */; };
+		A2000000000000000000012E /* PlayLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013E /* PlayLibraryModel.swift */; };
+		A50000000000000000000105 /* OrbitGameCovers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013D /* OrbitGameCovers.swift */; };
+		A60000000000000000000110 /* OrbitGameCovers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013D /* OrbitGameCovers.swift */; };
+		A2000000000000000000012D /* OrbitGameCovers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013D /* OrbitGameCovers.swift */; };
+		A50000000000000000000104 /* OrbitGameLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013C /* OrbitGameLibrary.swift */; };
+		A6000000000000000000010F /* OrbitGameLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013C /* OrbitGameLibrary.swift */; };
+		A2000000000000000000012C /* OrbitGameLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013C /* OrbitGameLibrary.swift */; };
 		A2000000000000000000012B /* PCSubpageStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013B /* PCSubpageStyle.swift */; };
 		A2000000000000000000012A /* GamepadMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000013A /* GamepadMode.swift */; };
 		A20000000000000000000129 /* MediaMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000139 /* MediaMode.swift */; };
@@ -316,6 +327,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000142 /* PlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayView.swift; sourceTree = "<group>"; };
+		B20000000000000000000141 /* GameDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDetailSheet.swift; sourceTree = "<group>"; };
+		B20000000000000000000140 /* LauncherFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherFilter.swift; sourceTree = "<group>"; };
+		B2000000000000000000013F /* GameCoverCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCoverCard.swift; sourceTree = "<group>"; };
+		B2000000000000000000013E /* PlayLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayLibraryModel.swift; sourceTree = "<group>"; };
+		B2000000000000000000013D /* OrbitGameCovers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitGameCovers.swift; sourceTree = "<group>"; };
+		B2000000000000000000013C /* OrbitGameLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitGameLibrary.swift; sourceTree = "<group>"; };
 		B2000000000000000000013B /* PCSubpageStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCSubpageStyle.swift; sourceTree = "<group>"; };
 		B2000000000000000000013A /* GamepadMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadMode.swift; sourceTree = "<group>"; };
 		B20000000000000000000139 /* MediaMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaMode.swift; sourceTree = "<group>"; };
@@ -544,6 +562,18 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C20000000000000000000102 /* Play */ = {
+			isa = PBXGroup;
+			children = (
+				B2000000000000000000013E /* PlayLibraryModel.swift */,
+				B2000000000000000000013F /* GameCoverCard.swift */,
+				B20000000000000000000140 /* LauncherFilter.swift */,
+				B20000000000000000000141 /* GameDetailSheet.swift */,
+				B20000000000000000000142 /* PlayView.swift */,
+			);
+			path = Play;
+			sourceTree = "<group>";
+		};
 		C20000000000000000000101 /* PC */ = {
 			isa = PBXGroup;
 			children = (
@@ -624,6 +654,7 @@
 				B20000000000000000000131 /* SecondScreenView.swift */,
 				C20000000000000000000100 /* Remote */,
 				C20000000000000000000101 /* PC */,
+				C20000000000000000000102 /* Play */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -699,6 +730,8 @@
 				B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */,
 				B20000000000000000000133 /* OrbitFileTransfer.swift */,
 				B20000000000000000000134 /* OrbitDesignSystem.swift */,
+				B2000000000000000000013C /* OrbitGameLibrary.swift */,
+				B2000000000000000000013D /* OrbitGameCovers.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -1088,6 +1121,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A20000000000000000000132 /* PlayView.swift in Sources */,
+				A20000000000000000000131 /* GameDetailSheet.swift in Sources */,
+				A20000000000000000000130 /* LauncherFilter.swift in Sources */,
+				A2000000000000000000012F /* GameCoverCard.swift in Sources */,
+				A2000000000000000000012E /* PlayLibraryModel.swift in Sources */,
+				A2000000000000000000012D /* OrbitGameCovers.swift in Sources */,
+				A2000000000000000000012C /* OrbitGameLibrary.swift in Sources */,
 				A2000000000000000000012B /* PCSubpageStyle.swift in Sources */,
 				A2000000000000000000012A /* GamepadMode.swift in Sources */,
 				A20000000000000000000129 /* MediaMode.swift in Sources */,
@@ -1234,6 +1274,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A50000000000000000000105 /* OrbitGameCovers.swift in Sources */,
+				A50000000000000000000104 /* OrbitGameLibrary.swift in Sources */,
 				A50000000000000000000103 /* OrbitDesignSystem.swift in Sources */,
 				A9000000000000000000DA52 /* OrbitPCDisplayAudio.swift in Sources */,
 				A50000000000000000000102 /* OrbitBrandMark.swift in Sources */,
@@ -1266,6 +1308,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A60000000000000000000110 /* OrbitGameCovers.swift in Sources */,
+				A6000000000000000000010F /* OrbitGameLibrary.swift in Sources */,
 				A6000000000000000000010E /* OrbitDesignSystem.swift in Sources */,
 				A6000000000000000000010D /* OrbitFileTransfer.swift in Sources */,
 				A9000000000000000000DA53 /* OrbitPCDisplayAudio.swift in Sources */,
