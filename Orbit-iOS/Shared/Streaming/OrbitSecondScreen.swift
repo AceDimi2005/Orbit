@@ -34,6 +34,9 @@ extension OrbitSecondScreenSession {
         #if os(iOS)
         settings.touchMode = .touchscreen
         #endif
+        // A second screen is a desktop: the on-screen game controller would only cover it (the Controller button
+        // in the stream's controls still shows it).
+        settings.onScreenController = .off
         return settings
     }
 

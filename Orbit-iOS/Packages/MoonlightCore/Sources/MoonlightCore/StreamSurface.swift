@@ -52,7 +52,11 @@ public final class MoonlightStreamSurfaceView: UIView {
             attachLayer()
             #if os(iOS)
             // A new connection starts with nothing held down on the PC.
-            if oldValue !== session { resetKeyBar() }
+            if oldValue !== session {
+                resetKeyBar()
+                oldValue?.setOnScreenController(active: false, yieldsToPhysicalController: false)
+                applyOnScreenController()
+            }
             #endif
         }
     }
@@ -63,6 +67,12 @@ public final class MoonlightStreamSurfaceView: UIView {
     private(set) var keyBarView: MoonlightKeyBarView?
     /// Sees every key the key bar and the software keyboard send (the DEBUG key bar preview logs them).
     var keyOutputObserver: ((MoonlightKeyOutput) -> Void)?
+    /// The on-screen game controller, created the first time it is shown.
+    private(set) var controllerView: MoonlightOnScreenControllerView?
+    /// Whether the on-screen controller shows (SwiftUI decides: the setting, the Controller button, physical controllers).
+    var showsOnScreenController = false { didSet { if oldValue != showsOnScreenController { applyOnScreenController() } } }
+    /// The on-screen controller lets go of its gamepad slot as soon as a physical controller connects.
+    var onScreenControllerYields = false { didSet { if oldValue != onScreenControllerYields { applyOnScreenController() } } }
     #endif
 
     private var videoLayer: AVSampleBufferDisplayLayer?
@@ -97,6 +107,7 @@ public final class MoonlightStreamSurfaceView: UIView {
         #endif
         return recognizer
     }()
+    /// iPhone and iPad: shows or hides the software keyboard (as in Moonlight). Apple TV: shows the controls.
     private lazy var threeFingerTapRecognizer: UITapGestureRecognizer = {
         let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleThreeFingerTap(_:)))
         #if os(iOS)
@@ -104,6 +115,14 @@ public final class MoonlightStreamSurfaceView: UIView {
         #endif
         return recognizer
     }()
+    #if os(iOS)
+    /// Shows or hides the stream's controls (the handle at the top edge does the same).
+    private lazy var fourFingerTapRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleFourFingerTap(_:)))
+        recognizer.numberOfTouchesRequired = 4
+        return recognizer
+    }()
+    #endif
     private lazy var scrollRecognizer: UIPanGestureRecognizer = {
         let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handleScroll(_:)))
         #if os(iOS)
@@ -126,7 +145,11 @@ public final class MoonlightStreamSurfaceView: UIView {
         backgroundColor = .black
         #if os(iOS)
         isMultipleTouchEnabled = true
-        [panRecognizer, tapRecognizer, twoFingerTapRecognizer, threeFingerTapRecognizer, scrollRecognizer, longPressRecognizer].forEach(addGestureRecognizer)
+        [panRecognizer, tapRecognizer, twoFingerTapRecognizer, threeFingerTapRecognizer, fourFingerTapRecognizer, scrollRecognizer, longPressRecognizer].forEach {
+            // The delegate keeps touches on the on-screen controller away from the pointer gestures.
+            $0.delegate = self
+            addGestureRecognizer($0)
+        }
         tapRecognizer.require(toFail: twoFingerTapRecognizer)
         applyMode()
         NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive),
@@ -172,7 +195,8 @@ public final class MoonlightStreamSurfaceView: UIView {
     private func install(_ fresh: AVSampleBufferDisplayLayer) {
         videoLayer?.removeFromSuperlayer()
         fresh.frame = bounds
-        layer.addSublayer(fresh)
+        // Beneath the on-screen controller (a subview), whenever the renderer replaces its layer.
+        layer.insertSublayer(fresh, at: 0)
         videoLayer = fresh
     }
 
@@ -232,8 +256,19 @@ public final class MoonlightStreamSurfaceView: UIView {
 
     @objc private func handleThreeFingerTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
+        #if os(iOS)
+        setSoftwareKeyboard(visible: !softwareKeyboardVisible)
+        #else
+        onToggleOverlay?()
+        #endif
+    }
+
+    #if os(iOS)
+    @objc private func handleFourFingerTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
         onToggleOverlay?()
     }
+    #endif
 
     @objc private func handleScroll(_ recognizer: UIPanGestureRecognizer) {
         let point = recognizer.location(in: self)
@@ -438,11 +473,48 @@ public final class MoonlightStreamSurfaceView: UIView {
 
     @objc private func applicationWillResignActive() {
         releaseKeyBar()
+        // Nothing stays held on the PC's gamepad while Orbit is in the background.
+        controllerView?.reset()
+    }
+
+    // MARK: On-screen controller
+
+    private func applyOnScreenController() {
+        if showsOnScreenController {
+            let pad = controllerView ?? {
+                let pad = MoonlightOnScreenControllerView(frame: bounds)
+                pad.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                addSubview(pad)
+                controllerView = pad
+                return pad
+            }()
+            pad.onChange = { [weak self] state in self?.session?.sendOnScreenController(state) }
+            pad.isHidden = false
+            session?.setOnScreenController(active: true, yieldsToPhysicalController: onScreenControllerYields)
+        } else if let pad = controllerView {
+            pad.isHidden = true
+            pad.reset()
+            session?.setOnScreenController(active: false, yieldsToPhysicalController: onScreenControllerYields)
+        }
+    }
+
+    /// Touches on the on-screen controller are the controller's alone: they never move or click the PC's pointer.
+    func isOnScreenControllerTouch(_ touch: UITouch) -> Bool {
+        guard let pad = controllerView, !pad.isHidden, let view = touch.view else { return false }
+        return view === pad || view.isDescendant(of: pad)
     }
     #endif
 }
 
 extension MoonlightStreamSurfaceView: UIGestureRecognizerDelegate {
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        #if os(iOS)
+        return !isOnScreenControllerTouch(touch)
+        #else
+        return true
+        #endif
+    }
+
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         // Long press + pan together make drag-and-drop possible.
         (gestureRecognizer === longPressRecognizer && otherGestureRecognizer === panRecognizer)
@@ -478,12 +550,19 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
     public var handle: MoonlightSurfaceHandle
     public var onToggleOverlay: () -> Void
     public var onEndStream: (() -> Void)?
+    /// iPhone and iPad: show the on-screen game controller.
+    public var showsOnScreenController: Bool
+    /// The on-screen controller steps aside (lets go of its gamepad slot) when a physical controller connects.
+    public var onScreenControllerYields: Bool
 
     public init(session: MoonlightStreamSession, settings: MoonlightStreamSettings, handle: MoonlightSurfaceHandle,
+                showsOnScreenController: Bool = false, onScreenControllerYields: Bool = false,
                 onToggleOverlay: @escaping () -> Void, onEndStream: (() -> Void)? = nil) {
         self.session = session
         self.settings = settings
         self.handle = handle
+        self.showsOnScreenController = showsOnScreenController
+        self.onScreenControllerYields = onScreenControllerYields
         self.onToggleOverlay = onToggleOverlay
         self.onEndStream = onEndStream
     }
@@ -494,6 +573,10 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
         view.session = session
         view.settings = settings
         view.onToggleOverlay = onToggleOverlay
+        #if os(iOS)
+        view.onScreenControllerYields = onScreenControllerYields
+        view.showsOnScreenController = showsOnScreenController
+        #endif
         handle.view = view
         return view
     }
@@ -502,6 +585,10 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
         view.settings = settings
         view.onToggleOverlay = onToggleOverlay
         if view.session !== session { view.session = session }
+        #if os(iOS)
+        view.onScreenControllerYields = onScreenControllerYields
+        view.showsOnScreenController = showsOnScreenController
+        #endif
     }
 }
 
@@ -752,7 +839,9 @@ public struct MoonlightStreamSurface: NSViewRepresentable {
     public var onToggleOverlay: () -> Void
     public var onEndStream: (() -> Void)?
 
+    /// Parity with iPhone and iPad; the Mac has no on-screen controller.
     public init(session: MoonlightStreamSession, settings: MoonlightStreamSettings, handle: MoonlightSurfaceHandle,
+                showsOnScreenController: Bool = false, onScreenControllerYields: Bool = false,
                 onToggleOverlay: @escaping () -> Void, onEndStream: (() -> Void)? = nil) {
         self.session = session
         self.settings = settings

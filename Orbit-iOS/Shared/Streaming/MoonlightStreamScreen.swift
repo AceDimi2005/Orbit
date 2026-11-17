@@ -106,13 +106,34 @@ private struct MoonlightSessionLayer: View {
     @State private var captureHintTask: Task<Void, Never>?
     @State private var showsUnlock = false
     @State private var unlockPrompted = false
+    /// The Controller button's choice for this stream; nil follows the On-screen controller setting.
+    @State private var controllerChoice: Bool?
 
     private var isStreaming: Bool { session.phase == .streaming }
 
+    /// iPhone and iPad: whether the on-screen game controller shows right now.
+    private var showsController: Bool {
+        #if os(iOS)
+        guard isStreaming else { return false }
+        if let controllerChoice { return controllerChoice }
+        switch request.settings.onScreenController {
+        case .off: return false
+        case .automatic: return session.physicalControllerCount == 0
+        case .always: return true
+        }
+        #else
+        return false
+        #endif
+    }
+
+    /// Outside Always, a physical controller that connects takes over from the on-screen one.
+    private var controllerYields: Bool { request.settings.onScreenController != .always }
+
     var body: some View {
         ZStack {
-            MoonlightStreamSurface(session: session, settings: request.settings, handle: handle, onToggleOverlay: { toggleOverlay() },
-                                   onEndStream: { onEnd(false) })
+            MoonlightStreamSurface(session: session, settings: request.settings, handle: handle,
+                                   showsOnScreenController: showsController, onScreenControllerYields: controllerYields,
+                                   onToggleOverlay: { toggleOverlay() }, onEndStream: { onEnd(false) })
                 .ignoresSafeArea()
 
             switch session.phase {
@@ -162,6 +183,10 @@ private struct MoonlightSessionLayer: View {
                     if overlayVisible || confirmEnd {
                         topBar
                             .transition(.move(edge: .top).combined(with: .opacity))
+                    } else {
+                        #if os(iOS)
+                        controlsHandle.transition(.opacity)
+                        #endif
                     }
                     Spacer(minLength: 0)
                     HStack(alignment: .bottom) {
@@ -193,6 +218,10 @@ private struct MoonlightSessionLayer: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 1), value: captureHintVisible)
         .animation(.spring(response: 0.3, dampingFraction: 1), value: signInState)
+        .onChange(of: session.physicalControllerCount) { old, new in
+            // A game controller connected: it takes over from the on-screen one, unless that is set to Always.
+            if new > old, controllerYields { controllerChoice = nil }
+        }
         .onChange(of: session.phase) { _, phase in
             if phase == .streaming { overlayVisible = true; scheduleHide() } else { hideTask?.cancel(); overlayVisible = true }
             // Ask here only when no password came with the stream, or it was dropped before it could be typed
@@ -260,6 +289,10 @@ private struct MoonlightSessionLayer: View {
                 }
                 overlayButton("chart.bar.xaxis", label: "Statistics", active: statsVisible) { statsVisible.toggle(); scheduleHide() }
                 #if os(iOS)
+                overlayButton("gamecontroller", label: showsController ? "Hide on-screen controller" : "Show on-screen controller", active: showsController) {
+                    controllerChoice = !showsController
+                    scheduleHide()
+                }
                 overlayButton("keyboard", label: "Keyboard", active: handle.keyboardVisible) { handle.toggleKeyboard(); scheduleHide() }
                 #endif
                 #if os(macOS)
@@ -277,10 +310,29 @@ private struct MoonlightSessionLayer: View {
         .padding(.top, 14)
     }
 
+    #if os(iOS)
+    /// Always there while the controls are hidden: a faint grabber at the top edge that brings them back.
+    private var controlsHandle: some View {
+        Button { toggleOverlay() } label: {
+            Capsule()
+                .fill(Color.white.opacity(0.4))
+                .frame(width: 38, height: 5)
+                .shadow(color: .black.opacity(0.5), radius: 2)
+                .frame(width: 96, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
+        .accessibilityLabel("Show stream controls")
+    }
+    #endif
+
     private var hint: some View {
         Group {
             #if os(iOS)
-            Text(request.settings.touchMode == .trackpad ? "Drag to move · tap to click · two fingers scroll · hold to drag · three-finger tap for controls" : "Touch the screen directly · three-finger tap for controls")
+            Text(request.settings.touchMode == .trackpad
+                 ? "Drag to move · tap to click · two fingers scroll · hold to drag · three-finger tap for the keyboard · tap the handle at the top or four-finger tap for controls"
+                 : "Touch the screen directly · three-finger tap for the keyboard · tap the handle at the top or four-finger tap for controls")
             #elseif os(macOS)
             Text(handle.mouseCaptured ? "⌃⌥⇧Z releases the mouse and keyboard · ⌃⌥⇧F full screen · ⌃⌥⇧Q ends the stream" : "Click the video to capture mouse and keyboard · ⌃⌥⇧F full screen · ⌃⌥⇧Q or the ✕ button ends the stream")
             #else

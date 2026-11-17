@@ -12,6 +12,8 @@ struct MoonlightStreamSettingsView: View {
     var onDone: () -> Void
 
     private static let bitratePresetsKbps = [2_000, 5_000, 8_000, 10_000, 15_000, 20_000, 25_000, 30_000, 40_000, 50_000, 60_000, 80_000, 100_000, 120_000, 150_000]
+    /// Offered on top with "Unlock bitrate limit".
+    private static let unlockedBitratePresetsKbps = [200_000, 250_000, 300_000, 400_000, 500_000]
 
     enum Setting: String, Hashable, CaseIterable {
         case resolution, frameRate, bitrate, codec, audio, packetSize
@@ -19,6 +21,9 @@ struct MoonlightStreamSettingsView: View {
     @State private var path: [Setting] = []
 
     private var settings: Binding<MoonlightStreamSettings> { $store.settings }
+    private var unlockBitrate: Binding<Bool> {
+        Binding(get: { store.settings.unlockBitrate }, set: { store.settings.setUnlockBitrate($0) })
+    }
     /// Apple TV streams 16:9 at its output mode; there is no Picture choice here.
     private var pixelSize: MoonlightStreamSize { store.settings.pixelSize(hostSupportsHEVC: hostSupportsHEVC) }
     private var recommendedBitrateKbps: Int { store.settings.recommendedBitrateKbps(for: pixelSize) }
@@ -33,7 +38,7 @@ struct MoonlightStreamSettingsView: View {
 
     private var bitrateOptions: [TVStreamOption<Int>] {
         var options = [TVStreamOption(value: 0, title: "Recommended", detail: "\(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps")]
-        var presets = Self.bitratePresetsKbps
+        var presets = Self.bitratePresetsKbps + (store.settings.unlockBitrate ? Self.unlockedBitratePresetsKbps : [])
         if !store.settings.usesRecommendedBitrate, !presets.contains(store.settings.customBitrateKbps) { presets.append(store.settings.customBitrateKbps); presets.sort() }
         options += presets.map { TVStreamOption(value: $0, title: bitrateText($0), detail: nil) }
         return options
@@ -45,12 +50,13 @@ struct MoonlightStreamSettingsView: View {
                 Section {
                     optionRow("Resolution", value: resolutionText(store.settings.resolution), setting: .resolution)
                     optionRow("Frame rate", value: "\(store.settings.frameRate) fps", setting: .frameRate)
-                    optionRow("Bitrate", value: store.settings.usesRecommendedBitrate ? "Recommended · \(bitrateText(recommendedBitrateKbps))" : bitrateText(store.settings.customBitrateKbps),
+                    optionRow("Bitrate", value: store.settings.usesRecommendedBitrate ? "Recommended · \(bitrateText(recommendedBitrateKbps))" : bitrateText(store.settings.bitrateKbps(for: pixelSize)),
                               setting: .bitrate)
+                    Toggle("Unlock bitrate limit", isOn: unlockBitrate)
                 } header: {
                     Text("Video")
                 } footer: {
-                    Text("Moonlight recommends \(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps. Lower it on Wi-Fi or away from home if the picture breaks up.")
+                    Text("Moonlight recommends \(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps. Lower it on Wi-Fi or away from home if the picture breaks up. \(MoonlightStreamSettingsCopy.unlockBitrate)")
                 }
 
                 Section {
@@ -133,7 +139,7 @@ struct MoonlightStreamSettingsView: View {
             TVStreamOptionList(title: "Resolution", options: MoonlightStreamSettings.Resolution.allCases.map { TVStreamOption(value: $0, title: $0.title, detail: resolutionText($0)) },
                                selection: settings.resolution, accent: accent)
         case .frameRate:
-            TVStreamOptionList(title: "Frame rate", options: MoonlightDeviceCapabilities.frameRateOptions.map { TVStreamOption(value: $0, title: fps($0), detail: nil) },
+            TVStreamOptionList(title: "Frame rate", options: MoonlightDeviceCapabilities.frameRateOptions(keeping: store.settings.frameRate).map { TVStreamOption(value: $0, title: fps($0), detail: nil) },
                                selection: settings.frameRate, accent: accent)
         case .bitrate:
             TVStreamOptionList(title: "Bitrate", options: bitrateOptions, selection: bitrateSelection, accent: accent)
@@ -231,6 +237,14 @@ struct MoonlightStreamSettingsView: View {
     private var bitrateMbps: Binding<Double> {
         Binding(get: { Double(store.settings.customBitrateKbps) / 1000 }, set: { store.settings.customBitrateKbps = Int(($0 * 1000).rounded()) })
     }
+    private var unlockBitrate: Binding<Bool> {
+        Binding(get: { store.settings.unlockBitrate }, set: { store.settings.setUnlockBitrate($0) })
+    }
+    /// The manual bitrate slider's range in Mbps: 0.5 to 150, or to 500 with "Unlock bitrate limit".
+    private var bitrateRangeMbps: ClosedRange<Double> {
+        let range = store.settings.bitrateRangeKbps
+        return Double(range.lowerBound) / 1000...Double(range.upperBound) / 1000
+    }
 
     var body: some View {
         NavigationStack {
@@ -286,7 +300,7 @@ struct MoonlightStreamSettingsView: View {
                 }
             }
             Picker("Frame rate", selection: settings.frameRate) {
-                ForEach(MoonlightDeviceCapabilities.frameRateOptions, id: \.self) { fps in Text("\(fps) fps").tag(fps) }
+                ForEach(MoonlightDeviceCapabilities.frameRateOptions(keeping: store.settings.frameRate), id: \.self) { fps in Text("\(fps) fps").tag(fps) }
             }
             Toggle("Recommended bitrate", isOn: settings.usesRecommendedBitrate)
             if !store.settings.usesRecommendedBitrate {
@@ -294,25 +308,27 @@ struct MoonlightStreamSettingsView: View {
                 HStack {
                     Text("Bitrate")
                     Spacer()
-                    Button("−") { bitrateMbps.wrappedValue = max(0.5, bitrateMbps.wrappedValue - 1) }
+                    Button("−") { bitrateMbps.wrappedValue = max(bitrateRangeMbps.lowerBound, bitrateMbps.wrappedValue - 1) }
                     Text(bitrateText(store.settings.customBitrateKbps)).monospacedDigit()
-                    Button("+") { bitrateMbps.wrappedValue = min(150, bitrateMbps.wrappedValue + 1) }
+                    Button("+") { bitrateMbps.wrappedValue = min(bitrateRangeMbps.upperBound, bitrateMbps.wrappedValue + 1) }
                 }
                 #else
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Bitrate")
                         Spacer()
-                        Text(bitrateText(store.settings.customBitrateKbps)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(bitrateText(store.settings.bitrateKbps(for: pixelSize))).monospacedDigit().foregroundStyle(.secondary)
                     }
-                    Slider(value: bitrateMbps, in: 0.5...150, step: 0.5)
+                    Slider(value: bitrateMbps, in: bitrateRangeMbps, step: 0.5)
                 }
                 #endif
+                Toggle("Unlock bitrate limit", isOn: unlockBitrate)
             }
         } header: {
             Text("Video")
         } footer: {
-            Text("Moonlight recommends \(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps. Lower it on Wi-Fi or away from home if the picture breaks up.")
+            Text("Moonlight recommends \(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps. Lower it on Wi-Fi or away from home if the picture breaks up."
+                 + (store.settings.usesRecommendedBitrate ? "" : " \(MoonlightStreamSettingsCopy.unlockBitrate)"))
         }
     }
 
@@ -412,6 +428,9 @@ struct MoonlightStreamSettingsView: View {
     private var inputSection: some View {
         Section {
             #if os(iOS)
+            Picker("On-screen controller", selection: settings.onScreenController) {
+                ForEach(MoonlightStreamSettings.OnScreenControllerMode.allCases) { mode in Text(mode.title).tag(mode) }
+            }
             Picker("Touch", selection: settings.touchMode) {
                 ForEach(MoonlightStreamSettings.TouchMode.allCases) { mode in Text(mode.title).tag(mode) }
             }
@@ -431,7 +450,7 @@ struct MoonlightStreamSettingsView: View {
             Text("Input & overlay")
         } footer: {
             #if os(iOS)
-            Text("Trackpad moves the PC pointer relative to your finger; Touchscreen sends taps where you touch. Game controllers and hardware keyboards work in both modes.")
+            Text("Trackpad moves the PC pointer relative to your finger; Touchscreen sends taps where you touch. Game controllers and hardware keyboards work in both modes. The on-screen controller is a virtual Xbox controller over the stream: Automatic shows it while no game controller is connected, and the Controller button in the stream's controls shows or hides it at any time. Three fingers tap the keyboard open; the handle at the top brings the controls back.")
             #elseif os(macOS)
             Text("Click the video to capture the mouse and keyboard; press Control-Option-Shift-Z to release, Control-Option-Shift-F to switch full screen on or off, Control-Option-Shift-Q to end the stream. Game controllers are forwarded automatically.")
             #else
@@ -465,3 +484,7 @@ struct MoonlightStreamSettingsView: View {
 }
 
 #endif
+
+enum MoonlightStreamSettingsCopy {
+    static let unlockBitrate = "Unlock bitrate limit allows up to 500 Mbps for a wired or fast Wi-Fi 6/7 home network. Sunshine on the PC and the network have to keep up, or the picture stutters."
+}

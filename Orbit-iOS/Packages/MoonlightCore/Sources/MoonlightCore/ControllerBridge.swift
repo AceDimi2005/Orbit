@@ -4,6 +4,32 @@ import GameController
 import CoreHaptics
 #endif
 
+/// One moment of a gamepad as the host sees it: Xbox button flags (A_FLAG…), triggers 0…255 and sticks
+/// -32768…32767 with up positive. The on-screen controller builds these.
+public struct MoonlightGamepadState: Equatable, Sendable {
+    public var buttons: Int32 = 0
+    public var leftTrigger: UInt8 = 0
+    public var rightTrigger: UInt8 = 0
+    public var leftStickX: Int16 = 0
+    public var leftStickY: Int16 = 0
+    public var rightStickX: Int16 = 0
+    public var rightStickY: Int16 = 0
+
+    public init() {}
+
+    public static let a = A_FLAG, b = B_FLAG, x = X_FLAG, y = Y_FLAG
+    public static let up = UP_FLAG, down = DOWN_FLAG, left = LEFT_FLAG, right = RIGHT_FLAG
+    public static let leftBumper = LB_FLAG, rightBumper = RB_FLAG
+    public static let start = PLAY_FLAG, back = BACK_FLAG, guide = SPECIAL_FLAG
+    public static let leftStickClick = LS_CLK_FLAG, rightStickClick = RS_CLK_FLAG
+
+    /// A stick axis from -1…1.
+    public static func axis(_ value: Double) -> Int16 {
+        guard value.isFinite else { return 0 }
+        return Int16(max(-32768, min(32767, (value * 32767).rounded())))
+    }
+}
+
 /// Forwards connected game controllers (and the Siri Remote on tvOS) to the host and plays rumble.
 ///
 /// The value handlers live on the shared `GCController` objects, so only one bridge can own them. A stream
@@ -18,11 +44,26 @@ final class MoonlightControllerBridge {
     private var rumblers: [Int: MoonlightRumble] = [:]
     private var remoteLastPoint: CGPoint?
     private var active = false
+    /// The on-screen controller's slot while it is shown; it never shares a slot with a physical controller.
+    private(set) var virtualSlot: Int?
+    /// The on-screen controller steps aside when a physical controller connects (its Automatic mode): it lets go of
+    /// its slot first, so the physical controller becomes the first gamepad on the PC.
+    private var virtualYieldsToPhysical = false
+    private var virtualState = MoonlightGamepadState()
+    /// Physical gamepads forwarded right now (Siri Remotes not counted). Called on the main queue.
+    var onPhysicalControllersChanged: ((Int) -> Void)?
+    /// The on-screen controller let go of its slot for a physical controller.
+    var onVirtualYielded: (() -> Void)?
 
     /// The bridge whose handlers are installed on the controllers right now.
     @MainActor private static weak var owner: MoonlightControllerBridge?
 
-    private var activeMask: Int16 { controllers.keys.reduce(Int16(0)) { $0 | Int16(1 << $1) } }
+    private var activeMask: Int16 {
+        let physical = controllers.keys.reduce(Int16(0)) { $0 | Int16(1 << $1) }
+        return virtualSlot.map { physical | Int16(1 << $0) } ?? physical
+    }
+
+    var physicalControllerCount: Int { controllers.count }
 
     /// Whether this bridge's handlers are the ones installed on the controllers.
     @MainActor var ownsControllers: Bool { Self.owner === self }
@@ -78,7 +119,53 @@ final class MoonlightControllerBridge {
         remotes.removeAll()
         slots.removeAll()
         remoteLastPoint = nil
+        virtualSlot = nil
+        virtualState = MoonlightGamepadState()
         active = false
+        onPhysicalControllersChanged?(0)
+    }
+
+    // MARK: On-screen controller
+
+    /// Shows the on-screen controller to the host as one more Xbox gamepad, or takes it away. Returns false when
+    /// every slot is taken (four physical controllers).
+    @MainActor @discardableResult
+    func setVirtualGamepad(active wanted: Bool, yieldsToPhysical: Bool) -> Bool {
+        virtualYieldsToPhysical = yieldsToPhysical
+        if !wanted { removeVirtualGamepad(); return true }
+        guard active else { return false }
+        if virtualSlot != nil { return true }
+        guard let slot = (0..<4).first(where: { controllers[$0] == nil }) else { return false }
+        virtualSlot = slot
+        virtualState = MoonlightGamepadState()
+        let supported = A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG | RB_FLAG
+            | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG
+        LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(LI_CTYPE_XBOX), UInt32(supported), UInt16(LI_CCAP_ANALOG_TRIGGERS))
+        sendVirtual()
+        return true
+    }
+
+    /// The on-screen controller's new state; ignored while it has no slot.
+    @MainActor
+    func updateVirtualGamepad(_ state: MoonlightGamepadState) {
+        guard virtualSlot != nil, state != virtualState else { return }
+        virtualState = state
+        sendVirtual()
+    }
+
+    private func sendVirtual() {
+        guard let slot = virtualSlot else { return }
+        let state = virtualState
+        LiSendMultiControllerEvent(Int16(slot), activeMask, state.buttons, state.leftTrigger, state.rightTrigger,
+                                   state.leftStickX, state.leftStickY, state.rightStickX, state.rightStickY)
+    }
+
+    private func removeVirtualGamepad() {
+        guard let slot = virtualSlot else { return }
+        virtualSlot = nil
+        virtualState = MoonlightGamepadState()
+        // Zeroed state with the updated mask tells the host the pad is gone (as for a physical controller).
+        LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0)
     }
 
     /// Called from a library thread.
@@ -95,7 +182,11 @@ final class MoonlightControllerBridge {
         let key = ObjectIdentifier(controller)
         guard slots[key] == nil else { return }
         if let pad = controller.extendedGamepad {
-            guard let slot = (0..<4).first(where: { controllers[$0] == nil }) else { return }
+            if virtualSlot != nil, virtualYieldsToPhysical {
+                removeVirtualGamepad()
+                onVirtualYielded?()
+            }
+            guard let slot = (0..<4).first(where: { controllers[$0] == nil && $0 != virtualSlot }) else { return }
             slots[key] = slot
             controllers[slot] = controller
             let type: Int32
@@ -111,6 +202,7 @@ final class MoonlightControllerBridge {
             LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(type), UInt32(supported), UInt16(capabilities))
             pad.valueChangedHandler = { [weak self] pad, _ in self?.send(pad, slot: slot) }
             send(pad, slot: slot)
+            onPhysicalControllersChanged?(controllers.count)
         } else if let micro = controller.microGamepad {
             attachRemote(controller, micro)
         }
@@ -125,6 +217,7 @@ final class MoonlightControllerBridge {
         rumblers.removeValue(forKey: slot)?.stop()
         // Zeroed state with the updated mask tells the host the pad is gone.
         LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0)
+        onPhysicalControllersChanged?(controllers.count)
     }
 
     private func send(_ pad: GCExtendedGamepad, slot: Int) {

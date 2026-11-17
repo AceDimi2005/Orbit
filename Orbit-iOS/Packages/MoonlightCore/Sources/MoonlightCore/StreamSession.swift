@@ -103,6 +103,9 @@ public final class MoonlightStreamSession: ObservableObject {
     @Published public private(set) var isHDR = false
     @Published public private(set) var connectionIsPoor = false
     @Published public private(set) var logLines: [String] = []
+    /// Physical game controllers forwarded to the PC right now (the on-screen controller's Automatic mode hides
+    /// itself while there is one).
+    @Published public private(set) var physicalControllerCount = 0
 
     public let renderer = MoonlightVideoRenderer()
     public private(set) var settings: MoonlightStreamSettings
@@ -212,6 +215,13 @@ public final class MoonlightStreamSession: ObservableObject {
         self.core = core
         MoonlightSessionCore.setCurrent(core)
         if !headless {
+            // Weak: the core owns the bridge that keeps this closure.
+            core.controllers.onPhysicalControllersChanged = { [weak self, weak core] count in
+                MainActor.assumeIsolated {
+                    guard let self, let core, self.core === core, self.physicalControllerCount != count else { return }
+                    self.physicalControllerCount = count
+                }
+            }
             core.controllers.start()
             setKeepAwake(true, reason: "Orbit is streaming \(parameters.appName) from \(parameters.hostName)")
         }
@@ -383,6 +393,22 @@ public final class MoonlightStreamSession: ObservableObject {
     }
 
     nonisolated public func requestKeyframe() { LiRequestIdrFrame() }
+
+    // MARK: On-screen controller
+
+    /// Shows the on-screen controller to the PC as one more Xbox gamepad, in a slot no physical controller uses, or
+    /// takes it away. With `yieldsToPhysicalController` it lets go of its slot as soon as a physical controller
+    /// connects, so that one becomes the first gamepad on the PC. Returns false when no slot is free.
+    @discardableResult
+    public func setOnScreenController(active: Bool, yieldsToPhysicalController: Bool) -> Bool {
+        guard let core, !core.headless else { return false }
+        return core.controllers.setVirtualGamepad(active: active, yieldsToPhysical: yieldsToPhysicalController)
+    }
+
+    /// The on-screen controller's buttons, triggers and sticks.
+    public func sendOnScreenController(_ state: MoonlightGamepadState) {
+        core?.controllers.updateVirtualGamepad(state)
+    }
 }
 
 // MARK: - Keep awake

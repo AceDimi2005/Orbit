@@ -125,6 +125,19 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         public var bytes: Int32 { self == .auto ? 1392 : 1024 }
     }
 
+    /// When the on-screen game controller (iPhone and iPad) shows during a stream.
+    public enum OnScreenControllerMode: String, Codable, CaseIterable, Identifiable, Sendable {
+        case off, automatic, always
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .off: return "Off"
+            case .automatic: return "Automatic"
+            case .always: return "Always"
+            }
+        }
+    }
+
     public var resolution: Resolution = .hd1080
     /// 16:9 or this screen's shape. Apple TV always streams 16:9 (see `effectiveAspect`).
     public var aspect: AspectMode = .widescreen
@@ -148,9 +161,18 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
     public var touchMode: TouchMode = .trackpad
     public var packetSize: PacketSize = .auto
     public var trackpadSensitivity: Double = 1.0
+    /// moonlight-qt's "Unlock bitrate limit": the manual bitrate goes up to 500 Mbps instead of 150 Mbps.
+    public var unlockBitrate = false
+    /// The on-screen game controller on iPhone and iPad. Off by default: most Orbit streams are the PC's desktop,
+    /// and the Controller button in the stream's controls shows it whenever it is wanted.
+    public var onScreenController: OnScreenControllerMode = .off
 
-    public static let frameRateOptions = [30, 60, 90, 120]
+    /// Every frame rate Orbit offers; `MoonlightDeviceCapabilities.frameRateOptions` keeps those this display can show.
+    public static let frameRateOptions = [30, 60, 90, 120, 144, 165, 240]
+    /// The manual bitrate range (moonlight-qt's slider: 0.5 to 150 Mbps).
     public static let bitrateRangeKbps = 500...150_000
+    /// The range with "Unlock bitrate limit" on: up to 500 Mbps, for a wired or fast Wi-Fi 6/7 home network.
+    public static let unlockedBitrateRangeKbps = 500...500_000
     /// H.264 encoders (NVENC, AMF, Quick Sync) stop at 4096 pixels per side; moonlight-common-c warns above it.
     public static let h264MaxDimension = 4096
     /// Nothing streams beyond 8K, whatever the codec.
@@ -160,34 +182,44 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case resolution, aspect, frameRate, customBitrateKbps, usesRecommendedBitrate, codec, hdr, audio, playAudioOnHost,
-             optimizeGameSettings, framePacing, quitAppOnDisconnect, showStatistics, touchMode, packetSize, trackpadSensitivity
+             optimizeGameSettings, framePacing, quitAppOnDisconnect, showStatistics, touchMode, packetSize, trackpadSensitivity,
+             unlockBitrate, onScreenController
     }
 
+    /// Every field is read on its own: a value this build cannot read (a choice added by a newer build, a value of
+    /// another type) falls back to that field's default and keeps all the others. Before, one such value made the
+    /// whole decode fail, so every setting came back as the default and the next change saved over the rest.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = MoonlightStreamSettings()
-        resolution = try values.decodeIfPresent(Resolution.self, forKey: .resolution) ?? defaults.resolution
-        if let saved = try? values.decodeIfPresent(AspectMode.self, forKey: .aspect) {
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            ((try? values.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback
+        }
+        resolution = value(.resolution, defaults.resolution)
+        if let saved = (try? values.decodeIfPresent(AspectMode.self, forKey: .aspect)) ?? nil {
             aspect = saved
         } else {
             // Saved before the Picture option existed (or by a newer build with a shape this one does not know).
             // Native used to mean every pixel of the screen, so it keeps doing that.
             aspect = resolution == .native ? .native : defaults.aspect
         }
-        frameRate = try values.decodeIfPresent(Int.self, forKey: .frameRate) ?? defaults.frameRate
-        customBitrateKbps = try values.decodeIfPresent(Int.self, forKey: .customBitrateKbps) ?? defaults.customBitrateKbps
-        usesRecommendedBitrate = try values.decodeIfPresent(Bool.self, forKey: .usesRecommendedBitrate) ?? defaults.usesRecommendedBitrate
-        codec = try values.decodeIfPresent(Codec.self, forKey: .codec) ?? defaults.codec
-        hdr = try values.decodeIfPresent(Bool.self, forKey: .hdr) ?? defaults.hdr
-        audio = try values.decodeIfPresent(AudioLayout.self, forKey: .audio) ?? defaults.audio
-        playAudioOnHost = try values.decodeIfPresent(Bool.self, forKey: .playAudioOnHost) ?? defaults.playAudioOnHost
-        optimizeGameSettings = try values.decodeIfPresent(Bool.self, forKey: .optimizeGameSettings) ?? defaults.optimizeGameSettings
-        framePacing = try values.decodeIfPresent(Bool.self, forKey: .framePacing) ?? defaults.framePacing
-        quitAppOnDisconnect = try values.decodeIfPresent(Bool.self, forKey: .quitAppOnDisconnect) ?? defaults.quitAppOnDisconnect
-        showStatistics = try values.decodeIfPresent(Bool.self, forKey: .showStatistics) ?? defaults.showStatistics
-        touchMode = try values.decodeIfPresent(TouchMode.self, forKey: .touchMode) ?? defaults.touchMode
-        packetSize = try values.decodeIfPresent(PacketSize.self, forKey: .packetSize) ?? defaults.packetSize
-        trackpadSensitivity = try values.decodeIfPresent(Double.self, forKey: .trackpadSensitivity) ?? defaults.trackpadSensitivity
+        frameRate = value(.frameRate, defaults.frameRate)
+        customBitrateKbps = value(.customBitrateKbps, defaults.customBitrateKbps)
+        usesRecommendedBitrate = value(.usesRecommendedBitrate, defaults.usesRecommendedBitrate)
+        codec = value(.codec, defaults.codec)
+        hdr = value(.hdr, defaults.hdr)
+        audio = value(.audio, defaults.audio)
+        playAudioOnHost = value(.playAudioOnHost, defaults.playAudioOnHost)
+        optimizeGameSettings = value(.optimizeGameSettings, defaults.optimizeGameSettings)
+        framePacing = value(.framePacing, defaults.framePacing)
+        quitAppOnDisconnect = value(.quitAppOnDisconnect, defaults.quitAppOnDisconnect)
+        showStatistics = value(.showStatistics, defaults.showStatistics)
+        touchMode = value(.touchMode, defaults.touchMode)
+        packetSize = value(.packetSize, defaults.packetSize)
+        let sensitivity = value(.trackpadSensitivity, defaults.trackpadSensitivity)
+        trackpadSensitivity = sensitivity.isFinite ? sensitivity : defaults.trackpadSensitivity
+        unlockBitrate = value(.unlockBitrate, defaults.unlockBitrate)
+        onScreenController = value(.onScreenController, defaults.onScreenController)
     }
 
     /// The shape actually streamed: Apple TV only offers 16:9.
@@ -251,9 +283,18 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         Self.recommendedBitrateKbps(width: size.width, height: size.height, fps: frameRate)
     }
 
+    /// The range the manual bitrate may take: up to 150 Mbps, or 500 Mbps with "Unlock bitrate limit".
+    public var bitrateRangeKbps: ClosedRange<Int> { unlockBitrate ? Self.unlockedBitrateRangeKbps : Self.bitrateRangeKbps }
+
     /// The bitrate a stream of `size` uses: Moonlight's recommendation for it, or the manual value.
     public func bitrateKbps(for size: MoonlightStreamSize) -> Int {
-        usesRecommendedBitrate ? recommendedBitrateKbps(for: size) : min(max(customBitrateKbps, Self.bitrateRangeKbps.lowerBound), Self.bitrateRangeKbps.upperBound)
+        usesRecommendedBitrate ? recommendedBitrateKbps(for: size) : min(max(customBitrateKbps, bitrateRangeKbps.lowerBound), bitrateRangeKbps.upperBound)
+    }
+
+    /// Turns "Unlock bitrate limit" on or off. Turning it off brings a manual bitrate above 150 Mbps back to 150.
+    public mutating func setUnlockBitrate(_ unlocked: Bool) {
+        unlockBitrate = unlocked
+        if !unlocked { customBitrateKbps = min(max(customBitrateKbps, Self.bitrateRangeKbps.lowerBound), Self.bitrateRangeKbps.upperBound) }
     }
 
     public var recommendedBitrateKbps: Int { recommendedBitrateKbps(for: pixelSize) }
@@ -437,8 +478,18 @@ public enum MoonlightDeviceCapabilities {
     }
     #endif
 
-    public static var frameRateOptions: [Int] {
-        MoonlightStreamSettings.frameRateOptions.filter { $0 <= maximumFrameRate || $0 == 60 }
+    /// The frame rates this display can show (60 always; 144, 165 and 240 only on displays that refresh that fast,
+    /// such as a high-refresh monitor on the Mac).
+    public static var frameRateOptions: [Int] { frameRateOptions(maximum: maximumFrameRate) }
+
+    /// `frameRateOptions` plus `saved` when the display cannot show it right now (Low Power Mode caps the screen at
+    /// 60 Hz, the Mac's settings may open on another display), so the saved choice still shows as selected.
+    public static func frameRateOptions(keeping saved: Int) -> [Int] { frameRateOptions(maximum: maximumFrameRate, keeping: saved) }
+
+    static func frameRateOptions(maximum: Int, keeping saved: Int? = nil) -> [Int] {
+        var options = MoonlightStreamSettings.frameRateOptions.filter { $0 <= maximum || $0 == 60 }
+        if let saved, saved > 0, !options.contains(saved) { options.append(saved); options.sort() }
+        return options
     }
 
     public static var hasTouchScreen: Bool {
