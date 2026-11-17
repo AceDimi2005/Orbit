@@ -990,8 +990,8 @@ struct PresentationView: View {
 
     private func stat(label: String, value: String, tint: Color = .white, alignment: HorizontalAlignment = .leading) -> some View {
         VStack(alignment: alignment, spacing: 1) {
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
+            Text(label)
+                .font(.orbitFootnote)
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.title2.weight(.bold).monospacedDigit())
@@ -1297,7 +1297,7 @@ struct PresentationView: View {
                         Image(systemName: loading ? "photo" : "rectangle.on.rectangle.slash")
                             .font(.title3)
                         Text(loading ? "Loading slide…" : "No preview")
-                            .font(.caption2)
+                            .font(.caption)
                     }
                     .foregroundStyle(.secondary)
                 }

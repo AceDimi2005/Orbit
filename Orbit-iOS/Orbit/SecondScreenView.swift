@@ -146,13 +146,7 @@ struct SecondScreenView: View {
     }
 
     private var labsBadge: some View {
-        Text("LABS")
-            .font(.caption2.weight(.heavy))
-            .tracking(0.8)
-            .foregroundStyle(.black.opacity(0.85))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Color.blue, in: Capsule())
+        OrbitBadge(text: "Labs")
             .accessibilityLabel("Labs feature")
     }
 
@@ -363,14 +357,14 @@ struct SecondScreenView: View {
     private var arrangementDiagram: some View {
         let monitor = VStack(spacing: 4) {
             Image(systemName: "display").font(.system(size: 30, weight: .regular))
-            Text(pcName).font(.caption2.weight(.semibold)).lineLimit(1)
+            Text(pcName).font(.caption.weight(.semibold)).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         let device = VStack(spacing: 4) {
             Image(systemName: deviceName == "iPad" ? "ipad.landscape" : "iphone.landscape").font(.system(size: 26, weight: .regular))
-            Text("This \(deviceName)").font(.caption2.weight(.semibold)).lineLimit(1)
+            Text("This \(deviceName)").font(.caption.weight(.semibold)).lineLimit(1)
         }
         .foregroundStyle(theme.accent)
         .frame(maxWidth: .infinity)

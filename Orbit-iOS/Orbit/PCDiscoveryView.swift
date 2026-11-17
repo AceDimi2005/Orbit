@@ -223,7 +223,7 @@ struct PCDiscoveryView: View {
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                         Text("Discovery never shares access tokens. The one-time code proves both sides share the same secret before your PC’s credentials are saved to the Keychain.")
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 12)

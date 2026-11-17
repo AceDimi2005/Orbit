@@ -488,10 +488,9 @@ struct MonthlySummaryView: View {
     }
 
     private func eyebrow(_ text: String, icon: String, tint: Color) -> some View {
-        Label(text.uppercased(), systemImage: icon)
-            .font(.caption.weight(.heavy))
-            .tracking(1.2)
-            .foregroundStyle(tint)
+        Text(text)
+            .font(.orbitSection)
+            .foregroundStyle(.primary)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -536,7 +535,6 @@ struct MonthlySummaryView: View {
                 .stroke(LinearGradient(colors: [tint, tint.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing),
                         style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .shadow(color: tint.opacity(0.35), radius: 10)
             VStack(spacing: 1) {
                 Text(value)
                     .font(.system(.title, design: .rounded).weight(.heavy))

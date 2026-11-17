@@ -16,15 +16,7 @@ struct ContentView: View {
     @State private var selectedTab = 0
     @Environment(\.scenePhase) private var scenePhase
 
-    init() {
-        let appearance = UITabBarAppearance()
-        appearance.configureWithDefaultBackground()
-        appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        appearance.backgroundColor = UIColor.black.withAlphaComponent(0.35)
-        UITabBar.appearance().standardAppearance = appearance
-        UITabBar.appearance().scrollEdgeAppearance = appearance
-    }
-
+    // The tab bar is the system's own (Liquid Glass on iOS 26), tinted only by the theme accent from `.orbitAppearance()`.
     var body: some View {
         TabView(selection: $selectedTab) {
             DashboardView(vm: vm)
@@ -179,7 +171,7 @@ struct DashboardView: View {
     @State private var isShowingDiscovery = false
     @State private var wakePulse = false
     @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
-    @AppStorage("orbit.reduceGlow") private var reduceGlow = false
+    @Environment(\.orbitPalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -359,10 +351,8 @@ struct DashboardView: View {
 
     private var previewNotice: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo Mode · Sample data")
-                .font(.caption.weight(.semibold))
-            Spacer()
+            OrbitStatusPill(.demo, text: "Demo mode · sample data")
+            Spacer(minLength: 8)
             Button("Connect PC") {
                 vm.setDemoMode(false)
                 isShowingDiscovery = true
@@ -377,9 +367,11 @@ struct DashboardView: View {
 
     // MARK: Hero
 
-    private var statusTint: Color {
-        if vm.isDemoMode { return .orange }
-        return vm.metrics.isOnline ? .mint : .orange
+    private var statusKind: OrbitStatusKind {
+        if vm.isDemoMode { return .demo }
+        if vm.isWakingUp { return .waking }
+        if vm.metrics.isOnline, vm.metrics.sessionLocked == true { return .locked }
+        return vm.metrics.isOnline ? .online : .offline
     }
 
     private var statusText: String {
@@ -436,7 +428,7 @@ struct DashboardView: View {
                     .accessibilityLabel(vm.isConfigured || vm.isDemoMode ? vm.metrics.hostname : "Select PC")
                     .accessibilityHint("Switches the connected PC")
 
-                    OrbitStatusPill(text: statusText, tint: statusTint, pulsing: vm.metrics.isOnline && !vm.isDemoMode)
+                    OrbitStatusPill(statusKind, text: statusText)
                 }
 
                 Spacer(minLength: 4)
@@ -472,40 +464,61 @@ struct DashboardView: View {
     /// column and shrinks a little if it must, so nothing wraps or gets cut off on any iPhone.
     private var heroStatsStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 0) {
-                heroStat("Ping", value: pingText)
-                heroStatDivider
-                heroStat("Uptime", value: vm.metrics.telemetryAvailable != false ? vm.metrics.formattedUptime : "—")
-                heroStatDivider
-                // "Remote": the LAN address didn't answer, so Orbit uses the PC's Secondary IP (still encrypted).
-                heroStat("Link", value: vm.usingSecondaryAddress ? "Remote" : (vm.hasSecureConnection ? "Secure" : "HTTP"),
-                         icon: vm.usingSecondaryAddress ? "point.3.connected.trianglepath.dotted" : (vm.hasSecureConnection ? "lock.fill" : "lock.open.fill"))
-                heroStatDivider
-                // A beta build of the companion reads "4.6.0 β1" (OrbitCompanionVersion).
-                heroStat("Agent", value: OrbitCompanionVersion.compact(vm.metrics.agentVersion) ?? "—")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    pingStat
+                    heroStatDivider
+                    uptimeStat
+                    heroStatDivider
+                    linkStat
+                    heroStatDivider
+                    agentStat
+                }
+                VStack(spacing: 10) {
+                    HStack(spacing: 0) {
+                        pingStat
+                        heroStatDivider
+                        uptimeStat
+                    }
+                    HStack(spacing: 0) {
+                        linkStat
+                        heroStatDivider
+                        agentStat
+                    }
+                }
             }
-            .padding(.vertical, 9)
-            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(.white.opacity(0.07), lineWidth: 1))
+            .padding(.vertical, 10)
+            .background(palette.surface3, in: RoundedRectangle(cornerRadius: OrbitRadius.control, style: .continuous))
 
             if let source = vm.metrics.sensorSource, !source.isEmpty {
                 HStack(spacing: 5) {
                     Image(systemName: "thermometer.medium")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(theme.accent.opacity(0.8))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.text2)
                     Text("Sensors")
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(palette.text2)
                     Text(source)
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(palette.text1)
                         .truncationMode(.middle)
                 }
-                .font(.system(.caption2, weight: .semibold))
+                .font(.orbitFootnote)
                 .lineLimit(1)
                 .padding(.horizontal, 4)
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
+
+    private var pingStat: some View { heroStat("Ping", value: pingText) }
+    private var uptimeStat: some View {
+        heroStat("Uptime", value: vm.metrics.telemetryAvailable != false ? vm.metrics.formattedUptime : "—")
+    }
+    // "Remote": the LAN address didn't answer, so Orbit uses the PC's Secondary IP (still encrypted).
+    private var linkStat: some View {
+        heroStat("Link", value: vm.usingSecondaryAddress ? "Remote" : (vm.hasSecureConnection ? "Secure" : "HTTP"),
+                 icon: vm.usingSecondaryAddress ? "point.3.connected.trianglepath.dotted" : (vm.hasSecureConnection ? "lock.fill" : "lock.open.fill"))
+    }
+    // A beta build of the companion reads "4.6.0 β1" (OrbitCompanionVersion).
+    private var agentStat: some View { heroStat("Agent", value: OrbitCompanionVersion.compact(vm.metrics.agentVersion) ?? "—") }
 
     private var pingText: String {
         let ms = vm.pingMs
@@ -514,27 +527,25 @@ struct DashboardView: View {
     }
 
     private func heroStat(_ label: String, value: String, icon: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label.uppercased())
-                .font(.system(size: 9.5, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(.white.opacity(0.45))
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            HStack(spacing: 3) {
+                .minimumScaleFactor(0.85)
+            HStack(spacing: 4) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(theme.accent.opacity(0.9))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.text2)
                 }
-                Text(value)
-                    .font(.system(.footnote, design: .rounded, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.92))
+                Text(verbatim: value)
+                    .font(.system(.footnote, design: .rounded, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(palette.text1)
                     .contentTransition(.numericText())
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
@@ -543,20 +554,16 @@ struct DashboardView: View {
 
     private var heroStatDivider: some View {
         Rectangle()
-            .fill(.white.opacity(0.08))
-            .frame(width: 1, height: 22)
+            .fill(palette.separator)
+            .frame(width: 1)
+            .frame(minHeight: 24, maxHeight: 32)
     }
 
     private func heroIconButton(icon: String, tint: Color, active: Bool, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 38, height: 38)
-                .background(active ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Color.white.opacity(0.07)), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(active ? 0.25 : 0.08), lineWidth: 1))
-                .foregroundStyle(active ? Color.black.opacity(0.85) : tint)
         }
-        .buttonStyle(.orbitPressable)
+        .buttonStyle(OrbitIconButtonStyle(diameter: 44, isActive: active))
         .accessibilityLabel(label)
     }
 
@@ -652,7 +659,7 @@ struct DashboardView: View {
                                valueText: vm.metrics.cpuClockMHz.map { "\(decimal($0 / 1000, digits: 2)) GHz" } ?? "—",
                                progress: vm.metrics.cpuClockMHz.map { min(max($0 / 5800.0, 0.1), 1) },
                                icon: metric.symbol, accent: metric.accent,
-                               detail: vm.metrics.cpuClockSource, history: series)
+                               detail: vm.metrics.cpuClockSource, history: series, heatsUp: false)
         case .network:
             HardwareMetricCard(title: metric.title, subtitle: vm.metrics.networkInterface ?? "Network",
                                valueText: transferRate(vm.metrics.networkDownloadMBps), progress: nil,
@@ -673,7 +680,7 @@ struct DashboardView: View {
                                valueText: vm.metrics.fps.map { "\(Int($0.rounded())) FPS" } ?? "—",
                                progress: vm.metrics.fps.map { min(max($0 / 165.0, 0.05), 1) },
                                icon: metric.symbol, accent: metric.accent,
-                               detail: fpsDetail, history: series)
+                               detail: fpsDetail, history: series, heatsUp: false)
         case .cpuFan:
             sensorCard(metric, value: vm.metrics.cpuFanRPM, unit: "RPM", subtitle: "CPU Cooler", detail: nil,
                        progress: vm.metrics.cpuFanRPM.map { min(max($0 / 2400.0, 0.05), 1) })
@@ -737,55 +744,38 @@ struct DashboardView: View {
         return "\(frametime) ms frametime"
     }
 
-    /// Game card colour: the single accent in Noir, mint elsewhere.
-    private var gameTint: Color { theme.isFlat ? theme.accent : .mint }
-
     private func activeGameCard(_ title: String) -> some View {
         HStack(spacing: 12) {
-            OrbitIconBadge(systemName: "gamecontroller.fill", tint: gameTint, size: 40, filled: true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("PLAYING NOW")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(gameTint)
+            OrbitIconBadge(systemName: "gamecontroller.fill", tint: theme.accent, size: 40, filled: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Playing now")
+                    .font(.orbitFootnote.weight(.semibold))
+                    .foregroundStyle(palette.text2)
                 Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
+                    .font(.orbitHeadline)
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let fps = vm.metrics.fps, fps > 0 {
                     Text("\(decimal(1000 / fps, digits: 1)) ms frametime\(vm.metrics.fpsSource.map { " · \($0)" } ?? "")")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .font(.orbitFootnote.monospacedDigit())
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
-            ZStack(alignment: .trailing) {
-                if vm.history.fps.count >= 3 {
-                    OrbitSparkline(values: vm.history.fps, tint: gameTint, lineWidth: 1.5)
-                        .frame(width: 92, height: 30)
-                        .opacity(0.6)
-                }
-                if let fps = vm.metrics.fps {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(Int(fps.rounded()))")
-                            .font(.system(size: 28, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(gameTint)
-                            .contentTransition(.numericText())
-                            .shadow(color: reduceGlow || theme.isFlat ? .clear : gameTint.opacity(0.45), radius: 10)
-                        Text("FPS")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("FPS —")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let fps = vm.metrics.fps {
+                OrbitValueText("\(Int(fps.rounded()))", unit: "fps", style: .stat)
+                    .fixedSize()
+            } else {
+                Text("No FPS")
+                    .font(.orbitFootnote.weight(.semibold))
+                    .foregroundStyle(palette.text2)
             }
         }
-        .padding(15)
-        .liquidGlass(cornerRadius: 20, tint: gameTint)
+        .padding(16)
+        .liquidGlass()
     }
 
     private var specsLink: some View {
@@ -823,31 +813,27 @@ struct DashboardView: View {
                 OrbitHaptics.tap()
                 Task { await vm.sendPowerAction("mute") }
             } label: {
-                OrbitIconBadge(
-                    systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                    tint: vm.metrics.isMuted ? .orange : theme.accent,
-                    size: 38
-                )
+                Image(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
-            .buttonStyle(.orbitPressable)
+            .buttonStyle(OrbitIconButtonStyle(diameter: 44, isActive: vm.metrics.isMuted))
             .accessibilityLabel(vm.metrics.isMuted ? "Unmute PC" : "Mute PC")
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("PC Volume")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.75))
+                    Text("PC volume")
+                        .font(.orbitFootnote.weight(.semibold))
+                        .foregroundStyle(palette.text2)
                     Spacer()
-                    Text(vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume))%"))
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(vm.metrics.isMuted ? .orange : .white)
+                    Text(verbatim: vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume))%"))
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(vm.metrics.isMuted ? palette.text2 : palette.text1)
                         .contentTransition(.numericText())
                 }
                 Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100, step: 1) { editing in
                     vm.isDraggingVolume = editing
                     if !editing { OrbitHaptics.tap() }
                 }
-                .tint(vm.metrics.isMuted ? .orange : theme.accent)
+                .tint(vm.metrics.isMuted ? palette.text3 : theme.accent)
                 .accessibilityLabel("PC volume")
             }
         }
@@ -879,34 +865,32 @@ struct DashboardView: View {
                 Task { await vm.wakePC() }
             } label: {
                 ZStack {
-                    if !reduceMotion && !reduceGlow {
+                    if vm.isWakingUp && !reduceMotion {
                         Circle()
-                            .strokeBorder(theme.accent.opacity(0.35), lineWidth: 1.5)
+                            .strokeBorder(palette.warning.opacity(0.5), lineWidth: 1.5)
                             .frame(width: 104, height: 104)
                             .scaleEffect(wakePulse ? 1.35 : 1)
                             .opacity(wakePulse ? 0 : 0.8)
                     }
                     Circle()
-                        .fill(theme.accent.opacity(0.10))
-                        .frame(width: 104, height: 104)
-                    Circle()
-                        .strokeBorder(theme.heroGradient, lineWidth: 1.5)
+                        .fill(palette.surface3)
                         .frame(width: 104, height: 104)
                     if vm.isWakingUp {
-                        ProgressView().controlSize(.large).tint(theme.accent)
+                        ProgressView().controlSize(.large).tint(palette.text1)
                     } else {
                         Image(systemName: "power")
                             .font(.system(size: 36, weight: .medium))
-                            .foregroundStyle(theme.heroGradient)
-                            .shadow(color: reduceGlow ? .clear : theme.accent.opacity(0.6), radius: 14)
+                            .foregroundStyle(palette.text1)
                     }
                 }
             }
             .buttonStyle(.orbitPressable)
             .disabled(vm.isWakingUp || !vm.isConfigured || vm.pcMAC.isEmpty)
             .accessibilityLabel("Wake PC")
-            .onAppear {
-                guard !reduceMotion else { return }
+            // Waking… is the only pulse in the app; it restarts each time a wake begins.
+            .onChange(of: vm.isWakingUp, initial: true) { _, waking in
+                wakePulse = false
+                guard waking, !reduceMotion else { return }
                 withAnimation(.easeOut(duration: 2.2).repeatForever(autoreverses: false)) { wakePulse = true }
             }
 
@@ -916,9 +900,10 @@ struct DashboardView: View {
                 Text(vm.isConfigured
                      ? (vm.pcMAC.isEmpty ? "Connect once while the PC is on to save its MAC address for Wake-on-LAN." : "Tap the power ring to send Wake-on-LAN, or retry the connection.")
                      : "Pair over your local network with the 6-digit code shown on Windows.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.orbitSubhead)
+                    .foregroundStyle(palette.text2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 360)
             }
 
@@ -953,7 +938,7 @@ struct DashboardView: View {
 
             if !vm.statusLog.isEmpty && vm.isConfigured {
                 Text(vm.statusLog)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
@@ -972,6 +957,7 @@ struct DashboardCustomizationView: View {
     @ObservedObject var vm: OrbitViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @State private var draft: DashboardConfiguration
 
     init(vm: OrbitViewModel) {
@@ -1074,19 +1060,19 @@ struct DashboardCustomizationView: View {
             OrbitHaptics.selection()
             withAnimation(.snappy) { draft = configuration }
         } label: {
-            VStack(spacing: 7) {
+            VStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-                Text(title).font(.caption2.weight(.bold))
+                Text(title)
+                    .font(.orbitCaption.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            .frame(width: 78, height: 64)
-            .foregroundStyle(selected ? Color.black.opacity(0.85) : .white)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 78, minHeight: 64)
+            .foregroundStyle(selected ? palette.onPrimary : palette.text1)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(theme.heroGradient) : AnyShapeStyle(Color.white.opacity(0.05)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(selected ? theme.accent.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1)
+                selected ? palette.primaryFill : palette.surface3,
+                in: RoundedRectangle(cornerRadius: OrbitRadius.control, style: .continuous)
             )
         }
         .buttonStyle(.borderless)
@@ -1516,8 +1502,8 @@ struct GameCoverCard: View {
     var onStream: (() -> Void)? = nil
     var onLaunchOnPC: (() -> Void)? = nil
     var onSettings: (() -> Void)? = nil
-    @AppStorage("orbit.reduceGlow") private var reduceGlow = false
     @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
 
     private var accent: Color { theme.isFlat ? theme.accent : Color(hex: game.accentHex) }
 
@@ -1526,7 +1512,7 @@ struct GameCoverCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(theme.isFlat ? AnyShapeStyle(Color.white.opacity(0.06)) : AnyShapeStyle(LinearGradient(
+                        .fill(theme.isFlat ? AnyShapeStyle(palette.surface3) : AnyShapeStyle(LinearGradient(
                             colors: [accent.opacity(0.55), accent.opacity(0.16), Color.black.opacity(0.25)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -1543,19 +1529,21 @@ struct GameCoverCard: View {
                         }
                         Image(systemName: game.iconSymbol)
                             .font(.system(size: 38, weight: .semibold))
-                            .foregroundStyle(theme.isFlat ? Color.white.opacity(0.9) : .white)
-                            .shadow(color: reduceGlow || theme.isFlat ? .clear : accent.opacity(0.8), radius: 14)
+                            .foregroundStyle(palette.text3)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     if isRunning {
-                        Text("RUNNING")
-                            .font(.system(size: 9, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(accent, in: Capsule())
-                            .padding(10)
+                        HStack(spacing: 5) {
+                            Circle().fill(palette.positive).frame(width: 7, height: 7)
+                            Text("Running")
+                                .font(.orbitCaption.weight(.semibold))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(palette.scrim, in: Capsule())
+                        .padding(10)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     Image(systemName: streamsHere ? "play.rectangle.fill" : "play.fill")
@@ -1765,7 +1753,6 @@ struct QuickRemoteView: View {
     @State private var showsGamepad = false
     @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
     @AppStorage("orbit.remote.sensitivity") private var sensitivity = 2.0
-    @AppStorage("orbit.reduceGlow") private var reduceGlow = false
     @FocusState private var keyboardFocused: Bool
 
     var body: some View {
@@ -1915,7 +1902,7 @@ struct QuickRemoteView: View {
                         .font(.system(size: 30, weight: .light))
                         .contentTransition(.symbolEffect(.replace))
                     Text(isDragging ? "Dragging · release to drop" : "Drag to move · Tap to click · Two fingers scroll · Hold to drag")
-                        .font(.caption2)
+                        .font(.caption)
                         .multilineTextAlignment(.center)
                 }
                 .foregroundStyle(isDragging ? theme.accent.opacity(0.8) : .white.opacity(0.26))
@@ -1927,7 +1914,6 @@ struct QuickRemoteView: View {
                         .fill(theme.accent.opacity(0.22))
                         .frame(width: 46, height: 46)
                         .overlay(Circle().strokeBorder(theme.accent.opacity(0.6), lineWidth: 1))
-                        .shadow(color: reduceGlow || theme.isFlat ? .clear : theme.accent.opacity(0.6), radius: 14)
                         .position(touchPoint)
                         .allowsHitTesting(false)
                         .transition(.scale.combined(with: .opacity))
@@ -2007,8 +1993,8 @@ struct QuickRemoteView: View {
                     sensitivity = value
                 } label: {
                     Text(label)
-                        .font(.system(size: 11, weight: .bold))
-                        .padding(.horizontal, 9)
+                        .font(.orbitCaption.weight(.semibold))
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(selected ? theme.accent.opacity(0.22) : .white.opacity(0.05), in: Capsule())
                         .foregroundStyle(selected ? theme.accent : .white.opacity(0.6))
@@ -2129,7 +2115,7 @@ struct QuickRemoteView: View {
                         .font(.subheadline.weight(.bold))
                     Spacer()
                     Text("WASD · Space · Esc")
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
@@ -2204,7 +2190,7 @@ struct QuickRemoteView: View {
                     .foregroundStyle(tint ?? .white)
                     .frame(height: 18)
                 Text(title)
-                    .font(.system(.caption2, weight: .semibold))
+                    .font(.system(.caption, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .foregroundStyle(.white.opacity(0.85))
@@ -2385,7 +2371,7 @@ struct SettingsView: View {
                             settingsRow("Orbit Pro", icon: "crown.fill", tint: .yellow)
                             Spacer()
                             Text(proStore.isProUnlocked ? "ACTIVE" : (proStore.displayPrice ?? "PRO"))
-                                .font(.caption2.weight(.bold))
+                                .font(.caption.weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Color.yellow.opacity(0.2), in: Capsule())
@@ -2836,7 +2822,6 @@ struct OnboardingView: View {
                 Image(systemName: item.icon)
                     .font(.system(size: 60, weight: .medium))
                     .foregroundStyle(LinearGradient(colors: [.white, item.tint], startPoint: .top, endPoint: .bottom))
-                    .shadow(color: item.tint.opacity(0.6), radius: 20)
             }
             VStack(spacing: 12) {
                 Text(item.title)

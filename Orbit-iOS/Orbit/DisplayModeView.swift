@@ -114,7 +114,7 @@ struct DisplayModeView: View {
                 OrbitIconBadge(systemName: mode.symbol, tint: tint, size: 36, filled: current)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(mode.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    Text(refusal ?? mode.subtitle).font(.caption2)
+                    Text(refusal ?? mode.subtitle).font(.caption)
                         .foregroundStyle(refusal == nil ? Color.secondary : Color.orange)
                         .lineLimit(2)
                 }
@@ -140,7 +140,7 @@ struct DisplayModeView: View {
             OrbitIconBadge(systemName: display.symbol, tint: display.active ? .mint : .secondary, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(display.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(display.detail).font(.caption2).foregroundStyle(.secondary)
+                Text(display.detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Circle().fill(display.active ? Color.mint : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)

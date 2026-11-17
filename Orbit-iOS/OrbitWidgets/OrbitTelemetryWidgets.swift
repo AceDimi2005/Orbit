@@ -62,32 +62,20 @@ struct OrbitPCWidgetIntent: WidgetConfigurationIntent {
 }
 
 enum OrbitWidgetTheme: String, AppEnum {
-    case noir, ocean, aurora, violet, ember, graphite
-    case cyberpunk, solarGold, crimson, matrix, arctic, sakura
+    case noir, ocean, aurora, violet, ember, graphite, signal
+    case cyberpunk, solarGold, crimson, matrix, arctic, sakura, titanium, deepField
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Theme")
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .noir: "Noir", .ocean: "Ocean", .aurora: "Aurora", .violet: "Violet", .ember: "Ember", .graphite: "Graphite",
+        .noir: "Orbit", .ocean: "Ocean", .aurora: "Aurora", .violet: "Violet", .ember: "Ember", .graphite: "Graphite",
+        .signal: "Signal",
         .cyberpunk: "Cyberpunk (Pro)", .solarGold: "Solar Gold (Pro)", .crimson: "Crimson (Pro)",
-        .matrix: "Matrix (Pro)", .arctic: "Arctic (Pro)", .sakura: "Sakura (Pro)"
+        .matrix: "Matrix (Pro)", .arctic: "Arctic (Pro)", .sakura: "Sakura (Pro)",
+        .titanium: "Titanium (Pro)", .deepField: "Deep Field (Pro)"
     ]
     /// Noir uses one accent for every metric; the other themes colour metrics individually.
     var isFlat: Bool { self == .noir }
-    var accent: Color {
-        switch self {
-        case .noir: Color(red: 0.36, green: 0.86, blue: 1.0)
-        case .ocean: Color(red: 0.30, green: 0.85, blue: 0.97)
-        case .aurora: Color(red: 0.45, green: 0.92, blue: 0.73)
-        case .violet: Color(red: 0.76, green: 0.66, blue: 1)
-        case .ember: Color(red: 1, green: 0.70, blue: 0.43)
-        case .graphite: Color(red: 0.82, green: 0.88, blue: 0.97)
-        case .cyberpunk: Color(red: 1.0, green: 0.18, blue: 0.68)
-        case .solarGold: Color(red: 0.98, green: 0.82, blue: 0.34)
-        case .crimson: Color(red: 1.0, green: 0.32, blue: 0.38)
-        case .matrix: Color(red: 0.18, green: 0.98, blue: 0.42)
-        case .arctic: Color(red: 0.62, green: 0.92, blue: 1.0)
-        case .sakura: Color(red: 1.0, green: 0.62, blue: 0.82)
-        }
-    }
+    /// The same accent table as the app (Shared/OrbitDesignSystem.swift).
+    var accent: Color { OrbitThemeAccent.forTheme(rawValue).darkColor }
     var background: Color {
         switch self {
         case .noir: .black
@@ -102,6 +90,8 @@ enum OrbitWidgetTheme: String, AppEnum {
         case .matrix: Color(red: 0.02, green: 0.07, blue: 0.03)
         case .arctic: Color(red: 0.035, green: 0.075, blue: 0.12)
         case .sakura: Color(red: 0.09, green: 0.045, blue: 0.08)
+        case .signal, .titanium: Color(orbitRGB: 0x0E0E10)
+        case .deepField: .black
         }
     }
 }
