@@ -30,7 +30,7 @@ struct TaskManagerView: View {
         }
     }
 
-    @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
 
     private var topConsumer: PCProcess? {
         vm.processes.max { ($0.cpuPercent ?? -1) < ($1.cpuPercent ?? -1) }
@@ -39,76 +39,69 @@ struct TaskManagerView: View {
     var body: some View {
         List {
             Section {
-                HStack(spacing: 12) {
-                    OrbitIconBadge(systemName: "list.bullet.rectangle.portrait.fill", tint: .orange, size: 40, filled: true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(vm.lastProcessesUpdated == nil ? "Processes" : "\(vm.processes.count) processes")
-                            .font(.headline.weight(.bold))
-                            .contentTransition(.numericText())
-                        if let updated = vm.lastProcessesUpdated {
-                            Text("Updated \(updated.formatted(date: .omitted, time: .standard))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            Text(vm.metrics.isOnline ? "Reading the process list…" : "Connect to your PC to list processes")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let top = topConsumer, let cpu = top.cpuPercent, cpu.isFinite {
-                            Text("Busiest: \(top.name) · \(String(format: "%.0f%% CPU", cpu))")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    if vm.isLoadingProcesses { ProgressView().tint(theme.accent) }
-                }
-                .padding(.vertical, 2)
-                if vm.isDemoMode {
-                    Label("Preview processes · no PC actions", systemImage: "sparkles")
-                        .font(.caption).foregroundStyle(.orange)
-                }
                 Picker("Sort processes", selection: $sortOrder) {
                     ForEach(ProcessSortOrder.allCases) { order in Text(order.title).tag(order) }
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: sortOrder) { _, _ in OrbitHaptics.selection() }
-                if let status = vm.processGpuStatus {
-                    Text(status).font(.caption).foregroundStyle(.secondary)
+            } header: {
+                PCSubpageHeader("Sort by")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if vm.isDemoMode { Text("Demo · sample processes. Nothing is sent to a PC.") }
+                    if let top = topConsumer, let cpu = top.cpuPercent, cpu.isFinite {
+                        Text("Busiest: \(top.name) · \(String(format: "%.0f %% CPU", cpu))")
+                    }
+                    if let status = vm.processGpuStatus { Text(status) }
                 }
             }
-            .orbitRow(tint: .orange)
+            .orbitRow()
             if let error = vm.processesError {
-                Section { Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange) }
-                    .orbitRow(tint: .orange)
+                Section { PCSubpageMessage(text: error, kind: .error) }.orbitRow()
             }
             if let status = vm.processActionStatus {
-                Section { Label(status, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.mint) }
-                    .orbitRow(tint: .mint)
+                Section { PCSubpageMessage(text: status, kind: .success) }.orbitRow()
             }
             if let watchResult { watchResultSection(watchResult) }
-            Section("Running processes") {
+            Section {
                 if vm.isLoadingProcesses && vm.processes.isEmpty {
-                    HStack { ProgressView(); Text("Reading running processes…").padding(.leading, 8) }
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Reading running processes…").font(.orbitSubhead).foregroundStyle(palette.text2)
+                    }
                 } else if sortedProcesses.isEmpty {
                     OrbitEmptyState(icon: search.isEmpty ? "list.bullet.rectangle" : "magnifyingglass",
-                                    title: search.isEmpty ? "No processes available" : "No matching processes",
-                                    message: search.isEmpty ? "Keep Orbit Agent running on your PC." : "Try another name or PID.",
-                                    tint: .orange)
+                                    title: search.isEmpty ? "No processes yet" : "No matching processes",
+                                    message: search.isEmpty
+                                        ? (vm.metrics.isOnline ? "Keep the PC Companion running on your PC." : "Connect to your PC to see what runs on it.")
+                                        : "Try another name or PID.")
                 } else {
-                    ForEach(sortedProcesses) { process in processRow(process).contextMenu { watchMenu(for: process) } }
+                    ForEach(sortedProcesses) { process in
+                        processRow(process).contextMenu {
+                            watchMenu(for: process)
+                            if process.canTerminate && !vm.isDemoMode {
+                                Button("End Task…", systemImage: "xmark.circle", role: .destructive) { selectedProcess = process }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                PCSubpageHeader(vm.lastProcessesUpdated == nil ? "Processes" : "\(vm.processes.count) processes")
+            } footer: {
+                if let updated = vm.lastProcessesUpdated {
+                    Text("Updated \(updated.formatted(date: .omitted, time: .standard))")
                 }
             }
             .orbitRow()
         }
-        .orbitListChrome(isOnline: vm.metrics.isOnline)
-        .navigationTitle("Task Manager")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Application name or PID")
+        .pcSubpageList(title: "Running apps")
+        .searchable(text: $search, prompt: "App name or PID")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await vm.fetchProcesses() } } label: {
-                    if vm.isLoadingProcesses { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                    if vm.isLoadingProcesses { ProgressView() } else { Label("Refresh processes", systemImage: "arrow.clockwise") }
                 }
                 .disabled(!vm.metrics.isOnline || vm.isLoadingProcesses)
-                .accessibilityLabel("Refresh processes")
             }
         }
         .refreshable { await vm.fetchProcesses() }
@@ -171,18 +164,20 @@ struct TaskManagerView: View {
     private func watchResultSection(_ result: OrbitTaskWatch.Outcome) -> some View {
         Section {
             HStack(alignment: .top, spacing: 8) {
-                Label(result.message, systemImage: result.ok ? "bell.badge.fill" : "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(result.ok ? Color.mint : Color.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                PCSubpageMessage(text: result.message, kind: result.ok ? .success : .error,
+                                 systemImage: result.ok ? "bell.badge" : "exclamationmark.circle")
                 Button { watchResult = nil } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.glyph)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
             }
         }
-        .orbitRow(tint: result.ok ? .mint : .orange)
+        .orbitRow()
     }
 
     /// "Notify Me When It Finishes" / "Sleep When It Finishes" (PC alerts, agents with `tasks`).
@@ -228,73 +223,63 @@ struct TaskManagerView: View {
     }
 
     private func processRow(_ process: PCProcess) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                OrbitAppIconView(store: vm.appIcons, iconID: process.iconID, size: 34) {
-                    OrbitIconBadge(systemName: process.canTerminate ? "app.fill" : "lock.shield.fill", tint: process.canTerminate ? theme.accent : .secondary, size: 34)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(process.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text("PID \(process.pid) · \(process.status)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if vm.endingProcessID == process.pid {
-                    ProgressView()
-                } else if process.canTerminate {
-                    Button("End task") { selectedProcess = process }
-                        .buttonStyle(OrbitGlassButtonStyle(tint: .red, cornerRadius: 18))
-                        .font(.caption.weight(.bold))
-                        .disabled(vm.endingProcessID != nil || !vm.metrics.isOnline || vm.isDemoMode)
-                        .accessibilityLabel("End task: \(process.name), PID \(process.pid)")
-                } else {
-                    Text("Protected")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.white.opacity(0.05), in: Capsule())
-                }
+        HStack(alignment: .center, spacing: 12) {
+            OrbitAppIconView(store: vm.appIcons, iconID: process.iconID, size: 32) {
+                OrbitIconBadge(systemName: process.canTerminate ? "app" : "lock.shield", tint: palette.text2, size: 32)
             }
-            HStack(spacing: 8) {
-                usageChip("CPU", value: process.cpuPercent, unit: "%", fraction: process.cpuPercent.map { $0 / 100 }, tint: .cyan)
-                usageChip("GPU", value: process.gpuPercent, unit: "%", fraction: process.gpuPercent.map { $0 / 100 }, tint: .mint)
-                usageChip("RAM", value: process.memoryMB, unit: " MB", fraction: process.memoryMB.flatMap { mb in vm.metrics.ramTotalGB > 0 ? mb / (vm.metrics.ramTotalGB * 1024) : nil }, tint: Color(red: 0.68, green: 0.65, blue: 0.98), digits: 0)
-                if let vram = process.vramMB, vram.isFinite, vram > 0 {
-                    usageChip("VRAM", value: vram, unit: " MB", fraction: vm.metrics.vramTotalGB.flatMap { total in total > 0 ? vram / (total * 1024) : nil }, tint: .orange, digits: 0)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(process.name)
+                    .font(.orbitBody)
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(usageLine(process))
+                    .font(.orbitFootnote.monospacedDigit())
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: "PID \(process.pid) · \(process.status)")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text3)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if vm.endingProcessID == process.pid {
+                ProgressView()
+            } else if process.canTerminate {
+                // Inline destructive actions are text in `danger`; the dialog confirms.
+                Button("End task") { selectedProcess = process }
+                    .font(.orbitSubheadStrong)
+                    .foregroundStyle(palette.danger)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minHeight: OrbitSpacing.minTapTarget)
+                    .contentShape(Rectangle())
+                    .buttonStyle(.borderless)
+                    .disabled(vm.endingProcessID != nil || !vm.metrics.isOnline || vm.isDemoMode)
+                    .accessibilityLabel("End task: \(process.name), PID \(process.pid)")
+            } else {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.glyph)
+                    .accessibilityLabel("Protected")
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
-    private func usageChip(_ label: String, value: Double?, unit: String, fraction: Double?, tint: Color, digits: Int = 1) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Text(label)
-                    .font(.orbitCaption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(value.flatMap { $0.isFinite ? String(format: "%.\(digits)f", $0) + unit : nil } ?? "—")
-                    .font(.orbitCaption.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.88))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.07))
-                    if let fraction, fraction.isFinite {
-                        Capsule().fill(tint.gradient)
-                            .frame(width: max(2, geo.size.width * min(1, max(0, fraction))))
-                    }
-                }
-            }
-            .frame(height: 3)
+    /// "CPU 12 % · GPU 3 % · RAM 1,234 MB · VRAM 512 MB": every reading once, as text.
+    private func usageLine(_ process: PCProcess) -> String {
+        func value(_ number: Double?, _ unit: String, digits: Int) -> String {
+            guard let number, number.isFinite else { return "—" }
+            return number.formatted(.number.precision(.fractionLength(digits))) + unit
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        var parts = [
+            "CPU " + value(process.cpuPercent, " %", digits: 1),
+            "GPU " + value(process.gpuPercent, " %", digits: 1),
+            "RAM " + value(process.memoryMB, " MB", digits: 0)
+        ]
+        if let vram = process.vramMB, vram.isFinite, vram > 0 { parts.append("VRAM " + value(vram, " MB", digits: 0)) }
+        return parts.joined(separator: " · ")
     }
 }
 
