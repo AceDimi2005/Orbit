@@ -15,7 +15,7 @@ enum OrbitBottomActivity: Equatable {
     case transfer(OrbitActivityCenter.Transfer)
 
     @MainActor
-    static func current(vm: OrbitViewModel, center: OrbitActivityCenter = .shared, at date: Date = Date()) -> OrbitBottomActivity? {
+    static func current(vm: OrbitViewModel, center: OrbitActivityCenter, at date: Date = Date()) -> OrbitBottomActivity? {
         if let countdown = vm.powerCountdown.visible(at: date) { return .power(countdown) }
         if let note = center.powerNote { return .note(note) }
         if let transfer = center.transfer { return .transfer(transfer) }
