@@ -493,6 +493,41 @@ enum OrbitWidgetPowerService {
         }
     }
 
+    /// Stops Windows' countdown after Shut Down or Restart (`POST /api/power/cancel`, the same token as the
+    /// power actions). True when nothing is left counting down (cancelled now, or already gone: 409).
+    static func cancelPowerCountdown(id: String? = nil) async -> Bool {
+        guard let connection = resolveConnection(id: id),
+              let token = try? OrbitWidgetConnectionStore.controlToken(for: connection.id), !token.isEmpty,
+              connection.certificateSHA256.count == 64 else { return false }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 6
+        let session = URLSession(configuration: config, delegate: PinnedTLSDelegate(fingerprint: connection.certificateSHA256), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        for host in connection.hosts {
+            var parts = URLComponents()
+            parts.scheme = "https"
+            parts.host = host
+            parts.port = connection.port
+            parts.path = "/api/power/cancel"
+            guard let url = parts.url else { continue }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 5
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            do {
+                let (_, response) = try await session.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                return (200..<300).contains(status) || status == 409
+            } catch where OrbitWidgetConnection.reachedNobody(error) {
+                continue
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
     private static func ipv4Address(host: String, fallback: String) -> String {
         var addr = in_addr()
         if inet_pton(AF_INET, host, &addr) == 1 { return host }

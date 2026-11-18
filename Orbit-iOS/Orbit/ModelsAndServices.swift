@@ -511,6 +511,7 @@ final class OrbitViewModel: ObservableObject {
     @Published var powerSheet: OrbitPowerSheetRequest?
     private let activity = OrbitLiveActivityCoordinator()
     private var activitySubscription: AnyCancellable?
+    private var countdownSubscription: AnyCancellable?
     private var monitoringTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
     private var streamWebSocket: URLSessionWebSocketTask?
@@ -552,6 +553,10 @@ final class OrbitViewModel: ObservableObject {
             self?.isDynamicIslandActive = value
             OrbitWatchBridge.shared.pushStateToWatch(force: true)
         }
+        // Windows' countdown started, ended or was cancelled: the Live Activity shows it right away.
+        countdownSubscription = $powerCountdown.map(\.countdown).removeDuplicates().dropFirst().sink { [weak self] _ in
+            Task { @MainActor in await self?.updateLiveActivity(force: true) }
+        }
         if isDemoMode { metrics = .demo; games = Self.demoGames }
         OrbitWatchBridge.shared.attach(to: self)
         // A duplicate profile may have been folded into another one while loading; follow it.
@@ -572,6 +577,9 @@ final class OrbitViewModel: ObservableObject {
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.dimitrie.orbit.network-path"))
         startMonitoringLoop()
+        #if DEBUG
+        runLiveActivitySelfTestIfAsked()
+        #endif
     }
     /// Imports the PCs the Mac and Apple TV published to iCloud, keeps listening for their changes, and
     /// publishes this iPhone's PCs to iCloud, the App Group and the local network. Settings sync starts here too.
@@ -1401,19 +1409,21 @@ final class OrbitViewModel: ObservableObject {
                                      cpuPowerWatts: metrics.cpuPowerWatts, gpuPowerWatts: metrics.gpuPowerWatts,
                                      focus: dashboardConfiguration.activityFocus.rawValue,
                                      telemetryAvailable: metrics.telemetryAvailable != false,
-                                     cpuTemp: metrics.cpuTemp, gpuTemp: metrics.gpuTemp)
+                                     cpuTemp: metrics.cpuTemp, gpuTemp: metrics.gpuTemp,
+                                     pcID: isDemoMode ? nil : selectedPCID, powerCountdown: powerCountdown.visible())
                 liveActivityError = activity.lastError
             }
         }
     }
-    private func updateLiveActivity(force: Bool = false) async {
+    func updateLiveActivity(force: Bool = false) async {
         guard activity.isActive else { return }
         await activity.update(cpuUsage: metrics.telemetryAvailable == false ? nil : metrics.cpuUsage, gpuUsage: metrics.gpuUsage, ramUsage: metrics.ramTotalGB > 0 ? metrics.ramUsedGB / metrics.ramTotalGB * 100 : nil, fps: metrics.fps, gameName: metrics.activeGame, isConnected: metrics.isOnline,
                               vramUsedGB: metrics.vramUsedGB, vramTotalGB: metrics.vramTotalGB,
                               cpuPowerWatts: metrics.cpuPowerWatts, gpuPowerWatts: metrics.gpuPowerWatts,
                               focus: dashboardConfiguration.activityFocus.rawValue,
                               telemetryAvailable: metrics.telemetryAvailable != false,
-                              cpuTemp: metrics.cpuTemp, gpuTemp: metrics.gpuTemp, force: force)
+                              cpuTemp: metrics.cpuTemp, gpuTemp: metrics.gpuTemp,
+                              pcID: isDemoMode ? nil : selectedPCID, powerCountdown: powerCountdown.visible(), force: force)
     }
 
     func checkPCCompanionUpdate() async {

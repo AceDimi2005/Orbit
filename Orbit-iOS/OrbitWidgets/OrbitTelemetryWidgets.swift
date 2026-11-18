@@ -66,34 +66,16 @@ enum OrbitWidgetTheme: String, AppEnum {
     case cyberpunk, solarGold, crimson, matrix, arctic, sakura, titanium, deepField
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Theme")
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .noir: "Orbit", .ocean: "Ocean", .aurora: "Aurora", .violet: "Violet", .ember: "Ember", .graphite: "Graphite",
+        .noir: "Same as app", .ocean: "Ocean", .aurora: "Aurora", .violet: "Violet", .ember: "Ember", .graphite: "Graphite",
         .signal: "Signal",
         .cyberpunk: "Cyberpunk (Pro)", .solarGold: "Solar Gold (Pro)", .crimson: "Crimson (Pro)",
         .matrix: "Matrix (Pro)", .arctic: "Arctic (Pro)", .sakura: "Sakura (Pro)",
         .titanium: "Titanium (Pro)", .deepField: "Deep Field (Pro)"
     ]
-    /// Noir uses one accent for every metric; the other themes colour metrics individually.
-    var isFlat: Bool { self == .noir }
-    /// The same accent table as the app (Shared/OrbitDesignSystem.swift).
+    /// The theme the widget draws with: "Orbit" (the default, `noir`) follows the app's theme; any other choice
+    /// pins this widget to that accent. Shared/OrbitDesignSystem.swift has the accent table.
+    var paletteTheme: String? { self == .noir ? nil : rawValue }
     var accent: Color { OrbitThemeAccent.forTheme(rawValue).darkColor }
-    var background: Color {
-        switch self {
-        case .noir: .black
-        case .ocean: Color(red: 0.035, green: 0.065, blue: 0.105)
-        case .aurora: Color(red: 0.035, green: 0.08, blue: 0.07)
-        case .violet: Color(red: 0.075, green: 0.05, blue: 0.115)
-        case .ember: Color(red: 0.11, green: 0.06, blue: 0.045)
-        case .graphite: Color(red: 0.065, green: 0.075, blue: 0.09)
-        case .cyberpunk: Color(red: 0.07, green: 0.025, blue: 0.11)
-        case .solarGold: Color(red: 0.085, green: 0.07, blue: 0.03)
-        case .crimson: Color(red: 0.10, green: 0.03, blue: 0.04)
-        case .matrix: Color(red: 0.02, green: 0.07, blue: 0.03)
-        case .arctic: Color(red: 0.035, green: 0.075, blue: 0.12)
-        case .sakura: Color(red: 0.09, green: 0.045, blue: 0.08)
-        case .signal, .titanium: Color(orbitRGB: 0x0E0E10)
-        case .deepField: .black
-        }
-    }
 }
 
 enum OrbitWidgetMetric: String, AppEnum {
@@ -156,16 +138,6 @@ enum OrbitWidgetMetric: String, AppEnum {
         case .diskRead, .diskWrite: "internaldrive"
         case .networkDownload, .networkUpload: "arrow.up.arrow.down"
         case .fps: "gamecontroller.fill"
-        }
-    }
-    var color: Color {
-        switch self {
-        case .cpuUsage, .cpuTemperature: Color(red: 0.25, green: 0.84, blue: 0.96)
-        case .gpuUsage, .gpuTemperature, .vramUsage, .vramUsed: Color(red: 0.71, green: 0.58, blue: 1)
-        case .cpuPower, .gpuPower, .cpuClock: Color(red: 1, green: 0.78, blue: 0.36)
-        case .ramUsage, .fps, .networkDownload, .networkUpload: Color(red: 0.40, green: 0.91, blue: 0.69)
-        case .cpuFan, .gpuFan, .coolantTemperature: Color(red: 0.36, green: 0.78, blue: 1)
-        case .diskRead, .diskWrite: Color(red: 1, green: 0.55, blue: 0.42)
         }
     }
 }
@@ -664,13 +636,7 @@ private struct OrbitTelemetryWidgetView: View {
     var entry: OrbitPCWidgetEntry
     var kind: OrbitTelemetryWidgetKind
 
-    private var accent: Color { entry.theme.accent }
-    private var metrics: [OrbitWidgetMetric] { kind.metrics(entry.metric) }
-    private var base: Color { entry.theme == .noir ? OrbitWidgetStyle.base : entry.theme.background }
-
-    private func tint(_ metric: OrbitWidgetMetric) -> Color {
-        entry.monochrome || entry.theme.isFlat ? accent : metric.color
-    }
+    private var palette: OrbitPalette { OrbitWidgetStyle.palette(theme: entry.theme.paletteTheme) }
 
     var body: some View {
         Group {
@@ -681,10 +647,14 @@ private struct OrbitTelemetryWidgetView: View {
             default: panel
             }
         }
+        .environment(\.orbitPalette, palette)
         .widgetURL(OrbitWidgetStyle.dashboardURL)
-        .containerBackground(for: .widget) {
-            OrbitWidgetBackdrop(accent: accent, base: base)
-        }
+        .containerBackground(for: .widget) { palette.bg0 }
+    }
+
+    private var status: OrbitWidgetStatus {
+        if entry.hasReadings { return entry.isStale ? .stale : .live }
+        return .offline
     }
 
     // MARK: Home Screen
@@ -696,35 +666,21 @@ private struct OrbitTelemetryWidgetView: View {
                 unavailable(message)
             } else {
                 content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .opacity(entry.isStale ? 0.62 : 1)
             }
         }
-        .foregroundStyle(.white)
     }
 
+    /// The PC name and its status dot; the time of the reading once it is old.
     private var header: some View {
-        OrbitWidgetHeader(title: kind == .metric ? entry.metric.title : (family == .systemSmall ? entry.name : kind.title), accent: accent) {
-            freshnessBadge
-        }
-    }
-
-    /// A dot and the reading's time: green while fresh, amber once old or when the PC didn't answer.
-    @ViewBuilder
-    private var freshnessBadge: some View {
-        if entry.hasReadings, let measured = entry.measuredAt {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(entry.isStale ? OrbitWidgetStyle.caution : OrbitWidgetStyle.live)
-                    .frame(width: 5, height: 5)
+        OrbitWidgetHeader(title: entry.name, status: status) {
+            if entry.hasReadings, entry.isStale, let measured = entry.measuredAt {
                 Text(measured, style: .time)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(entry.isStale ? OrbitWidgetStyle.caution : .white.opacity(0.55))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(palette.text3)
                     .lineLimit(1)
             }
-        } else if entry.isUnreachable {
-            Circle().fill(OrbitWidgetStyle.danger).frame(width: 5, height: 5)
         }
     }
 
@@ -737,321 +693,280 @@ private struct OrbitTelemetryWidgetView: View {
         }
     }
 
-    // MARK: Small
+    // MARK: Small: one 72 pt ring and one line
+
+    /// The reading of the small widget's ring.
+    private var smallMetric: OrbitWidgetMetric {
+        switch kind {
+        case .overview: .cpuUsage
+        case .gaming: .fps
+        case .power: .gpuPower
+        case .thermal: .cpuTemperature
+        case .cooling: .cpuFan
+        case .storage: .diskRead
+        case .network: .networkDownload
+        case .metric: entry.metric
+        }
+    }
+
+    /// The line under the small widget's ring: "47° · 115 fps".
+    private var smallCaption: String {
+        switch kind {
+        case .overview:
+            let second = entry.snapshot?.fps != nil ? entry.formatted(.fps) : "GPU \(entry.formatted(.gpuUsage))"
+            return "\(entry.formatted(.cpuTemperature)) · \(second)"
+        case .gaming: return entry.snapshot?.gameName ?? String(localized: "No game running")
+        case .power: return "CPU \(entry.formatted(.cpuPower))"
+        case .thermal: return "GPU \(entry.formatted(.gpuTemperature))"
+        case .cooling: return "GPU fan \(entry.formatted(.gpuFan))"
+        case .storage, .network, .metric: return entry.metric.title
+        }
+    }
 
     @ViewBuilder
     private var smallContent: some View {
         switch kind {
-        case .overview:
-            GeometryReader { proxy in
-                let diameter = max(34, min((proxy.size.width - 12) / 2, (proxy.size.height - 8) / 2, 60))
-                Grid(horizontalSpacing: 12, verticalSpacing: 8) {
-                    GridRow {
-                        ring(.cpuUsage, diameter: diameter, labelInside: true)
-                        ring(.gpuUsage, diameter: diameter, labelInside: true)
-                    }
-                    GridRow {
-                        ring(.ramUsage, diameter: diameter, labelInside: true)
-                        ring(.vramUsage, diameter: diameter, labelInside: true)
-                    }
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height)
-            }
-        case .gaming:
-            VStack(alignment: .leading, spacing: 4) {
-                hero(.fps, size: 34)
-                Text(entry.snapshot?.gameName ?? "No game running")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(entry.snapshot?.gameName == nil ? .white.opacity(0.45) : accent)
-                    .lineLimit(1)
-                Spacer(minLength: 2)
-                row(.gpuUsage, compact: true)
-            }
-        case .metric:
-            VStack(alignment: .leading, spacing: 8) {
-                hero(entry.metric, size: 40)
-                Spacer(minLength: 0)
-                bar(entry.normalizedProgress(entry.metric), tint: tint(entry.metric), height: 6)
-                Text(entry.metric == .fps ? (entry.snapshot?.gameName ?? "No game running") : entry.name)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-            }
         case .storage, .network:
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(metrics, id: \.self) { metric in
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(metrics(limit: 2), id: \.self) { metric in
                     throughput(metric, size: 22)
                 }
                 Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         default:
-            VStack(alignment: .leading, spacing: 9) {
-                ForEach(metrics, id: \.self) { metric in
-                    row(metric, compact: false)
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                ring(smallMetric, diameter: 72, labelInside: true)
+                Spacer(minLength: 0)
+                Text(verbatim: smallCaption)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: Medium: three 64 pt rings and the game line
+
+    private func metrics(limit: Int) -> [OrbitWidgetMetric] {
+        let all: [OrbitWidgetMetric] = switch kind {
+        case .overview: [.cpuUsage, .gpuUsage, .ramUsage]
+        case .gaming: [.fps, .gpuUsage, .vramUsed]
+        default: kind.metrics(entry.metric)
+        }
+        return Array(all.prefix(limit))
+    }
+
+    @ViewBuilder
+    private var mediumContent: some View {
+        switch kind {
+        case .metric:
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    bigValue(entry.metric, size: 40)
+                    Text(entry.metric == .fps ? (entry.snapshot?.gameName ?? String(localized: "No game running")) : entry.metric.title)
+                        .font(.caption)
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(2)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ring(entry.metric, diameter: 72, labelInside: false)
+            }
+            .frame(maxHeight: .infinity)
+        case .storage, .network:
+            HStack(spacing: 16) {
+                ForEach(metrics(limit: 2), id: \.self) { metric in
+                    throughput(metric, size: 28)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .frame(maxHeight: .infinity)
+        default:
+            VStack(spacing: 8) {
+                ringRow(metrics(limit: 3), diameter: 64)
+                if kind == .overview || kind == .gaming {
+                    gameLine
+                }
+            }
+        }
+    }
+
+    private func ringRow(_ items: [OrbitWidgetMetric], diameter: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(items, id: \.self) { metric in
+                VStack(spacing: 4) {
+                    ring(metric, diameter: diameter, labelInside: false)
+                    ringCaption(metric)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    /// "CPU 47°" under a ring: the label in `text1`, its temperature (if it has one) in `text2`.
+    private func ringCaption(_ metric: OrbitWidgetMetric) -> some View {
+        let label = Text(metric.ringLabel).foregroundStyle(palette.text1)
+        let temperature: OrbitWidgetMetric? = switch metric {
+        case .cpuUsage: .cpuTemperature
+        case .gpuUsage: .gpuTemperature
+        default: nil
+        }
+        let extra = temperature.map { Text(verbatim: " " + entry.formatted($0)).foregroundStyle(palette.text2) } ?? Text(verbatim: "")
+        return Text("\(label)\(extra)")
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    /// "Cyberpunk 2077 · 115 fps", or that nothing is running.
+    private var gameLine: some View {
+        HStack(spacing: 6) {
+            if let game = entry.snapshot?.gameName, !game.isEmpty {
+                Circle().fill(palette.positive).frame(width: 6, height: 6)
+                Text(game)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if entry.snapshot?.fps != nil {
+                    Text(verbatim: entry.formatted(.fps))
+                        .font(.system(.caption, design: .rounded).weight(.semibold).monospacedDigit())
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(1)
+                }
+            } else {
+                Text("No game running")
+                    .font(.caption)
+                    .foregroundStyle(palette.text3)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
         }
     }
 
-    // MARK: Medium
-
-    @ViewBuilder
-    private var mediumContent: some View {
-        switch kind {
-        case .gaming:
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    hero(.fps, size: 40)
-                    Text(entry.snapshot?.gameName ?? "No game running")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(entry.snapshot?.gameName == nil ? .white.opacity(0.45) : accent)
-                        .lineLimit(2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(spacing: 8) {
-                    row(.gpuUsage, compact: true)
-                    row(.vramUsed, compact: true)
-                    row(.gpuTemperature, compact: true)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        case .metric:
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    hero(entry.metric, size: 44)
-                    Text(entry.metric == .fps ? (entry.snapshot?.gameName ?? "No game running") : entry.name)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                ring(entry.metric, diameter: 70, labelInside: false, showsLabel: false)
-            }
-        case .storage, .network:
-            HStack(spacing: 10) {
-                ForEach(metrics, id: \.self) { metric in
-                    throughput(metric, size: 26)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-            }
-        default:
-            ringRow(metrics, maxDiameter: 74)
-        }
-    }
-
-    /// Rings side by side, as large as the space allows.
-    private func ringRow(_ items: [OrbitWidgetMetric], maxDiameter: CGFloat) -> some View {
-        GeometryReader { proxy in
-            let count = CGFloat(max(items.count, 1))
-            let byWidth = (proxy.size.width - (count - 1) * 10) / count
-            let diameter = max(34, min(maxDiameter, byWidth, proxy.size.height - 18))
-            HStack(alignment: .center, spacing: 0) {
-                ForEach(items, id: \.self) { metric in
-                    ring(metric, diameter: diameter, labelInside: false)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-        }
-    }
-
-    // MARK: Large
+    // MARK: Large: rings, four readings, Lock · Sleep · Wake
 
     private var largeContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 10) {
             if kind == .metric {
                 HStack(spacing: 16) {
-                    hero(entry.metric, size: 52)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ring(entry.metric, diameter: 84, labelInside: false, showsLabel: false)
+                    VStack(alignment: .leading, spacing: 4) {
+                        bigValue(entry.metric, size: 44)
+                        Text(entry.metric.title)
+                            .font(.caption)
+                            .foregroundStyle(palette.text2)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ring(entry.metric, diameter: 80, labelInside: false)
                 }
             } else {
-                ringRow(Array(metrics.prefix(4)), maxDiameter: 64)
-                    .frame(height: 84)
+                ringRow(metrics(limit: 3), diameter: 64)
+                gameLine
             }
-            if let game = entry.snapshot?.gameName, !game.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "gamecontroller.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(accent)
-                    Text(game)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if entry.snapshot?.fps != nil {
-                        let fps = entry.parts(.fps)
-                        Text("\(fps.value) \(fps.unit)")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(accent)
+            VStack(spacing: 0) {
+                ForEach(Array(largeReadings.enumerated()), id: \.offset) { index, reading in
+                    if index > 0 {
+                        Rectangle().fill(palette.separator).frame(height: 0.5)
                     }
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            VStack(spacing: 9) {
-                ForEach(largeDetails, id: \.self) { metric in
-                    row(metric, compact: true)
+                    readingRow(reading.title, value: reading.value)
                 }
             }
-            .padding(12)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                OrbitPowerPill(action: .lock, pcID: entry.pc?.id, fullWidth: true)
+                OrbitPowerPill(action: .sleep, pcID: entry.pc?.id, fullWidth: true)
+                OrbitPowerPill(action: .wake, pcID: entry.pc?.id, fullWidth: true)
+            }
         }
     }
 
-    private var largeDetails: [OrbitWidgetMetric] {
-        let candidates: [OrbitWidgetMetric] = kind == .gaming
-            ? [.cpuUsage, .cpuTemperature, .gpuPower, .ramUsage, .networkDownload]
-            : [.cpuTemperature, .gpuTemperature, .cpuPower, .gpuPower, .networkDownload, .diskRead]
-        let hasGame = !(entry.snapshot?.gameName ?? "").isEmpty
-        return Array(candidates.filter { !metrics.contains($0) }.prefix(hasGame ? 4 : 5))
+    /// Four readings the rings don't already show, paired the way the PC tab's tiles pair them.
+    private var largeReadings: [(title: String, value: String)] {
+        func pair(_ a: OrbitWidgetMetric, _ b: OrbitWidgetMetric) -> String { "\(entry.formatted(a)) · \(entry.formatted(b))" }
+        let temperatures = (String(localized: "Temperatures"), pair(.cpuTemperature, .gpuTemperature))
+        let power = (String(localized: "Power draw"), pair(.cpuPower, .gpuPower))
+        let network = (String(localized: "Network"), "↓ \(entry.formatted(.networkDownload))")
+        let videoMemory: (String, String) = {
+            guard let used = entry.snapshot?.vramUsed, let total = entry.snapshot?.vramTotal, total > 0, entry.hasReadings else {
+                return (String(localized: "Video memory"), entry.formatted(.vramUsed))
+            }
+            return (String(localized: "Video memory"), String(format: "%.1f of %.0f GB", used, total))
+        }()
+        switch kind {
+        case .gaming:
+            return [(String(localized: "CPU"), entry.formatted(.cpuUsage)), temperatures, power, (String(localized: "Memory"), entry.formatted(.ramUsage))]
+        default:
+            return [temperatures, power, videoMemory, network]
+        }
+    }
+
+    private func readingRow(_ title: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(verbatim: value)
+                .font(.system(.footnote, design: .rounded).weight(.semibold).monospacedDigit())
+                .foregroundStyle(palette.text1)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(minHeight: 26)
     }
 
     // MARK: Pieces
 
-    /// A ring with the reading inside (and the label under it, or inside for small widgets).
-    private func ring(_ metric: OrbitWidgetMetric, diameter: CGFloat, labelInside: Bool, showsLabel: Bool = true) -> some View {
-        let color = tint(metric)
+    private static let loadMetrics: Set<OrbitWidgetMetric> = [.cpuUsage, .gpuUsage, .ramUsage, .vramUsage]
+
+    private func ring(_ metric: OrbitWidgetMetric, diameter: CGFloat, labelInside: Bool) -> some View {
         let parts = entry.parts(metric)
-        let progress = entry.normalizedProgress(metric)
-        let lineWidth = max(4, diameter * 0.1)
-        return VStack(spacing: 5) {
-            ZStack {
-                Circle().stroke(.white.opacity(0.1), lineWidth: lineWidth)
-                if let progress {
-                    Circle()
-                        .trim(from: 0, to: progress)
-                        .stroke(
-                            AngularGradient(colors: [color.opacity(0.55), color], center: .center, startAngle: .degrees(0), endAngle: .degrees(max(1, 360 * progress))),
-                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .shadow(color: color.opacity(0.45), radius: 3)
-                }
-                VStack(spacing: labelInside ? 0 : -1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0.5) {
-                        Text(parts.value)
-                            .font(.system(size: diameter * (labelInside ? 0.27 : 0.29), weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                        if ["%", "°"].contains(parts.unit) {
-                            Text(parts.unit)
-                                .font(.system(size: diameter * 0.15, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.6))
-                        }
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    if labelInside {
-                        Text(metric.ringLabel)
-                            .font(.system(size: diameter * 0.15, weight: .bold))
-                            .foregroundStyle(color)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    } else if !["%", "°"].contains(parts.unit), !parts.unit.isEmpty {
-                        Text(parts.unit)
-                            .font(.system(size: diameter * 0.14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.6))
-                    }
-                }
-                .padding(lineWidth + 2)
-            }
-            .frame(width: diameter, height: diameter)
-            if showsLabel && !labelInside {
-                HStack(spacing: 3) {
-                    Image(systemName: metric.symbol)
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(color)
-                    Text(metric.ringLabel)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.65))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(metric.title) \(entry.formatted(metric))")
+        return OrbitWidgetRing(progress: entry.normalizedProgress(metric), value: parts.value, unit: parts.unit,
+                               label: labelInside ? metric.ringLabel : nil, diameter: diameter,
+                               isLoad: Self.loadMetrics.contains(metric))
+            .accessibilityLabel("\(metric.title) \(entry.formatted(metric))")
     }
 
-    /// The big number of a single-reading layout.
-    private func hero(_ metric: OrbitWidgetMetric, size: CGFloat) -> some View {
+    /// A single reading in SF Pro Rounded, its unit in `text2`. Hot loads turn `warning` / `danger`.
+    private func bigValue(_ metric: OrbitWidgetMetric, size: CGFloat) -> some View {
         let parts = entry.parts(metric)
+        let color = Self.loadMetrics.contains(metric) ? palette.valueColor(entry.normalizedProgress(metric)) : palette.text1
         return HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(parts.value)
-                .font(.system(size: size, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(tint(metric))
+            Text(verbatim: parts.value)
+                .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(color)
                 .contentTransition(.numericText())
-            Text(parts.unit)
-                .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.6))
+            Text(verbatim: parts.unit)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.text2)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.5)
+        .minimumScaleFactor(0.6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(metric.title) \(entry.formatted(metric))")
     }
 
-    /// Icon, name, reading and a thin bar.
-    private func row(_ metric: OrbitWidgetMetric, compact: Bool) -> some View {
-        let color = tint(metric)
-        let parts = entry.parts(metric)
-        return VStack(alignment: .leading, spacing: compact ? 4 : 5) {
-            HStack(spacing: 5) {
-                Image(systemName: metric.symbol)
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(color)
-                    .frame(width: 12)
-                Text(metric.shortTitle)
-                    .font(.system(size: compact ? 10.5 : 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text(parts.value)
-                        .font(.system(size: compact ? 13 : 15, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                    Text(parts.unit)
-                        .font(.system(size: compact ? 9 : 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            }
-            bar(entry.normalizedProgress(metric), tint: color, height: compact ? 3 : 4)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(metric.title) \(entry.formatted(metric))")
-    }
-
-    /// Disk and network rates: arrow, big number with unit, label.
+    /// Disk and network rates: the label, then the number with its unit.
     private func throughput(_ metric: OrbitWidgetMetric, size: CGFloat) -> some View {
-        let color = tint(metric)
         let parts = entry.parts(metric)
-        let symbol: String = switch metric {
-        case .diskRead, .networkDownload: "arrow.down.circle.fill"
-        default: "arrow.up.circle.fill"
-        }
+        let arrow = metric == .diskRead || metric == .networkDownload ? "↓" : "↑"
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(color)
-                Text(metric.shortTitle)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(parts.value)
-                    .font(.system(size: size, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                Text(parts.unit)
-                    .font(.system(size: size * 0.45, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.55))
+            Text(verbatim: "\(arrow) \(metric.shortTitle)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(verbatim: parts.value)
+                    .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.text1)
+                Text(verbatim: parts.unit)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.text2)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -1060,36 +975,22 @@ private struct OrbitTelemetryWidgetView: View {
         .accessibilityLabel("\(metric.title) \(entry.formatted(metric))")
     }
 
-    private func bar(_ progress: Double?, tint: Color, height: CGFloat) -> some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.10))
-                if let progress {
-                    Capsule()
-                        .fill(LinearGradient(colors: [tint.opacity(0.6), tint], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(height, proxy.size.width * min(max(progress, 0), 1)))
-                }
-            }
-        }
-        .frame(height: height)
-    }
-
-    /// No readings at all: what to do, and Power On when the PC is away.
+    /// No readings at all: what to do, and Wake when the PC is away.
     private func unavailable(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Spacer(minLength: 0)
-            Image(systemName: entry.isUnreachable ? "moon.zzz.fill" : "desktopcomputer.trianglebadge.exclamationmark")
-                .font(.system(size: family == .systemSmall ? 20 : 22, weight: .semibold))
-                .foregroundStyle(entry.isUnreachable ? OrbitWidgetStyle.caution : accent)
+            Image(systemName: entry.isUnreachable ? "moon.zzz" : "desktopcomputer")
+                .font(.system(size: 22, weight: .light))
+                .foregroundStyle(palette.text3)
             Text(message)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(2)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.text1)
+                .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
-            if entry.isUnreachable {
-                OrbitPowerPill(action: .wake, compact: true, pcID: entry.pc?.id)
-            }
             Spacer(minLength: 0)
+            if entry.isUnreachable {
+                OrbitPowerPill(action: .wake, compact: family == .systemSmall, pcID: entry.pc?.id, fullWidth: family == .systemSmall)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -1101,69 +1002,64 @@ private struct OrbitTelemetryWidgetView: View {
         let parts = entry.parts(entry.metric)
         if let progress = entry.normalizedProgress(entry.metric) {
             Gauge(value: progress) {
-                Image(systemName: entry.metric.symbol)
+                Text(entry.metric.ringLabel)
             } currentValueLabel: {
-                Text(parts.value)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+                Text(verbatim: parts.value)
+                    .font(.system(.body, design: .rounded).weight(.semibold).monospacedDigit())
                     .minimumScaleFactor(0.5)
             }
-            .gaugeStyle(.accessoryCircular)
+            .gaugeStyle(.accessoryCircularCapacity)
             .widgetAccentable()
             .accessibilityLabel("\(entry.metric.title): \(entry.formatted(entry.metric))")
         } else {
             ZStack {
                 AccessoryWidgetBackground()
-                VStack(spacing: 1) {
-                    Image(systemName: entry.metric.symbol).font(.system(size: 11, weight: .semibold))
-                    Text(parts.value)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
+                VStack(spacing: 0) {
+                    Text(entry.metric.ringLabel)
+                        .font(.caption2.weight(.semibold))
+                    Text(verbatim: parts.value)
+                        .font(.system(.body, design: .rounded).weight(.semibold).monospacedDigit())
                         .minimumScaleFactor(0.5)
                         .lineLimit(1)
                 }
+                .padding(4)
             }
             .accessibilityLabel("\(entry.metric.title): \(entry.formatted(entry.metric))")
         }
     }
 
+    /// "Gaming PC", then "CPU 26% · 47°".
     private var rectangular: some View {
-        let parts = entry.parts(entry.metric)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Image(systemName: entry.metric.symbol)
-                    .font(.caption2.weight(.bold))
-                    .widgetAccentable()
-                Text(entry.metric.shortTitle)
-                    .font(.caption.weight(.semibold))
-                Spacer(minLength: 2)
-                if let measured = entry.measuredAt, entry.hasReadings {
+        let temperature: OrbitWidgetMetric? = switch entry.metric {
+        case .cpuUsage: .cpuTemperature
+        case .gpuUsage: .gpuTemperature
+        default: nil
+        }
+        let line = ["\(entry.metric.ringLabel) \(entry.formatted(entry.metric))", temperature.map { entry.formatted($0) }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(entry.name)
+                .font(.headline)
+                .lineLimit(1)
+                .widgetAccentable()
+            if entry.hasReadings {
+                Text(verbatim: line)
+                    .font(.system(.body, design: .rounded).weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if entry.isStale, let measured = entry.measuredAt {
                     Text(measured, style: .time)
-                        .font(.system(size: 10))
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(parts.value)
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                Text(parts.unit)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            if let progress = entry.normalizedProgress(entry.metric) {
-                ProgressView(value: progress)
-                    .progressViewStyle(.linear)
-                    .widgetAccentable()
             } else {
                 Text(entry.message ?? entry.name)
-                    .font(.system(size: 10))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var inline: some View {
@@ -1195,3 +1091,51 @@ private extension OrbitWidgetMetric {
         }
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+#Preview("Overview · small", as: .systemSmall) {
+    OrbitOverviewWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample, isStale: true)
+    OrbitPCWidgetEntry(date: Date(), message: "PC offline · open Orbit", isUnreachable: true)
+}
+
+#Preview("Overview · medium", as: .systemMedium) {
+    OrbitOverviewWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+}
+
+#Preview("Overview · large", as: .systemLarge) {
+    OrbitOverviewWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+}
+
+#Preview("Gaming · medium", as: .systemMedium) {
+    OrbitGamingWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+}
+
+#Preview("Network · small", as: .systemSmall) {
+    OrbitNetworkWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+}
+
+#Preview("Metric · circular", as: .accessoryCircular) {
+    OrbitMetricWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+}
+
+#Preview("Metric · rectangular", as: .accessoryRectangular) {
+    OrbitMetricWidget()
+} timeline: {
+    OrbitPCWidgetEntry(date: Date(), snapshot: .sample)
+}
+#endif

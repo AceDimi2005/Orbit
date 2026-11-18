@@ -1,6 +1,7 @@
 import StoreKit
 import SwiftUI
 import UIKit
+import WidgetKit
 
 /// The old "Crisp"/"Glass" surface switch. Surfaces are always solid now; the value is still read and synced
 /// (`orbit.style`) so older versions on the user's other devices keep working, but no screen shows the switch.
@@ -292,6 +293,12 @@ struct OrbitAppearanceModifier: ViewModifier {
             .environment(\.orbitAccent, palette.accent)
             .environment(\.orbitTheme, theme)
             .environment(\.orbitImprovedStyle, true)
+            // Widgets run in another process: they read the theme and background from the App Group.
+            .task(id: "\(theme.rawValue)|\(background.rawValue)") {
+                if OrbitSharedAppearance.store(theme: theme.rawValue, background: background) {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
     }
 }
 private struct OrbitAccentKey: EnvironmentKey { static let defaultValue = OrbitTheme.noir.accent }
@@ -563,6 +570,9 @@ struct OrbitPrivacyPolicyView: View {
 
 // MARK: - Live Activity settings
 
+/// Settings › Live Activity: a preview of the Dynamic Island and the Lock Screen in the chosen layout and colour,
+/// then the layout (Rings / Number / Rings + bars, stored as standard / minimal / detailed), what the rings and the
+/// island's number show, the colour, and the refresh interval. Start and stop live on the PC tab.
 struct LiveActivitySettingsView: View {
     @ObservedObject var vm: OrbitViewModel
     @AppStorage("orbit.activity.style") private var style = "standard"
@@ -575,15 +585,18 @@ struct LiveActivitySettingsView: View {
     @Environment(\.orbitPalette) private var palette
 
     private var activityTheme: OrbitTheme { OrbitTheme(rawValue: accent) ?? .noir }
+    /// The palette the Live Activity draws with: its own accent on the app's background, always dark.
+    private var activityPalette: OrbitPalette { OrbitPalette(accent: activityTheme.themeAccent, background: .current, isDark: true) }
 
     var body: some View {
-        Form {
+        List {
             Section {
-                islandPreview
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                OrbitLiveActivityPreview(style: style, primaryMetric: primaryMetric, showGame: showGame, showTimestamp: showTimestamp)
+                    .environment(\.orbitPalette, activityPalette)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
-            } header: {
-                Text("Preview · example data")
+            } footer: {
+                Text("Example data.")
             }
 
             // Start and stop live on the PC tab's toolbar (one place); this page only says whether it runs.
@@ -599,183 +612,242 @@ struct LiveActivitySettingsView: View {
             }
             .orbitRow()
 
-            Section("Appearance & Metrics") {
-                Picker("Layout Style", selection: $style) {
-                    Text("Standard").tag("standard")
-                    Text("Minimal").tag("minimal")
-                    Text("Detailed").tag("detailed")
+            Section {
+                Picker("Layout", selection: $style) {
+                    Text("Rings").tag("standard")
+                    Text("Number").tag("minimal")
+                    Text("Rings + bars").tag("detailed")
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
 
-                Picker("Panel Focus", selection: $vm.dashboardConfiguration.activityFocus) {
-                    ForEach(LiveActivityFocus.allCases) { Text($0.title).tag($0) }
+                Picker("Rings show", selection: $vm.dashboardConfiguration.activityFocus) {
+                    ForEach(LiveActivityFocus.allCases) { focus in
+                        Text(focus.ringsTitle).tag(focus)
+                    }
                 }
 
-                Picker("Compact Island Badge", selection: $primaryMetric) {
-                    Text("Auto (by Focus)").tag("automatic")
-                    Text("CPU Load").tag("cpu")
-                    Text("GPU Load").tag("gpu")
-                    Text("RAM Usage").tag("ram")
+                Picker("Number in the island", selection: $primaryMetric) {
+                    Text("Automatic").tag("automatic")
+                    Text("CPU load").tag("cpu")
+                    Text("GPU load").tag("gpu")
+                    Text("Memory").tag("ram")
                     Text("Game FPS").tag("fps")
-                    Text("CPU Power").tag("cpuPower")
-                    Text("GPU Power").tag("gpuPower")
-                    Text("VRAM Used").tag("vram")
+                    Text("CPU power").tag("cpuPower")
+                    Text("GPU power").tag("gpuPower")
+                    Text("Video memory").tag("vram")
                 }
+            } header: {
+                OrbitSettingsHeader(String(localized: "Layout"))
+            } footer: {
+                Text("Automatic shows the game's FPS while one runs and the CPU temperature when none does.")
+            }
+            .orbitRow()
 
-                Picker("Theme Accent", selection: $accent) {
+            Section {
+                Picker("Colour", selection: $accent) {
                     ForEach(OrbitProStore.shared.isProUnlocked ? OrbitTheme.allCases : OrbitTheme.freeThemes) { item in
-                        HStack {
-                            Circle().fill(item.accent).frame(width: 10, height: 10)
+                        Label {
                             Text(item.title)
+                        } icon: {
+                            Image(systemName: "circle.fill").foregroundStyle(item.accent)
                         }
                         .tag(item.rawValue)
                     }
                 }
-                Button("Match App Theme (\(theme.title))") {
-                    OrbitHaptics.selection()
-                    accent = theme.rawValue
+                if accent != theme.rawValue {
+                    Button("Use the app's colour (\(theme.title))") {
+                        OrbitHaptics.selection()
+                        accent = theme.rawValue
+                    }
+                    .font(.orbitSubheadStrong)
+                    .foregroundStyle(palette.accentText)
                 }
-                .font(.subheadline)
-                .disabled(accent == theme.rawValue)
+            } header: {
+                OrbitSettingsHeader(String(localized: "Colour"))
             }
             .orbitRow()
 
-            Section("Details & Refresh") {
-                Toggle("Show Active Game", isOn: $showGame)
-                Toggle("Show Timestamp", isOn: $showTimestamp)
-                Picker("Refresh Interval", selection: $interval) {
-                    Text("5s").tag(5)
-                    Text("10s").tag(10)
-                    Text("15s").tag(15)
+            Section {
+                Toggle("Show the game", isOn: $showGame)
+                Toggle("Show the reading's time", isOn: $showTimestamp)
+                Picker("Refresh every", selection: $interval) {
+                    Text(verbatim: "5 s").tag(5)
+                    Text(verbatim: "10 s").tag(10)
+                    Text(verbatim: "15 s").tag(15)
                 }
-                .pickerStyle(.segmented)
+            } header: {
+                OrbitSettingsHeader(String(localized: "Details"))
+            } footer: {
+                Text("iOS updates the Live Activity only while Orbit runs. When the phone is locked for a while, the last reading stays, dimmed, with its time.")
             }
             .orbitRow()
         }
+        .listStyle(.insetGrouped)
         .orbitListChrome(isOnline: vm.metrics.isOnline)
         .navigationTitle("Live Activity")
         .navigationBarTitleDisplayMode(.inline)
         .orbitAppearance()
     }
+}
 
-    /// A static mock of the Dynamic Island so the chosen accent and badge are
-    /// visible without starting an activity.
-    private var islandPreview: some View {
-        let tint = activityTheme.accent
-        let badge: (value: String, unit: String) = {
-            switch primaryMetric {
-            case "gpu": return ("71", "%")
-            case "ram": return ("46", "%")
-            case "fps": return ("118", "fps")
-            case "cpuPower": return ("58", "W")
-            case "gpuPower": return ("245", "W")
-            case "vram": return ("4.0", "GB")
-            default: return ("24", "%")
-            }
-        }()
-        return VStack(spacing: 12) {
-            // Compact Dynamic Island: the Orbit mark on the left, the chosen reading on the right.
-            HStack(spacing: 10) {
-                OrbitBrandMark(tint: tint)
-                    .frame(width: 22, height: 22)
-                Capsule().fill(.black).frame(width: 74, height: 24)
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text(badge.value)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    Text(badge.unit)
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .opacity(0.75)
-                }
-                .monospacedDigit()
-                .foregroundStyle(tint)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Color.black, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
-
-            // Lock Screen banner.
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(spacing: 10) {
-                    OrbitBrandMark(tint: tint)
-                        .frame(width: 30, height: 30)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Example PC")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text(showGame ? "Neon Drift" : "Live monitor")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(showGame ? tint : .white.opacity(0.6))
-                    }
-                    Spacer(minLength: 6)
-                    HStack(spacing: 5) {
-                        Circle().fill(Color(red: 0.30, green: 0.92, blue: 0.62)).frame(width: 6, height: 6)
-                        Text("LIVE")
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundStyle(Color(red: 0.30, green: 0.92, blue: 0.62))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color(red: 0.30, green: 0.92, blue: 0.62).opacity(0.14), in: Capsule())
-                }
-                if style == "minimal" {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(badge.value)
-                            .font(.system(size: 40, weight: .semibold, design: .rounded))
-                        Text(badge.unit)
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    .foregroundStyle(tint)
-                } else {
-                    HStack(spacing: 8) {
-                        previewCell("CPU", value: "24", unit: "%", progress: 0.24, tint: tint)
-                        previewCell("GPU", value: "71", unit: "%", progress: 0.71, tint: tint)
-                        previewCell("RAM", value: "46", unit: "%", progress: 0.46, tint: tint)
-                    }
-                }
-            }
-            .foregroundStyle(.white)
-            .padding(14)
-            .background {
-                ZStack {
-                    activityTheme.background
-                    RadialGradient(colors: [tint.opacity(0.22), .clear], center: UnitPoint(x: 0.08, y: 0.1), startRadius: 2, endRadius: 190)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 1))
+private extension LiveActivityFocus {
+    var ringsTitle: String {
+        switch self {
+        case .overview: String(localized: "CPU, GPU, Memory")
+        case .gaming: String(localized: "FPS, GPU, Video memory")
+        case .power: String(localized: "CPU and GPU power")
         }
-        .padding(.horizontal, 2)
-        .animation(.snappy, value: accent)
-        .animation(.snappy, value: primaryMetric)
-        .animation(.snappy, value: style)
-    }
-
-    private func previewCell(_ title: String, value: String, unit: String, progress: Double, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.58))
-            HStack(alignment: .firstTextBaseline, spacing: 1.5) {
-                Text(value)
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
-                Text(unit)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            .monospacedDigit()
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.1))
-                    Capsule().fill(tint).frame(width: proxy.size.width * progress)
-                }
-            }
-            .frame(height: 4)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
+/// A static picture of the compact Dynamic Island and the Lock Screen banner (the widget extension draws the
+/// real ones in OrbitWidgets/OrbitActivityViews.swift with the same tokens), so the layout and colour are visible
+/// without starting an activity.
+private struct OrbitLiveActivityPreview: View {
+    var style: String
+    var primaryMetric: String
+    var showGame: Bool
+    var showTimestamp: Bool
+    @Environment(\.orbitPalette) private var palette
+
+    /// The island's number for the chosen reading ("Automatic": the FPS, since the example runs a game).
+    private var islandValue: String {
+        switch primaryMetric {
+        case "cpu": "26%"
+        case "gpu": "88%"
+        case "ram": "58%"
+        case "cpuPower": "78"
+        case "gpuPower": "286"
+        case "vram": "9.4"
+        default: "115"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            // Compact Dynamic Island: the CPU ring on the left, the number on the right.
+            HStack(spacing: 0) {
+                OrbitRing(progress: 0.26, lineWidth: 2.5)
+                    .frame(width: 16, height: 16)
+                Spacer(minLength: 80)
+                Text(verbatim: islandValue)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.text1)
+            }
+            .padding(.horizontal, 14)
+            .frame(width: 210, height: 36)
+            .background(Color.black, in: Capsule())
+
+            // Lock Screen banner.
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 6) {
+                    Text(verbatim: "Gaming PC")
+                        .font(.headline)
+                        .foregroundStyle(palette.text1)
+                    Circle().fill(palette.positive).frame(width: 8, height: 8)
+                    if showTimestamp {
+                        Text(Date(), style: .time)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(palette.text2)
+                    }
+                    Spacer(minLength: 8)
+                    Text(verbatim: "Orbit")
+                        .font(.caption2)
+                        .foregroundStyle(palette.text3)
+                }
+                if style == "minimal" {
+                    HStack(alignment: .lastTextBaseline) {
+                        hero(size: 44, alignment: .leading, subtitle: String(localized: "Frames per second"))
+                        Spacer(minLength: 8)
+                        if showGame {
+                            Text(verbatim: "Cyberpunk 2077")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.text1)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 12) {
+                        ring("CPU", value: "26", progress: 0.26)
+                        ring("GPU", value: "88", progress: 0.88)
+                        ring("RAM", value: "58", progress: 0.58)
+                        Spacer(minLength: 8)
+                        hero(size: 32, alignment: .trailing, subtitle: showGame ? "Cyberpunk 2077" : String(localized: "Frames per second"))
+                    }
+                    if style == "detailed" {
+                        HStack(spacing: 12) {
+                            bar("CPU", value: "47°", progress: 0.31)
+                            bar("GPU", value: "68°", progress: 0.66)
+                            ForEach(["moon", "power", "xmark"], id: \.self) { glyph in
+                                Image(systemName: glyph)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(palette.text1)
+                                    .frame(width: 30, height: 30)
+                                    .background(palette.surface2, in: Circle())
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(palette.bg0, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Live Activity preview")
+        .animation(OrbitMotion.state, value: style)
+    }
+
+    private func ring(_ label: String, value: String, progress: Double) -> some View {
+        VStack(spacing: 4) {
+            OrbitRing(progress: progress, tint: palette.loadTint(progress), lineWidth: 5)
+                .frame(width: 40, height: 40)
+                .overlay {
+                    Text(verbatim: value)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.text1)
+                }
+            Text(verbatim: label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(palette.text2)
+        }
+    }
+
+    private func hero(size: CGFloat, alignment: HorizontalAlignment, subtitle: String) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(verbatim: subtitle)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(showGame && size < 40 ? palette.text1 : palette.text2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(verbatim: "115")
+                    .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.text1)
+                Text(verbatim: "fps")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.text2)
+            }
+        }
+    }
+
+    private func bar(_ label: String, value: String, progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(palette.text2)
+                Spacer(minLength: 2)
+                Text(verbatim: value).font(.system(.caption2, design: .rounded).weight(.semibold).monospacedDigit()).foregroundStyle(palette.text1)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.track)
+                    Capsule().fill(palette.accent).frame(width: proxy.size.width * progress)
+                }
+            }
+            .frame(height: 3)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
