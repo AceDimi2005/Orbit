@@ -2,7 +2,7 @@ import MoonlightCore
 import SwiftUI
 import UIKit
 
-// Second Screen on iPhone and iPad (DESIGN F9, Orbit Pro, Labs): Tools › Second Screen. The PC gets a
+// Second Screen on iPhone and iPad (DESIGN F9, Orbit Pro, Labs): Play › This iPhone as… › Second display. The PC gets a
 // virtual display at this device's exact size, next to its monitor, and Orbit streams it here with direct
 // touch. Ending the stream turns it off again (`OrbitSecondScreenSession`).
 
@@ -579,7 +579,7 @@ struct SecondScreenLeftOnBanner: View {
 /// - `library`: the Stream tab (with Second Screen's left-on banner); `ORBIT_SELFTEST_ACTION=guard,off` (in order): `guard`
 ///   asks to stream Desktop as tapping it does (the confirmation shows while the second screen is on), `off` is the
 ///   banner's Turn Off.
-/// - `tools`: the Tools tab (the Second Screen tile's badge).
+/// - `tools`: the Play tab's "This iPhone as…" list (the Second display row's ON badge).
 /// - `fill` also takes `start`: Start Sunshine (with Sunshine stopped on the PC).
 /// `ORBIT_SELFTEST_SCROLL_Y=<points>|top|bottom` scrolls the screen there once it shows and after every step, for
 /// screenshots of the lower parts.
@@ -677,7 +677,7 @@ private struct OrbitStreamDisplaySelfTestScreen: View {
         case "library":
             OrbitStreamDisplayLibrarySelfTestScreen(vm: vm)
         case "tools":
-            CompanionToolsView(vm: vm)
+            PlayView(vm: vm)
                 .task {
                     try? await Task.sleep(for: .seconds(5))   // the light read arrives
                     print("selftest: tools · second screen on \(OrbitSecondScreenSession.shared.isActiveOnPC(vm.streamDisplayContext.pcID))")

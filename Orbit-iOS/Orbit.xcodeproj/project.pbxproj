@@ -7,6 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A2000000000000000000014A /* DemoCoverArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015A /* DemoCoverArt.swift */; };
+		A20000000000000000000149 /* WidgetsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000159 /* WidgetsSettingsView.swift */; };
+		A20000000000000000000148 /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000158 /* GeneralSettingsView.swift */; };
+		A20000000000000000000147 /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000157 /* AppearanceSettingsView.swift */; };
+		A20000000000000000000146 /* PCDetailSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000156 /* PCDetailSettingsView.swift */; };
+		A20000000000000000000145 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000155 /* SettingsView.swift */; };
+		A20000000000000000000144 /* SettingsComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000154 /* SettingsComponents.swift */; };
+		A20000000000000000000143 /* OrbitToolbarIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000153 /* OrbitToolbarIcon.swift */; };
+		A20000000000000000000142 /* AppleWatchHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000152 /* AppleWatchHelpView.swift */; };
+		A20000000000000000000141 /* OrbitLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000151 /* OrbitLinks.swift */; };
 		A20000000000000000000140 /* PCFolderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000150 /* PCFolderView.swift */; };
 		A2000000000000000000013F /* PCFilesComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014F /* PCFilesComponents.swift */; };
 		A2000000000000000000013E /* PCFilesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014E /* PCFilesStore.swift */; };
@@ -154,7 +164,6 @@
 		A2000000000000000000000C /* PCFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000000C /* PCFilesView.swift */; };
 		A2000000000000000000000D /* DesktopToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000000D /* DesktopToolsView.swift */; };
 		A2000000000000000000000E /* SessionHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000000E /* SessionHistoryView.swift */; };
-		A2000000000000000000000F /* CompanionToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000000F /* CompanionToolsView.swift */; };
 		A20000000000000000000010 /* OrbitPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000010 /* OrbitPairing.swift */; };
 		A20000000000000000000011 /* PCDiscoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000011 /* PCDiscoveryView.swift */; };
 		A20000000000000000000012 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000012 /* Appearance.swift */; };
@@ -341,6 +350,16 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B2000000000000000000015A /* DemoCoverArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoCoverArt.swift; sourceTree = "<group>"; };
+		B20000000000000000000159 /* WidgetsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetsSettingsView.swift; sourceTree = "<group>"; };
+		B20000000000000000000158 /* GeneralSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsView.swift; sourceTree = "<group>"; };
+		B20000000000000000000157 /* AppearanceSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettingsView.swift; sourceTree = "<group>"; };
+		B20000000000000000000156 /* PCDetailSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCDetailSettingsView.swift; sourceTree = "<group>"; };
+		B20000000000000000000155 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B20000000000000000000154 /* SettingsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsComponents.swift; sourceTree = "<group>"; };
+		B20000000000000000000153 /* OrbitToolbarIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitToolbarIcon.swift; sourceTree = "<group>"; };
+		B20000000000000000000152 /* AppleWatchHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleWatchHelpView.swift; sourceTree = "<group>"; };
+		B20000000000000000000151 /* OrbitLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitLinks.swift; sourceTree = "<group>"; };
 		B20000000000000000000150 /* PCFolderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFolderView.swift; sourceTree = "<group>"; };
 		B2000000000000000000014F /* PCFilesComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesComponents.swift; sourceTree = "<group>"; };
 		B2000000000000000000014E /* PCFilesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesStore.swift; sourceTree = "<group>"; };
@@ -446,7 +465,6 @@
 		B2000000000000000000000C /* PCFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesView.swift; sourceTree = "<group>"; };
 		B2000000000000000000000D /* DesktopToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopToolsView.swift; sourceTree = "<group>"; };
 		B2000000000000000000000E /* SessionHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHistoryView.swift; sourceTree = "<group>"; };
-		B2000000000000000000000F /* CompanionToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionToolsView.swift; sourceTree = "<group>"; };
 		B20000000000000000000010 /* OrbitPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitPairing.swift; sourceTree = "<group>"; };
 		B20000000000000000000011 /* PCDiscoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCDiscoveryView.swift; sourceTree = "<group>"; };
 		B20000000000000000000012 /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
@@ -590,6 +608,27 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C20000000000000000000106 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000154 /* SettingsComponents.swift */,
+				B20000000000000000000155 /* SettingsView.swift */,
+				B20000000000000000000156 /* PCDetailSettingsView.swift */,
+				B20000000000000000000157 /* AppearanceSettingsView.swift */,
+				B20000000000000000000158 /* GeneralSettingsView.swift */,
+				B20000000000000000000159 /* WidgetsSettingsView.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		C20000000000000000000105 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000153 /* OrbitToolbarIcon.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
 		C20000000000000000000104 /* Files */ = {
 			isa = PBXGroup;
 			children = (
@@ -619,6 +658,7 @@
 				B20000000000000000000140 /* LauncherFilter.swift */,
 				B20000000000000000000141 /* GameDetailSheet.swift */,
 				B20000000000000000000142 /* PlayView.swift */,
+				B2000000000000000000015A /* DemoCoverArt.swift */,
 			);
 			path = Play;
 			sourceTree = "<group>";
@@ -678,7 +718,6 @@
 				B20000000000000000000006 /* VolumeCommandQueue.swift */,
 				B20000000000000000000008 /* DashboardConfiguration.swift */,
 				B20000000000000000000009 /* TaskManagerView.swift */,
-				B2000000000000000000000F /* CompanionToolsView.swift */,
 				B2000000000000000000000E /* SessionHistoryView.swift */,
 				B2000000000000000000000D /* DesktopToolsView.swift */,
 				B2000000000000000000DA54 /* DisplayModeView.swift */,
@@ -713,6 +752,10 @@
 				C20000000000000000000102 /* Play */,
 				C20000000000000000000103 /* Power */,
 				C20000000000000000000104 /* Files */,
+				B20000000000000000000151 /* OrbitLinks.swift */,
+				B20000000000000000000152 /* AppleWatchHelpView.swift */,
+				C20000000000000000000105 /* Components */,
+				C20000000000000000000106 /* Settings */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -1179,6 +1222,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2000000000000000000014A /* DemoCoverArt.swift in Sources */,
+				A20000000000000000000149 /* WidgetsSettingsView.swift in Sources */,
+				A20000000000000000000148 /* GeneralSettingsView.swift in Sources */,
+				A20000000000000000000147 /* AppearanceSettingsView.swift in Sources */,
+				A20000000000000000000146 /* PCDetailSettingsView.swift in Sources */,
+				A20000000000000000000145 /* SettingsView.swift in Sources */,
+				A20000000000000000000144 /* SettingsComponents.swift in Sources */,
+				A20000000000000000000143 /* OrbitToolbarIcon.swift in Sources */,
+				A20000000000000000000142 /* AppleWatchHelpView.swift in Sources */,
+				A20000000000000000000141 /* OrbitLinks.swift in Sources */,
 				A20000000000000000000140 /* PCFolderView.swift in Sources */,
 				A2000000000000000000013F /* PCFilesComponents.swift in Sources */,
 				A2000000000000000000013E /* PCFilesStore.swift in Sources */,
@@ -1272,7 +1325,6 @@
 				A20000000000000000000006 /* VolumeCommandQueue.swift in Sources */,
 				A20000000000000000000008 /* DashboardConfiguration.swift in Sources */,
 				A20000000000000000000009 /* TaskManagerView.swift in Sources */,
-				A2000000000000000000000F /* CompanionToolsView.swift in Sources */,
 				A2000000000000000000000E /* SessionHistoryView.swift in Sources */,
 				A2000000000000000000000D /* DesktopToolsView.swift in Sources */,
 				A2000000000000000000000C /* PCFilesView.swift in Sources */,

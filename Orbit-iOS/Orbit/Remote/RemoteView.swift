@@ -4,7 +4,7 @@ import UIKit
 /// The Remote tab (design spec §5.3): an inline "Remote" title, the mode switcher right under it, and one mode that
 /// fills the rest of the screen. Trackpad and Gamepad never scroll. The last mode is remembered (`orbit.remote.mode`).
 /// Toolbar: Preview (eye) and ••• (pointer speed, middle click, haptics, tips). Audio, Display, Running apps, Clipboard,
-/// HDR and power live on the PC tab now (until it lands, Tools still lists them).
+/// HDR and Lock live on the PC tab, power in the Power sheet, Quit game on the PC tab's stream card and in Game detail.
 struct RemoteView: View {
     @ObservedObject var vm: OrbitViewModel
     @AppStorage(RemoteMode.storageKey) private var storedMode = RemoteMode.trackpad.rawValue
@@ -14,7 +14,6 @@ struct RemoteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var toast: RemoteToast?
     @State private var tipsRequest = 0
-    @State private var confirmsQuitGame = false
 
     private var mode: RemoteMode { RemoteMode(rawValue: storedMode) ?? .trackpad }
     private var modeBinding: Binding<RemoteMode> {
@@ -48,12 +47,6 @@ struct RemoteView: View {
             .navigationTitle("Remote")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
-            .confirmationDialog("Quit the game on the PC?", isPresented: $confirmsQuitGame, titleVisibility: .visible) {
-                Button("Quit Game", role: .destructive) { Task { await vm.sendPowerAction("kill_game") } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Closes \(vm.metrics.activeGame ?? "the game") on the PC. Unsaved progress may be lost.")
-            }
         }
     }
 
@@ -120,6 +113,7 @@ struct RemoteView: View {
             } label: {
                 Label("Preview", systemImage: "eye")
             }
+            .orbitToolbarIcon()
             .disabled(!vm.metrics.isOnline)
 
             Menu {
@@ -143,18 +137,10 @@ struct RemoteView: View {
                     modeBinding.wrappedValue = .trackpad
                     tipsRequest += 1
                 }
-                // Quit game lives on the PC tab's stream card and in Game detail; until those land it stays here.
-                if vm.metrics.activeGame != nil {
-                    Divider()
-                    Button("Quit Game…", systemImage: "xmark.circle", role: .destructive) {
-                        OrbitHaptics.warning()
-                        confirmsQuitGame = true
-                    }
-                    .disabled(!vm.metrics.isOnline)
-                }
             } label: {
                 Label("More", systemImage: "ellipsis")
             }
+            .orbitToolbarIcon()
         }
     }
 

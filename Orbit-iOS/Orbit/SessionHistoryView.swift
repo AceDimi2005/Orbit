@@ -238,6 +238,7 @@ struct SessionHistoryView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showStart = true } label: { Image(systemName: "plus.circle") }
+                    .orbitToolbarIcon()
                     .disabled(!canAct || history?.activeSession?.kind == "manual")
                     .accessibilityLabel("Start manual session")
             }

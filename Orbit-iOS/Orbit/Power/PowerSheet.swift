@@ -307,6 +307,8 @@ struct PowerSheet: View {
 
     private func openSettings() {
         dismiss()
+        // Straight to this PC's page in Settings › PCs, where its Wake-on-LAN details are.
+        if vm.isConfigured, !vm.selectedPCID.isEmpty { OrbitSettingsRouter.shared.pending = .pc(vm.selectedPCID) }
         // One sheet at a time: Settings opens once this one has gone.
         Task {
             try? await Task.sleep(for: .milliseconds(450))

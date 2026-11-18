@@ -234,6 +234,7 @@ struct MonthlySummaryView: View {
                     ShareLink(item: picture, preview: SharePreview("\(summary.monthID?.title() ?? summary.month) in games", image: picture.preview)) {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .orbitToolbarIcon()
                     .accessibilityLabel("Share summary picture")
                 }
             }
@@ -401,6 +402,7 @@ struct MonthlySummaryView: View {
         } label: {
             Image(systemName: "calendar")
         }
+        .orbitToolbarIcon()
         .accessibilityLabel("Month")
         .accessibilityValue(model.summary?.monthID?.title() ?? "")
     }
@@ -786,7 +788,7 @@ struct MonthlySummaryView: View {
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("An estimate from the PC's power sensors, the rest of the PC and your electricity price. See Tools › Electricity Cost for the details.")
+            Text("An estimate from the PC's power sensors, the rest of the PC and your electricity price. See PC › Insights › Electricity for the details.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

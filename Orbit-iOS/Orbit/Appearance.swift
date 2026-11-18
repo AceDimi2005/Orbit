@@ -304,295 +304,7 @@ extension EnvironmentValues {
 }
 extension View { func orbitAppearance() -> some View { modifier(OrbitAppearanceModifier()) } }
 
-// MARK: - Appearance settings
-
-struct AppearanceSettingsView: View {
-    @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
-    @AppStorage(OrbitBackgroundStyle.storageKey) private var background: OrbitBackgroundStyle = .nearBlack
-    @AppStorage("orbit.haptics") private var hapticsEnabled = true
-    @AppStorage("orbit.appIcon") private var selectedIcon: OrbitAppIcon = .classic
-    @ObservedObject private var proStore = OrbitProStore.shared
-    @Environment(\.orbitPalette) private var palette
-    @State private var showPaywall = false
-    @State private var iconError: String?
-
-    var body: some View {
-        Form {
-            Section {
-                livePreview
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 10, trailing: 0))
-                    .listRowBackground(Color.clear)
-            } header: {
-                Text("Preview · example data")
-            }
-
-            Section {
-                themeStrip(OrbitTheme.freeThemes)
-                    .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
-            } header: {
-                Text("Themes")
-            } footer: {
-                Text("A theme picks the one accent colour used for rings, bars, switches and the selected tab. Widgets and the Live Activity have their own colour pickers.")
-            }
-            .orbitRow()
-
-            Section {
-                themeStrip(OrbitTheme.proThemes)
-                    .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
-            } header: {
-                Text("Orbit Pro themes")
-            }
-            .orbitRow()
-
-            Section {
-                Picker("Background", selection: $background) {
-                    ForEach(OrbitBackgroundStyle.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: background) { _, _ in OrbitHaptics.selection() }
-            } header: {
-                Text("Background")
-            } footer: {
-                Text("Black switches off the pixels behind every page on OLED screens, for use at night.")
-            }
-            .orbitRow()
-
-            Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 10) {
-                    ForEach(OrbitAppIcon.allCases) { icon in
-                        appIconTile(icon)
-                    }
-                }
-                .padding(.vertical, 4)
-                if let iconError {
-                    Text(iconError)
-                        .font(.orbitFootnote)
-                        .foregroundStyle(palette.danger)
-                }
-            } header: {
-                Text("Home Screen Icon")
-            }
-            .orbitRow()
-
-            Section {
-                Toggle(isOn: $hapticsEnabled) {
-                    Label("Haptic Feedback", systemImage: "hand.tap")
-                }
-                .onChange(of: hapticsEnabled) { _, _ in OrbitHaptics.selection() }
-            } header: {
-                Text("Feel")
-            }
-            .orbitRow()
-
-            Section {
-                Button {
-                    showPaywall = true
-                } label: {
-                    OrbitListRow(
-                        "Orbit Pro",
-                        systemImage: "crown.fill",
-                        subtitle: proStore.isProUnlocked
-                            ? "Unlocked on all your devices"
-                            : "Exclusive themes, app icons, widgets and session graphs",
-                        showsChevron: false,
-                        glyphStyle: .pro
-                    ) {
-                        OrbitBadge(text: proStore.isProUnlocked ? "Active" : (proStore.displayPrice ?? "Pro"), isPro: true)
-                    }
-                }
-                .buttonStyle(OrbitRowButtonStyle())
-                .listRowInsets(EdgeInsets())
-            }
-            .orbitRow()
-        }
-        .orbitListChrome()
-        .navigationTitle("Appearance")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPaywall) {
-            OrbitProPaywallView()
-        }
-        .onAppear {
-            let current = UIApplication.shared.alternateIconName ?? "default"
-            if let match = OrbitAppIcon(rawValue: current) {
-                selectedIcon = match
-            }
-        }
-        .orbitAppearance()
-    }
-
-    /// Example rings and two tiles drawn with the chosen theme and background.
-    private var livePreview: some View {
-        VStack(spacing: 12) {
-            OrbitRingCluster(items: [
-                OrbitRingItem(id: "cpu", value: "24", unit: "%", label: "CPU", caption: "48°", progress: 0.24),
-                OrbitRingItem(id: "gpu", value: "71", unit: "%", label: "GPU", caption: "63°", progress: 0.71),
-                OrbitRingItem(id: "memory", value: "46", unit: "%", label: "Memory", caption: "14.7 of 32 GB", progress: 0.46),
-            ])
-            .padding(.vertical, 16)
-            .padding(.horizontal, 8)
-            .orbitCard()
-
-            HStack(spacing: 12) {
-                HardwareMetricCard(
-                    title: "Processor", subtitle: "Ryzen 7 7800X3D", valueText: "24%", progress: 0.24,
-                    icon: "cpu", accent: theme.accent, detail: "48°C · 4.85 GHz"
-                )
-                HardwareMetricCard(
-                    title: "Network", subtitle: "Ethernet", valueText: "12.4 MB/s", progress: nil,
-                    icon: "network", accent: theme.accent, detail: "↑ 1.2 MB/s",
-                    history: [8, 11, 9, 14, 12, 10, 13, 15, 12, 12.4]
-                )
-            }
-        }
-        .padding(.horizontal, 2)
-        .animation(OrbitMotion.state, value: theme)
-        .animation(OrbitMotion.state, value: background)
-    }
-
-    private func themeStrip(_ themes: [OrbitTheme]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(themes) { item in themeSwatch(item) }
-            }
-            .padding(.horizontal, 6)
-        }
-    }
-
-    private func select(_ item: OrbitTheme) {
-        OrbitHaptics.selection()
-        // Deep Field picks the Black background the first time, unless a background was already chosen.
-        if item.prefersBlackBackground, UserDefaults.standard.object(forKey: OrbitBackgroundStyle.storageKey) == nil {
-            background = .black
-        }
-        withAnimation(OrbitMotion.state) { theme = item }
-    }
-
-    /// A 32 pt ring sample in the theme's accent on a neutral disc; a white outline marks the current theme.
-    private func themeSwatch(_ item: OrbitTheme) -> some View {
-        let locked = item.isPro && !proStore.isProUnlocked
-        let selected = theme == item
-        return Button {
-            if locked {
-                showPaywall = true
-            } else {
-                select(item)
-            }
-        } label: {
-            VStack(spacing: 8) {
-                ZStack(alignment: .topTrailing) {
-                    ZStack {
-                        Circle()
-                            .fill(palette.surface3)
-                            .frame(width: 52, height: 52)
-                        OrbitRing(progress: 0.68, tint: item.accent, lineWidth: 4)
-                            .frame(width: 32, height: 32)
-                        Circle()
-                            .strokeBorder(selected ? palette.text1 : Color.clear, lineWidth: 2)
-                            .frame(width: 52, height: 52)
-                    }
-                    if locked {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.text2)
-                            .frame(width: 20, height: 20)
-                            .background(palette.surface2, in: Circle())
-                            .offset(x: 4, y: -4)
-                    }
-                }
-                Text(item.title)
-                    .font(.orbitCaption.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? palette.text1 : palette.text2)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .frame(minWidth: 64)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(OrbitPlainPressStyle())
-        .accessibilityLabel("\(item.title) theme\(locked ? ", Orbit Pro" : "")")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func appIconTile(_ icon: OrbitAppIcon) -> some View {
-        let locked = icon.isPro && !proStore.isProUnlocked
-        let isSelected = selectedIcon == icon
-        return Button {
-            if locked {
-                showPaywall = true
-                return
-            }
-            applyAppIcon(icon)
-        } label: {
-            VStack(spacing: 6) {
-                ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(icon.backgroundColor)
-                        .frame(width: 54, height: 54)
-                        .overlay(
-                            ZStack {
-                                Circle()
-                                    .strokeBorder(icon.secondaryColor.opacity(0.45), lineWidth: 3.5)
-                                    .frame(width: 36, height: 36)
-                                Circle()
-                                    .trim(from: 0.08, to: 0.82)
-                                    .stroke(icon.primaryColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                                    .frame(width: 36, height: 36)
-                                    .rotationEffect(.degrees(-35))
-                                Circle()
-                                    .fill(LinearGradient(colors: [icon.primaryColor, icon.secondaryColor], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(width: 14, height: 14)
-                            }
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(isSelected ? palette.text1 : palette.hairline, lineWidth: isSelected ? 2 : 1)
-                        )
-                    if locked {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.text2)
-                            .frame(width: 20, height: 20)
-                            .background(palette.surface2, in: Circle())
-                            .offset(x: 4, y: -4)
-                    } else if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(palette.onPrimary, palette.primaryFill)
-                            .offset(x: 4, y: -4)
-                    }
-                }
-                Text(icon.title)
-                    .font(.orbitCaption.weight(.semibold))
-                    .foregroundStyle(isSelected ? palette.text1 : palette.text2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(isSelected ? palette.surface3 : Color.clear, in: RoundedRectangle(cornerRadius: OrbitRadius.control, style: .continuous))
-        }
-        .buttonStyle(OrbitPlainPressStyle())
-    }
-
-    private func applyAppIcon(_ icon: OrbitAppIcon) {
-        iconError = nil
-        guard UIApplication.shared.supportsAlternateIcons else {
-            iconError = "Alternate app icons are not supported on this device."
-            return
-        }
-        UIApplication.shared.setAlternateIconName(icon.iconName) { error in
-            Task { @MainActor in
-                if let error {
-                    iconError = error.localizedDescription
-                } else {
-                    OrbitHaptics.success()
-                    selectedIcon = icon
-                }
-            }
-        }
-    }
-}
+// Settings › Appearance lives in Orbit/Settings/AppearanceSettingsView.swift.
 
 // MARK: - Orbit Pro Paywall & Legal Views (App Store Guideline 3.1.1 Compliant)
 
@@ -860,6 +572,7 @@ struct LiveActivitySettingsView: View {
     @AppStorage("orbit.activity.showGame") private var showGame = true
     @AppStorage("orbit.activity.showTimestamp") private var showTimestamp = true
     @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
 
     private var activityTheme: OrbitTheme { OrbitTheme(rawValue: accent) ?? .noir }
 
@@ -873,39 +586,18 @@ struct LiveActivitySettingsView: View {
                 Text("Preview · example data")
             }
 
+            // Start and stop live on the PC tab's toolbar (one place); this page only says whether it runs.
             Section {
-                HStack(spacing: 14) {
-                    ZStack {
-                        OrbitRingGauge(progress: vm.isDynamicIslandActive ? 1 : 0, lineWidth: 4, tint: .mint)
-                            .frame(width: 44, height: 44)
-                        Image(systemName: vm.isDynamicIslandActive ? "capsule.portrait.tophalf.filled" : "pause.circle")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(vm.isDynamicIslandActive ? .mint : .secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.isDynamicIslandActive ? "Active on Lock Screen & Island" : "Live Activity Inactive")
-                            .font(.subheadline.weight(.semibold))
-                        Text(vm.metrics.isOnline ? vm.selectedPCName : "Connect to a PC to start")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        OrbitHaptics.press()
-                        vm.toggleDynamicIsland()
-                    } label: {
-                        Text(vm.isDynamicIslandActive ? "Stop" : "Start")
-                    }
-                    .buttonStyle(OrbitGlassButtonStyle(tint: vm.isDynamicIslandActive ? .red : .mint, cornerRadius: 20))
-                    .disabled(!vm.isDynamicIslandActive && !vm.metrics.isOnline)
-                }
-                .padding(.vertical, 4)
-
+                OrbitListRow(vm.isDynamicIslandActive ? String(localized: "On the Lock Screen and Dynamic Island") : String(localized: "Off"),
+                             systemImage: "platter.filled.top.iphone",
+                             subtitle: vm.isDynamicIslandActive ? vm.selectedPCName : String(localized: "Start it with the Live Activity button on the PC tab."),
+                             showsChevron: false, glyphStyle: .settings)
+                    .listRowInsets(EdgeInsets())
                 if let error = vm.liveActivityError {
-                    Text(error).font(.caption).foregroundStyle(.orange)
+                    Text(error).font(.orbitFootnote).foregroundStyle(palette.warning)
                 }
             }
-            .orbitRow(tint: .mint)
+            .orbitRow()
 
             Section("Appearance & Metrics") {
                 Picker("Layout Style", selection: $style) {
@@ -1010,7 +702,7 @@ struct LiveActivitySettingsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Example PC")
                             .font(.system(size: 15, weight: .semibold))
-                        Text(showGame ? "Example game" : "Live monitor")
+                        Text(showGame ? "Neon Drift" : "Live monitor")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(showGame ? tint : .white.opacity(0.6))
                     }

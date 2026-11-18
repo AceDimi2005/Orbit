@@ -34,6 +34,8 @@ struct GameArtwork: View {
                             .scaledToFit()
                             .frame(width: shape == .portrait ? 56 : 64, height: shape == .portrait ? 56 : 64)
                     }
+            } else if covers.showsGeneratedArt {
+                DemoCoverArt(game: game, shape: shape)
             } else {
                 monogramTile(showsInitials: true)
             }

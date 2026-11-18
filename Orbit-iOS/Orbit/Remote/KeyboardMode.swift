@@ -69,6 +69,7 @@ struct KeyboardMode: View {
                             Text(key.title)
                         }
                     }
+                    .orbitToolbarIcon()
                     .accessibilityLabel(key.spoken)
                 }
                 Spacer()

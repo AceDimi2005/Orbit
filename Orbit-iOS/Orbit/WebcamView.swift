@@ -2,10 +2,10 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-// iPhone as a PC webcam (DESIGN F10, Orbit Pro, Labs): Tools › Webcam. The camera, the connection and
+// iPhone as a PC webcam (DESIGN F10, Orbit Pro, Labs): Play › This iPhone as… › Webcam. The camera, the connection and
 // the PC setup live in `OrbitWebcamCapture.swift` and `OrbitWebcamModel.swift`.
 
-/// Tools tile and `orbit://webcam` destination: Orbit Pro gate around the webcam screen.
+/// Play's Webcam row and `orbit://webcam` destination: Orbit Pro gate around the webcam screen.
 struct WebcamScreen: View {
     @ObservedObject var vm: OrbitViewModel
     var showsDoneButton = false
@@ -153,6 +153,7 @@ struct WebcamView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .orbitToolbarIcon()
             .accessibilityLabel("Webcam Options")
         }
     }

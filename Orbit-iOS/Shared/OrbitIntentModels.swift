@@ -47,7 +47,7 @@ struct OrbitIntentError: Error, LocalizedError, CustomLocalizedStringResourceCon
         OrbitIntentError("\(pc) didn't accept Orbit's access key. Pair the PC again in Orbit.", kind: .accessRevoked)
     }
     static func olderCompanion(_ pc: String) -> OrbitIntentError {
-        OrbitIntentError("This action needs a newer Orbit Companion on \(pc). Update it from Orbit: Settings → PC Companion Updates.", kind: .olderCompanion)
+        OrbitIntentError("This action needs a newer Orbit Companion on \(pc). Update it from Orbit's Settings.", kind: .olderCompanion)
     }
     static func unexpectedReply(_ pc: String) -> OrbitIntentError {
         OrbitIntentError("\(pc) sent a reply Orbit doesn't understand. Update Orbit Companion on the PC, then try again.")

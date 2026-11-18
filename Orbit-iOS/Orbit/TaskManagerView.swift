@@ -101,6 +101,7 @@ struct TaskManagerView: View {
                 Button { Task { await vm.fetchProcesses() } } label: {
                     if vm.isLoadingProcesses { ProgressView() } else { Label("Refresh processes", systemImage: "arrow.clockwise") }
                 }
+                .orbitToolbarIcon()
                 .disabled(!vm.metrics.isOnline || vm.isLoadingProcesses)
             }
         }
@@ -380,7 +381,6 @@ struct MonitoringSourcesView: View {
                         pulsing: vm.metrics.isOnline && !vm.isDemoMode
                     )
                 }
-                LabeledContent("Version", value: OrbitCompanionVersion.display(vm.metrics.agentVersion) ?? "Not connected")
                 if vm.metrics.telemetryAvailable == false {
                     Text("Agent reachable, waiting for telemetry sample.")
                         .font(.caption).foregroundStyle(.orange)
@@ -408,7 +408,7 @@ struct MonitoringSourcesView: View {
             .orbitRow()
         }
         .orbitListChrome(isOnline: vm.metrics.isOnline)
-        .navigationTitle("Monitoring Sources")
+        .navigationTitle("Sensors & FPS")
         .navigationBarTitleDisplayMode(.inline)
     }
     private func traffic(_ value: Double?) -> String {

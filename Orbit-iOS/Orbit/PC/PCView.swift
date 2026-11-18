@@ -11,7 +11,6 @@ struct PCView: View {
     @State private var detail: PCMetricDetail?
     @State private var showsEditor = false
     @State private var showsDiscovery = false
-    @State private var showsPCs = false
     @Environment(\.orbitPalette) private var palette
 
     /// Demo metrics are online too; a demo Sleep or Shut down shows the offline state with a working Wake PC.
@@ -42,29 +41,29 @@ struct PCView: View {
             .modifier(PCHiddenBarTitle())
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
+                    // The Live Activity's one on/off switch: a phone with its Lock Screen platter, highlighted while on.
+                    Toggle(isOn: Binding(get: { vm.isDynamicIslandActive }, set: { _ in
                         OrbitHaptics.press()
                         vm.toggleDynamicIsland()
-                    } label: {
-                        Image(systemName: vm.isDynamicIslandActive ? "capsule.portrait.tophalf.filled" : "capsule.portrait")
+                    })) {
+                        Label("Live Activity", systemImage: "platter.filled.top.iphone")
                     }
-                    .tint(palette.text1)
+                    .toggleStyle(.button)
+                    .orbitToolbarIcon()
                     .disabled(!vm.isDynamicIslandActive && !vm.metrics.isOnline)
-                    .accessibilityLabel(vm.isDynamicIslandActive ? "Stop Live Activity" : "Start Live Activity")
+                    .accessibilityHint(vm.isDynamicIslandActive ? "Stops the Live Activity" : "Shows this PC on the Lock Screen and in the Dynamic Island")
 
                     Button {
                         vm.isShowingIPConfigSheet = true
                     } label: {
-                        Image(systemName: "gearshape")
+                        Label("Settings", systemImage: "gearshape")
                     }
-                    .tint(palette.text1)
-                    .accessibilityLabel("Settings")
+                    .orbitToolbarIcon()
                 }
             }
             .sheet(item: $detail) { detail in MetricDetailSheet(vm: vm, detail: detail) }
             .sheet(isPresented: $showsEditor) { ReadingsEditorView(vm: vm) }
             .sheet(isPresented: $showsDiscovery) { PCDiscoveryView(vm: vm) }
-            .sheet(isPresented: $showsPCs) { NavigationStack { PCProfilesView(vm: vm) } }
             .alert("Live Activity unavailable", isPresented: Binding(
                 get: { vm.liveActivityError != nil && !vm.isShowingIPConfigSheet },
                 set: { if !$0 { vm.liveActivityError = nil } }
@@ -79,7 +78,8 @@ struct PCView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PCHeader(vm: vm, onAddPC: addPC, onManagePCs: { showsPCs = true }, onConnectDemo: addPC)
+            // "Manage PCs…" opens Settings, where the PCs live (§4.4).
+            PCHeader(vm: vm, onAddPC: addPC, onManagePCs: { vm.isShowingIPConfigSheet = true }, onConnectDemo: addPC)
 
             if !isPaired {
                 notPaired

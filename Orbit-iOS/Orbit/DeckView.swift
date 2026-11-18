@@ -383,6 +383,7 @@ struct DeckView: View {
     @ObservedObject private var proStore = OrbitProStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.orbitPalette) private var palette
     @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
     @State private var showsEditor = false
     @State private var editorStartsWithPresets = false
@@ -407,7 +408,7 @@ struct DeckView: View {
             OrbitAmbientBackground(isOnline: vm.metrics.isOnline || vm.isDemoMode)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    headerCard
+                    if isEmbedded { statusLine } else { headerCard }
                     notices
                     content
                     footer
@@ -440,6 +441,7 @@ struct DeckView: View {
                     }
                 }
                 .disabled(!store.canEdit)
+                .orbitToolbarIcon()
                 .accessibilityLabel("Edit buttons")
             }
         }
@@ -500,6 +502,28 @@ struct DeckView: View {
         .liquidGlass(cornerRadius: 20, tint: theme.accent, elevated: true)
     }
 
+    /// Inside Remote › Buttons the Remote title already says where you are: one quiet status line instead of a card.
+    /// In demo mode it is the only demo notice ("● Demo · sample buttons").
+    private var statusLine: some View {
+        HStack(spacing: 12) {
+            if store.phase == .demo {
+                OrbitStatusPill(.demo, text: String(localized: "Demo · sample buttons"))
+            } else {
+                OrbitStatusPill(text: statusText, tint: statusTint, pulsing: store.phase == .loading)
+            }
+            Spacer(minLength: 8)
+            if store.phase == .loading {
+                ProgressView()
+            } else if !store.deck.buttons.isEmpty && !hidesButtons {
+                Text(verbatim: countText)
+                    .font(.orbitFootnote.monospacedDigit())
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+            }
+        }
+        .frame(minHeight: 28)
+    }
+
     /// Saved buttons stay hidden when this PC can't run them at all (older agent, no encryption).
     private var hidesButtons: Bool { store.phase == .insecure || store.phase.isOlderAgent }
 
@@ -534,7 +558,8 @@ struct DeckView: View {
     private var notices: some View {
         switch store.phase {
         case .demo:
-            OrbitNotice(title: "Demo mode", message: "These are sample buttons. Taps send nothing, and edits last until you leave this screen. Connect a PC to make your own.", icon: "sparkles", tint: theme.accent)
+            // The status line (or the header card) already says so; the footer explains what demo buttons do.
+            EmptyView()
         case .offline:
             VStack(alignment: .leading, spacing: 10) {
                 OrbitNotice(title: "PC offline",
@@ -553,7 +578,7 @@ struct DeckView: View {
             OrbitNotice(title: "Encrypted connection needed", message: "Buttons work over Orbit's encrypted connection. Pair this PC again with Find my PC to turn it on.", icon: "lock.shield.fill", tint: .orange)
         case .olderAgent(let version):
             OrbitNotice(title: "Update the Orbit agent",
-                        message: "Buttons need a newer Orbit agent on your PC\(version.map { " (this one is \($0))" } ?? ""). Update it from Settings → PC Companion, then come back.",
+                        message: "Buttons need a newer Orbit agent on your PC\(version.map { " (this one is \($0))" } ?? ""). Update it in Settings › PCs, then come back.",
                         icon: "arrow.down.circle.fill", tint: .orange)
         case .notPaired:
             EmptyView()
@@ -575,7 +600,7 @@ struct DeckView: View {
         if hidesButtons {
             EmptyView()
         } else if store.phase == .notPaired {
-            OrbitEmptyState(icon: "desktopcomputer", title: "Pair a PC first", message: "Buttons run on your Windows PC. Pair it from the Tools tab, or try Demo Mode in Settings.", tint: theme.accent)
+            OrbitEmptyState(icon: "desktopcomputer", title: "Pair a PC first", message: "Buttons run on your Windows PC. Pair it from the PC tab, or try the demo in Settings › General.", tint: theme.accent)
                 .liquidGlass(cornerRadius: 22, tint: theme.accent)
         } else if store.deck.buttons.isEmpty {
             if store.canEdit {
@@ -603,7 +628,9 @@ struct DeckView: View {
     private var footer: some View {
         if (!store.deck.buttons.isEmpty && !hidesButtons) || store.canEdit {
             VStack(alignment: .leading, spacing: 6) {
-                if store.phase != .demo {
+                if store.phase == .demo {
+                    Text("Sample buttons: taps send nothing, and edits last until you leave. Connect a PC to make your own.")
+                } else {
                     Text("Buttons are saved on \(vm.selectedPCName.isEmpty ? "your PC" : vm.selectedPCName) and shared with every iPhone, iPad and Mac paired with it.")
                 }
                 if !proStore.isProUnlocked {
