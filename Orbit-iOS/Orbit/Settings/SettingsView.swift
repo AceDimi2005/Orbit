@@ -102,8 +102,10 @@ struct SettingsView: View {
         Section {
             Button { showsPaywall = true } label: {
                 OrbitListRow(String(localized: "Orbit Pro"), systemImage: "crown.fill",
-                             value: pro.isProUnlocked ? String(localized: "Unlocked on all your devices") : pro.displayPrice,
-                             glyphStyle: .pro)
+                             subtitle: pro.isProUnlocked ? String(localized: "Unlocked on all your devices")
+                                : String(localized: "Pro themes and icons, more PCs, graphs and power widgets"),
+                             value: pro.isProUnlocked ? nil : pro.displayPrice,
+                             numericValue: true, glyphStyle: .pro)
             }
             .orbitSettingsRow()
         } footer: {

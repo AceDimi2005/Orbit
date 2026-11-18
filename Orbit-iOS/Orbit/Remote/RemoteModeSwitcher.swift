@@ -66,7 +66,13 @@ struct RemoteModeSwitcher: View {
                         .frame(width: 24)
                 }
             }
-            .onAppear { proxy.scrollTo(selection, anchor: .center) }
+            // The remembered mode may be off screen (Slides, Buttons): bring it into view once the chips have their
+            // sizes. On the first pass of a freshly built tab they don't yet, so it scrolls again a moment later.
+            .task {
+                proxy.scrollTo(selection, anchor: .center)
+                try? await Task.sleep(for: .milliseconds(80))
+                proxy.scrollTo(selection, anchor: .center)
+            }
             .onChange(of: selection) { _, mode in
                 withAnimation(OrbitMotion.resolved(OrbitMotion.state, reduceMotion: reduceMotion)) {
                     proxy.scrollTo(mode, anchor: .center)
