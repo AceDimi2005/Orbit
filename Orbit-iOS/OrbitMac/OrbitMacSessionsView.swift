@@ -132,17 +132,7 @@ struct MacSessionsView: View {
     }
 
     private var demoNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo mode · recordings need a paired PC")
-                .font(.caption.weight(.semibold))
-            Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: .orange)
+        MacDemoLine(message: "Demo · recordings need your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
     }
 
     @ViewBuilder
@@ -637,9 +627,8 @@ struct MacSessionsView: View {
         if let stat = session.statistics[selectedMetric.rawValue] {
             HStack(spacing: 8) {
                 Text("Reported by the PC")
-                    .font(.system(.caption2, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 MacStatChip(label: "Avg", value: selectedMetric.formatted(stat.average))
                 MacStatChip(label: "Peak", value: selectedMetric.formatted(stat.peak))
                 MacStatChip(label: "Readings", value: "\(stat.count)")

@@ -546,7 +546,7 @@ struct MacMonthlySummarySheet: View {
             if summary.hasPlay {
                 filled(summary)
             } else {
-                MacEmptyState(icon: summary.available.isEmpty ? "sparkles" : "gamecontroller",
+                MacEmptyState(icon: summary.available.isEmpty ? "calendar" : "gamecontroller",
                               title: summary.available.isEmpty ? "Your first summary is on its way" : "No games recorded in \(summary.monthID?.name() ?? "this month")",
                               message: summary.available.isEmpty
                                 ? "Play a game while Orbit PC Companion runs on \(vm.selectedPCName). Orbit counts play time, frame rates and temperatures, and your month appears here."

@@ -179,10 +179,9 @@ struct MacPreviewView: View {
             optionRow("Start automatically", "Begin streaming when this page or the preview window opens and the PC is online.", isOn: $autoStart)
             optionRow("Keep the window on top", "The detached preview floats above other apps and follows you across Spaces.", isOn: $alwaysOnTop)
             Divider().overlay(.white.opacity(0.1))
-            Text("SHORTCUTS")
-                .font(.system(.caption2, weight: .bold))
-                .tracking(1)
-                .foregroundStyle(.white.opacity(0.5))
+            Text("Shortcuts")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
             ForEach(Self.shortcuts) { shortcut in
                 HStack(spacing: 10) {
                     Text(shortcut.keys)
@@ -361,7 +360,7 @@ fileprivate struct MacPreviewCanvas: View {
                           message: "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit Agent on Windows.",
                           tint: theme.accent, actionTitle: "Open My PCs") { goToPCs() }
         } else if vm.isDemoMode {
-            MacEmptyState(icon: "sparkles", title: "Demo mode",
+            MacEmptyState(icon: "eye", title: "Demo mode",
                           message: "The desktop preview streams real frames from a paired PC, so there is nothing to simulate here.",
                           tint: .orange, actionTitle: "Pair a PC") {
                 vm.setDemoMode(false)

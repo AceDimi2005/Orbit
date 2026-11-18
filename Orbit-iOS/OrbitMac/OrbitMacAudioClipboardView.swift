@@ -647,12 +647,7 @@ struct MacClipboardView: View {
     }
 
     private var demoNotice: some View {
-        MacNotice(
-            title: "Demo mode",
-            message: "Pull and Push need a paired PC. The editor and the Mac clipboard buttons still work.",
-            icon: "sparkles",
-            tint: .orange
-        )
+        MacDemoLine(message: "Demo · Pull and Push need your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
     }
 
     // MARK: Editor

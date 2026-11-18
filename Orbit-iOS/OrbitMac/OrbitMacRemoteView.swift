@@ -15,6 +15,10 @@ struct MacRemoteView: View {
     @State private var isHovering = false
     @State private var typedText = ""
     @State private var inputNote: String?
+    @AppStorage("mac.remote.mode") private var modeRaw = MacRemoteMode.trackpad.rawValue
+    @Environment(\.orbitPalette) private var palette
+
+    private var mode: MacRemoteMode { MacRemoteMode(rawValue: modeRaw) ?? .trackpad }
 
     private var isUnpaired: Bool { vm.currentPC == nil && !vm.isDemoMode }
     private var isReady: Bool { vm.metrics.isOnline || vm.isDemoMode }
@@ -25,12 +29,8 @@ struct MacRemoteView: View {
 
     var body: some View {
         MacPage {
-            VStack(alignment: .leading, spacing: 16) {
-                if vm.isDemoMode { demoNotice }
-                heroRow
-                if let error = vm.connectionError, !isReady, !isUnpaired {
-                    MacNotice(title: "Connection problem", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
-                }
+            VStack(alignment: .leading, spacing: 20) {
+                if vm.isDemoMode { MacDemoLine(message: "Demo · input isn't sent anywhere") { vm.setDemoMode(false); vm.showSettings(.pcs) } }
                 if isUnpaired {
                     unpairedCard
                 } else {
@@ -54,88 +54,6 @@ struct MacRemoteView: View {
         }
     }
 
-    // MARK: Hero
-
-    private var statusTint: Color {
-        if vm.isDemoMode { return .orange }
-        return vm.metrics.isOnline ? .mint : (vm.currentPC == nil ? .secondary : .orange)
-    }
-    private var statusText: String {
-        if vm.isDemoMode { return "Demo" }
-        if vm.isWaking { return "Waking…" }
-        if vm.currentPC == nil { return "Not paired" }
-        if isConnecting { return "Connecting…" }
-        return vm.metrics.isOnline ? "Online" : "Offline"
-    }
-
-    private var heroRow: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
-                MacIconBadge(systemName: "computermouse.fill", tint: isCapturing ? .orange : theme.accent, size: 46, filled: isReady)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        Text(vm.isConfigured ? vm.selectedPCName : "No PC paired")
-                            .font(.system(size: 22, weight: .bold))
-                            .lineLimit(1)
-                        MacStatusPill(text: statusText, tint: statusTint, pulsing: vm.metrics.isOnline && !vm.isDemoMode)
-                        if isCapturing {
-                            MacStatusPill(text: "Pointer captured · ⎋ to release", tint: .orange, icon: "cursorarrow.rays")
-                        }
-                    }
-                    heroChips
-                }
-                Spacer(minLength: 8)
-                Button {
-                    vm.selectedSection = .preview
-                } label: {
-                    Label("Desktop Preview", systemImage: "display")
-                }
-                .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-                .help("Watch the PC screen while you control it (⌘3)")
-            }
-            if !vm.statusBanner.isEmpty {
-                Text(vm.statusBanner)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-        }
-        .padding(16)
-        .macGlass(cornerRadius: 20, tint: isCapturing ? .orange : theme.accent, elevated: true)
-    }
-
-    private var heroChips: some View {
-        HStack(spacing: 8) {
-            if isLive {
-                MacStatChip(label: "Ping", value: "\(vm.pingMs) ms")
-                MacStatChip(label: "Link", value: vm.currentPC?.isSecure == true ? "Encrypted" : "—", icon: "lock.fill")
-            }
-            if isReady {
-                MacStatChip(label: "Volume", value: vm.metrics.volumeAvailable == false ? "—" : MacFormat.percent(vm.metrics.volume), icon: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-            }
-            if let game = vm.metrics.activeGame, !game.isEmpty {
-                MacStatChip(label: "Playing", value: game, icon: "gamecontroller.fill", tint: .mint)
-            }
-            MacStatChip(label: "Speed", value: "\(MacFormat.decimal(pointerSpeed, digits: 1))×", icon: "cursorarrow.motionlines")
-        }
-        .lineLimit(1)
-    }
-
-    private var demoNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo mode · pointer, keyboard and gamepad input is not sent anywhere; media and quick actions only update the simulated status")
-                .font(.caption.weight(.semibold))
-                .lineLimit(2)
-            Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: .orange)
-    }
-
     private var unpairedCard: some View {
         MacEmptyState(
             icon: "computermouse.fill",
@@ -150,9 +68,17 @@ struct MacRemoteView: View {
     // MARK: Columns
 
     private var controlColumns: some View {
-        HStack(alignment: .top, spacing: 14) {
-            trackpadColumn.frame(maxWidth: .infinity)
-            sideColumn.frame(width: 340)
+        VStack(alignment: .leading, spacing: 16) {
+            modeSwitcher
+            Group {
+                switch mode {
+                case .trackpad: trackpadColumn
+                case .keyboard: keyboardCard
+                case .media: VStack(alignment: .leading, spacing: 24) { mediaCard; windowsList }
+                case .gamepad: gamepadCard
+                }
+            }
+            .frame(maxWidth: mode == .trackpad ? .infinity : 640, alignment: .leading)
         }
         .disabled(!isReady)
         .opacity(isReady ? 1 : 0.35)
@@ -196,13 +122,37 @@ struct MacRemoteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var sideColumn: some View {
-        VStack(spacing: 14) {
-            keyboardCard
-            mediaCard
-            quickActionsCard
-            MacDisplayModeCard()
-            gamepadCard
+    /// Trackpad · Keyboard · Media · Gamepad as capsule chips (§3.6); the last one used comes back next time.
+    private var modeSwitcher: some View {
+        HStack(spacing: 8) {
+            ForEach(MacRemoteMode.allCases) { item in
+                MacFilterChip(title: item.title, count: nil, isSelected: item == mode) {
+                    releaseCapture()
+                    withAnimation(OrbitMotion.state) { modeRaw = item.rawValue }
+                }
+                .keyboardShortcut(item.key, modifiers: [.command, .option])
+                .help("\(item.title) (⌥⌘\(String(item.key.character).uppercased()))")
+            }
+            Spacer(minLength: 8)
+            Button { vm.selectedSection = .preview } label: { Label("Preview", systemImage: "eye") }
+                .buttonStyle(MacIconButtonStyle(size: 30))
+                .help("Watch the PC's screen while you control it")
+        }
+    }
+
+    /// Media › Windows: desktop shortcuts as rows with the keys they press.
+    private var windowsList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OrbitSectionHeader("Windows", topPadding: 0)
+            OrbitListGroup {
+                ForEach(Array(windowsActions.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { OrbitListDivider() }
+                    Button { perform(item.id) } label: {
+                        OrbitListRow(item.title, systemImage: item.icon, value: item.keys, showsChevron: false)
+                    }
+                    .buttonStyle(OrbitRowButtonStyle())
+                }
+            }
         }
     }
 
@@ -256,7 +206,7 @@ struct MacRemoteView: View {
             .accessibilityHint("Move the pointer here to move the PC cursor. Click for a left click, right-click for a right click, scroll to scroll.")
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 460)
+        .frame(minHeight: 380, idealHeight: 520)
     }
 
     private var pointerStateText: String {
@@ -270,15 +220,10 @@ struct MacRemoteView: View {
         return ZStack {
             Color.clear
                 .macGlass(cornerRadius: 22, tint: tint, elevated: true, hovered: isHovering || isCapturing)
-            MacRemoteDotGrid(tint: tint)
-                .padding(2)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            surfaceHint(tint: tint)
             VStack {
                 HStack {
                     MacStatusPill(text: pointerStateText, tint: tint, pulsing: isCapturing, icon: isCapturing ? "cursorarrow.rays" : nil)
                     Spacer()
-                    MacStatChip(label: "Speed", value: "\(MacFormat.decimal(pointerSpeed, digits: 1))×", icon: "gauge.with.needle")
                 }
                 Spacer()
             }
@@ -335,9 +280,6 @@ struct MacRemoteView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 34, alignment: .trailing)
             }
-            Text("Move inside the pad to move the PC cursor · scroll to scroll · ⎋ releases capture")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -448,34 +390,14 @@ struct MacRemoteView: View {
 
     // MARK: Quick actions
 
-    private var quickActions: [MacRemoteQuickAction] {
+    private var windowsActions: [MacRemoteQuickAction] {
         [
-            MacRemoteQuickAction(id: "show_desktop", title: "Desktop", icon: "menubar.dock.rectangle", tint: theme.accent),
-            MacRemoteQuickAction(id: "task_view", title: "Task View", icon: "rectangle.3.group", tint: theme.accent),
-            MacRemoteQuickAction(id: "alt_tab", title: "Alt + Tab", icon: "rectangle.2.swap", tint: theme.accent),
-            MacRemoteQuickAction(id: "screenshot", title: "Screenshot", icon: "camera.viewfinder", tint: .mint),
-            MacRemoteQuickAction(id: "fullscreen", title: "Fullscreen", icon: "arrow.up.left.and.arrow.down.right", tint: .mint),
-            MacRemoteQuickAction(id: "kill_game", title: "Quit Game", icon: "xmark.circle.fill", tint: .orange),
-            MacRemoteQuickAction(id: "lock", title: "Lock", icon: "lock.fill", tint: theme.secondary),
-            MacRemoteQuickAction(id: "toggle_hdr", title: "HDR", icon: "sun.max.fill", tint: .yellow),
-            MacRemoteQuickAction(id: "sleep", title: "Sleep", icon: "moon.fill", tint: .indigo)
+            MacRemoteQuickAction(id: "show_desktop", title: "Show desktop", icon: "menubar.dock.rectangle", keys: "Win+D"),
+            MacRemoteQuickAction(id: "alt_tab", title: "Switch app", icon: "rectangle.2.swap", keys: "Alt+Tab"),
+            MacRemoteQuickAction(id: "task_view", title: "Task view", icon: "rectangle.3.group", keys: "Win+Tab"),
+            MacRemoteQuickAction(id: "fullscreen", title: "Full screen", icon: "arrow.up.left.and.arrow.down.right", keys: "F11"),
+            MacRemoteQuickAction(id: "screenshot", title: "Screenshot", icon: "camera.viewfinder", keys: "Win+Shift+S")
         ]
-    }
-
-    private var quickActionsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Quick actions", subtitle: hasActiveGame ? "Quit Game ends \(vm.metrics.activeGame ?? "the active game")" : "Sleep asks for confirmation", icon: "bolt.fill")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(quickActions) { item in
-                    MacActionTile(title: item.title, icon: item.icon, tint: item.tint, isActive: item.id == "kill_game" && hasActiveGame) {
-                        perform(item.id)
-                    }
-                    .disabled(item.id == "kill_game" && !hasActiveGame)
-                }
-            }
-        }
-        .padding(16)
-        .macGlass(cornerRadius: 18)
     }
 
     // MARK: Gamepad
@@ -627,7 +549,29 @@ private struct MacRemoteQuickAction: Identifiable {
     let id: String
     let title: String
     let icon: String
-    let tint: Color
+    let keys: String
+}
+
+/// Remote's modes on the Mac (the iPhone's Slides and Buttons have their own places: Buttons is in the sidebar).
+enum MacRemoteMode: String, CaseIterable, Identifiable {
+    case trackpad, keyboard, media, gamepad
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .trackpad: "Trackpad"
+        case .keyboard: "Keyboard"
+        case .media: "Media"
+        case .gamepad: "Gamepad"
+        }
+    }
+    var key: KeyEquivalent {
+        switch self {
+        case .trackpad: "1"
+        case .keyboard: "2"
+        case .media: "3"
+        case .gamepad: "4"
+        }
+    }
 }
 
 /// Subtle dot grid drawn under the trackpad surface.

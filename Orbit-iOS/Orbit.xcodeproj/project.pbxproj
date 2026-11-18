@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000163 /* OrbitMacSnapshot.swift */; };
 		A60000000000000000000113 /* OrbitMacInsightsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000162 /* OrbitMacInsightsViews.swift */; };
 		A60000000000000000000112 /* OrbitMacPlayComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000161 /* OrbitMacPlayComponents.swift */; };
 		A60000000000000000000111 /* OrbitMacPowerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000160 /* OrbitMacPowerView.swift */; };
@@ -358,6 +359,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000163 /* OrbitMacSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacSnapshot.swift; sourceTree = "<group>"; };
 		B20000000000000000000162 /* OrbitMacInsightsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacInsightsViews.swift; sourceTree = "<group>"; };
 		B20000000000000000000161 /* OrbitMacPlayComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPlayComponents.swift; sourceTree = "<group>"; };
 		B20000000000000000000160 /* OrbitMacPowerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPowerView.swift; sourceTree = "<group>"; };
@@ -941,6 +943,7 @@
 				B20000000000000000000160 /* OrbitMacPowerView.swift */,
 				B20000000000000000000161 /* OrbitMacPlayComponents.swift */,
 				B20000000000000000000162 /* OrbitMacInsightsViews.swift */,
+				B20000000000000000000163 /* OrbitMacSnapshot.swift */,
 			);
 			path = OrbitMac;
 			sourceTree = "<group>";
@@ -1461,6 +1464,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */,
 				A60000000000000000000113 /* OrbitMacInsightsViews.swift in Sources */,
 				A60000000000000000000112 /* OrbitMacPlayComponents.swift in Sources */,
 				A60000000000000000000111 /* OrbitMacPowerView.swift in Sources */,

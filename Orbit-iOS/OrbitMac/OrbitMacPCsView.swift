@@ -90,17 +90,7 @@ struct MacPCsView: View {
     // MARK: Demo banner
 
     private var demoBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo mode · simulated data. Connect to a saved PC or switch demo off below to go live.")
-                .font(.caption.weight(.semibold))
-            Spacer()
-            Button("Leave Demo Mode") { vm.setDemoMode(false) }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: .orange)
+        MacDemoLine(message: "Demo · sample data", actionTitle: "Leave Demo Mode") { vm.setDemoMode(false) }
     }
 
     // MARK: Your PCs
@@ -333,7 +323,7 @@ struct MacPCsView: View {
 
     private var demoSection: some View {
         HStack(alignment: .center, spacing: 14) {
-            MacIconBadge(systemName: "sparkles", tint: .orange, size: 36)
+            MacIconBadge(systemName: "play.circle", tint: .orange, size: 36)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Demo Mode").font(.system(.headline, weight: .bold))
                 Text("Explore every section with simulated readings. Nothing is sent to a PC and your saved PCs stay untouched.")
@@ -886,10 +876,9 @@ private struct MacPcsField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title.uppercased())
-                .font(.system(.caption2, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(.white.opacity(0.5))
+            Text(title)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(monospaced ? .system(.body, design: .monospaced) : .body)

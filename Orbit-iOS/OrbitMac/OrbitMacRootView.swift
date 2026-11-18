@@ -28,6 +28,9 @@ struct MacRootView: View {
                 .toolbar { toolbarContent }
         }
         .onChange(of: vm.metrics.sessionLocked, initial: true) { _, locked in stream.pcLocked = locked == true }
+        #if DEBUG
+        .task { MacSnapshot.startIfRequested(vm: vm) }
+        #endif
         .onChange(of: vm.settingsRequest) { _, _ in
             openSettings()
             NSApp.activate(ignoringOtherApps: true)

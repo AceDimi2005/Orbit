@@ -94,13 +94,7 @@ struct MacSecondScreenCard: View {
 
 struct MacLabsBadge: View {
     var body: some View {
-        Text("LABS")
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(0.8)
-            .foregroundStyle(.black.opacity(0.85))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.blue, in: Capsule())
+        OrbitBadge(text: "Labs")
             .accessibilityLabel("Labs feature")
     }
 }
@@ -317,7 +311,7 @@ struct MacSecondScreenSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .macGlass(cornerRadius: 16)
         case .demo:
-            message("Demo mode", "This is a sample PC. Pair your own PC to use this Mac as its second screen.", icon: "sparkles", tint: .orange)
+            message("Demo mode", "This is a sample PC. Pair your own PC to use this Mac as its second screen.", icon: "info.circle", tint: .orange)
         case .available:
             EmptyView()
         }
