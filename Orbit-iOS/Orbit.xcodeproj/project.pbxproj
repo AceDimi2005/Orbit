@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A5000000000000000000010A /* TVSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000155 /* TVSettingsTab.swift */; };
+		A50000000000000000000109 /* TVAudioTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000154 /* TVAudioTab.swift */; };
+		A50000000000000000000108 /* TVPCTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000153 /* TVPCTab.swift */; };
+		A50000000000000000000107 /* TVPlayTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000152 /* TVPlayTab.swift */; };
+		A50000000000000000000106 /* TVComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000151 /* TVComponents.swift */; };
 		A20000000000000000000140 /* PCFolderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000150 /* PCFolderView.swift */; };
 		A2000000000000000000013F /* PCFilesComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014F /* PCFilesComponents.swift */; };
 		A2000000000000000000013E /* PCFilesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014E /* PCFilesStore.swift */; };
@@ -341,6 +346,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000155 /* TVSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSettingsTab.swift; sourceTree = "<group>"; };
+		B20000000000000000000154 /* TVAudioTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVAudioTab.swift; sourceTree = "<group>"; };
+		B20000000000000000000153 /* TVPCTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPCTab.swift; sourceTree = "<group>"; };
+		B20000000000000000000152 /* TVPlayTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPlayTab.swift; sourceTree = "<group>"; };
+		B20000000000000000000151 /* TVComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVComponents.swift; sourceTree = "<group>"; };
 		B20000000000000000000150 /* PCFolderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFolderView.swift; sourceTree = "<group>"; };
 		B2000000000000000000014F /* PCFilesComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesComponents.swift; sourceTree = "<group>"; };
 		B2000000000000000000014E /* PCFilesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesStore.swift; sourceTree = "<group>"; };
@@ -842,6 +852,11 @@
 				B50000000000000000000007 /* PrivacyInfo.xcprivacy */,
 				B2000000000000000000011A /* OrbitTVDeck.swift */,
 				B200000000000000000055C0 /* OrbitTVSecondScreen.swift */,
+				B20000000000000000000151 /* TVComponents.swift */,
+				B20000000000000000000152 /* TVPlayTab.swift */,
+				B20000000000000000000153 /* TVPCTab.swift */,
+				B20000000000000000000154 /* TVAudioTab.swift */,
+				B20000000000000000000155 /* TVSettingsTab.swift */,
 			);
 			path = OrbitTV;
 			sourceTree = "<group>";
@@ -1346,6 +1361,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A5000000000000000000010A /* TVSettingsTab.swift in Sources */,
+				A50000000000000000000109 /* TVAudioTab.swift in Sources */,
+				A50000000000000000000108 /* TVPCTab.swift in Sources */,
+				A50000000000000000000107 /* TVPlayTab.swift in Sources */,
+				A50000000000000000000106 /* TVComponents.swift in Sources */,
 				A50000000000000000000105 /* OrbitGameCovers.swift in Sources */,
 				A50000000000000000000104 /* OrbitGameLibrary.swift in Sources */,
 				A50000000000000000000103 /* OrbitDesignSystem.swift in Sources */,

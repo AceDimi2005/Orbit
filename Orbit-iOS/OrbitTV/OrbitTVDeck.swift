@@ -1,7 +1,7 @@
 import SwiftUI
 
 // "My Buttons" on Apple TV (DESIGN F4): the custom buttons built in Orbit on iPhone, stored on the PC,
-// shown as a grid at the top of the Controls tab and run through `OrbitTVViewModel`.
+// shown as a shelf on the PC tab and run through `OrbitTVViewModel`.
 // Feature detection uses `GET /api/capabilities` (404 = an older agent).
 
 @MainActor
@@ -70,13 +70,13 @@ extension OrbitTVViewModel {
         guard model.runningButtonID == nil, !isDeckButtonLocked(button, in: model) else { return }
         let title = button.displayTitle
         if isDemoMode {
-            model.message = "Preview · “\(title)” would run on your PC"
+            model.message = "Demo mode: “\(title)” would run on your PC."
             model.messageIsError = false
-            statusBanner = "Preview Command Sent · \(title)"
+            statusBanner = "Demo mode: “\(title)” would run on your PC."
             return
         }
         guard let pc = currentPC, metrics.isOnline else {
-            model.message = "Your PC is offline. Power it on from the Dashboard first."
+            model.message = "Your PC is offline. Wake it from the PC tab first."
             model.messageIsError = true
             return
         }
@@ -110,42 +110,36 @@ extension OrbitTVViewModel {
     }
 }
 
-/// The "My Buttons" section of the Controls tab.
+/// "My Buttons" on the PC tab: the buttons built in Orbit on iPhone, one shelf of cards.
 struct TVDeckSection: View {
     @EnvironmentObject var vm: OrbitTVViewModel
     @StateObject private var deck = TVDeckModel()
     @State private var confirmButton: OrbitRemoteDeckButton?
     @State private var showsPaywall = false
+    @Environment(\.orbitPalette) private var palette
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 20), count: 4)
     private var loadKey: String { "\(vm.currentPC?.id ?? "")|\(vm.metrics.isOnline)|\(vm.isDemoMode)" }
     private var canRun: Bool { vm.isDemoMode || (vm.metrics.isOnline && vm.currentPC != nil) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            TVSectionHeader("My Buttons", subtitle: subtitle) {
-                if deck.phase == .loading {
-                    ProgressView()
-                }
-                if canRun {
-                    Button {
-                        Task { await vm.loadDeck(into: deck) }
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
+        VStack(alignment: .leading, spacing: 0) {
+            if !deck.buttons.isEmpty {
+                TVShelf("My Buttons", subtitle: deck.message ?? subtitle, spacing: 40) {
+                    ForEach(deck.buttons) { button in
+                        card(button)
                     }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
-                    .disabled(deck.phase == .loading)
                 }
-            }
-            content
-            if let message = deck.message {
-                Label(message, systemImage: deck.messageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(deck.messageIsError ? TVPalette.amber : TVPalette.accent)
-                    .lineLimit(2)
+            } else if let note {
+                TVSectionTitle("My Buttons", subtitle: note)
+                    .padding(.top, TVLayout.liftRoom)
+                if deck.phase == .ready || deck.phase == .unsupported {
+                    // Text under the last focusable view can't be scrolled to: this takes focus so it can be read.
+                    Button("Check again") { Task { await vm.loadDeck(into: deck) } }
+                        .buttonStyle(.bordered)
+                        .padding(.vertical, TVLayout.liftRoom)
+                }
             }
         }
-        .focusSection()
         .task(id: loadKey) {
             await vm.loadDeck(into: deck, silent: !deck.buttons.isEmpty)
             while !Task.isCancelled {
@@ -166,73 +160,35 @@ struct TVDeckSection: View {
         } message: {
             Text(confirmButton?.confirmationMessage(pcName: vm.metrics.hostname) ?? "")
         }
-        .sheet(isPresented: $showsPaywall) {
-            OrbitProUnlockView(accent: TVPalette.accent) { showsPaywall = false }
+        .fullScreenCover(isPresented: $showsPaywall) {
+            OrbitProUnlockView(accent: palette.accent) { showsPaywall = false }
         }
     }
 
     private var subtitle: String {
-        if vm.isDemoMode { return "Sample buttons · build your own in Orbit on iPhone: Tools → Buttons" }
-        return "Built in Orbit on iPhone (Tools → Buttons) and stored on your PC"
+        var text = vm.isDemoMode ? "Sample buttons. Build your own in Orbit on iPhone." : "Built in Orbit on iPhone and stored on your PC."
+        if !OrbitProStore.shared.isProUnlocked && !vm.isDemoMode && deck.buttons.count > OrbitRemoteDeck.freeButtonLimit {
+            text += " The first \(OrbitRemoteDeck.freeButtonLimit) are free; Orbit Pro unlocks the rest."
+        }
+        return text
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if !deck.buttons.isEmpty {
-            if !canRun {
-                // The cards stay visible but disabled, so say why.
-                banner(icon: "moon.zzz.fill", tint: TVPalette.amber, title: "PC offline — buttons unavailable",
-                       message: "Power on your PC from the Dashboard to run these buttons.")
-            }
-            LazyVGrid(columns: columns, spacing: 20) {
-                ForEach(deck.buttons) { button in
-                    card(button)
-                }
-            }
-            if !OrbitProStore.shared.isProUnlocked && !vm.isDemoMode && deck.buttons.count > OrbitRemoteDeck.freeButtonLimit {
-                Text("The first \(OrbitRemoteDeck.freeButtonLimit) buttons are free. Orbit Pro unlocks the rest.")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-        } else if vm.currentPC == nil && !vm.isDemoMode {
-            banner(icon: "desktopcomputer", tint: TVPalette.accent, title: "Pair a PC to use its buttons",
-                   message: "Sync your PC from iPhone or pair it in the My PCs tab.")
-        } else if !canRun {
-            banner(icon: "moon.zzz.fill", tint: TVPalette.amber, title: "PC offline — buttons unavailable",
-                   message: "Power on your PC to load the buttons you built in Orbit on iPhone.")
-        } else {
-            switch deck.phase {
-            case .unsupported:
-                banner(icon: "arrow.down.circle.fill", tint: TVPalette.amber, title: "Update Orbit on your PC",
-                       message: OrbitRemoteDeckService.updateAgentMessage)
-            case let .failed(message):
-                banner(icon: "exclamationmark.triangle.fill", tint: TVPalette.amber, title: "Couldn't load your buttons", message: message)
-            case .ready:
-                banner(icon: "square.grid.2x2.fill", tint: TVPalette.accent, title: "No buttons yet",
-                       message: "Create buttons in Orbit on your iPhone (Tools → Buttons): mute Discord, save a clip, start OBS and more. They appear here.")
-            case .idle, .loading:
-                HStack(spacing: 14) {
-                    ProgressView()
-                    Text("Loading your buttons…")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .tvGlass()
-            }
+    /// Why there are no buttons, or nil while loading.
+    private var note: String? {
+        if vm.currentPC == nil && !vm.isDemoMode { return nil }
+        if !canRun { return nil }
+        switch deck.phase {
+        case .unsupported: return OrbitRemoteDeckService.updateAgentMessage
+        case let .failed(message): return "Couldn't load your buttons. \(message)"
+        case .ready: return "Make buttons in Orbit on your iPhone (mute Discord, save a clip, start OBS and more) and they show up here."
+        case .idle, .loading: return nil
         }
     }
 
     private func card(_ button: OrbitRemoteDeckButton) -> some View {
         let locked = vm.isDeckButtonLocked(button, in: deck)
         let running = deck.runningButtonID == button.id
-        return TVQuickActionCard(
-            title: button.displayTitle,
-            subtitle: locked ? "Orbit Pro" : (running ? "Running…" : button.subtitle),
-            icon: locked ? "lock.fill" : button.displaySymbol,
-            tint: locked ? Color.secondary : button.tint(fallback: TVPalette.accent)
-        ) {
+        return Button {
             if locked {
                 showsPaywall = true
             } else if button.needsConfirmation {
@@ -240,35 +196,28 @@ struct TVDeckSection: View {
             } else {
                 Task { await vm.runDeckButton(button, in: deck) }
             }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: locked ? "lock" : button.displaySymbol)
+                    .font(.system(size: 44, weight: .regular))
+                    .foregroundStyle(locked ? palette.text3 : button.tint(fallback: palette.text1))
+                Spacer(minLength: 0)
+                Text(button.displayTitle)
+                    .font(.headline)
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                Text(locked ? "Orbit Pro" : (running ? "Running…" : button.subtitle))
+                    .font(.callout)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+            }
+            .padding(28)
+            .frame(width: 340, height: 230, alignment: .topLeading)
+            .background(palette.surface1)
         }
+        .buttonStyle(.card)
         .disabled(!canRun || (deck.runningButtonID != nil && !running))
         .accessibilityHint(button.needsConfirmation ? "Asks before it runs on your PC" : "Runs on your PC")
-    }
-
-    private func banner(icon: String, tint: Color, title: String, message: String) -> some View {
-        HStack(spacing: 22) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(tint.opacity(0.18))
-                    .frame(width: 68, height: 68)
-                Image(systemName: icon)
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(tint)
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(message)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer()
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tvGlass(tint: tint)
     }
 }
