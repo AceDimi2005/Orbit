@@ -167,7 +167,14 @@ extension OrbitViewModel {
     /// simulator. Launch with `SIMCTL_CHILD_ORBIT_SELFTEST_LIVE_ACTIVITY=<mode>`, where mode is `rings` (Standard),
     /// `number` (Minimal), `bars` (Detailed), `countdown` (a demo Shut down: 30 s countdown with Cancel) or
     /// `offline` (a demo Sleep). It turns demo mode on; nothing reaches a real PC.
+    ///
+    /// `SIMCTL_CHILD_ORBIT_SELFTEST_WIDGETS=<mode>` puts every Home Screen and Lock Screen widget on sample readings
+    /// (`live`: a game running, `idle`, `hot`: heat colours, `stale`: a dimmed old reading, `offline`: Wake); `off`
+    /// returns them to the real PC. The choice stays until the next launch that names a mode.
     func runLiveActivitySelfTestIfAsked() {
+        if let widgets = ProcessInfo.processInfo.environment["ORBIT_SELFTEST_WIDGETS"] {
+            OrbitWidgetConnectionStore.setDebugWidgetDemo(widgets)
+        }
         guard let mode = ProcessInfo.processInfo.environment["ORBIT_SELFTEST_LIVE_ACTIVITY"] else { return }
         let style = switch mode {
         case "number": "minimal"

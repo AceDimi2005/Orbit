@@ -287,6 +287,24 @@ enum OrbitWidgetConnectionStore {
         return store.string(forKey: powerStatusKey)
     }
 
+    #if DEBUG
+    private static let widgetDemoKey = "Orbit.WidgetDemo.v1"
+
+    /// Debug builds only: the widgets draw sample readings instead of asking a PC, so they can be screenshotted in
+    /// the simulator. `live` (a game running), `idle`, `hot`, `stale` or `offline`; nil for the real thing. The app
+    /// sets it from `ORBIT_SELFTEST_WIDGETS` (Orbit/OrbitLiveActivityCoordinator.swift).
+    static var debugWidgetDemo: String? { fallbackDefaults.string(forKey: widgetDemoKey) }
+
+    static func setDebugWidgetDemo(_ mode: String?) {
+        if let mode, !mode.isEmpty, mode != "off" {
+            fallbackDefaults.set(mode, forKey: widgetDemoKey)
+        } else {
+            fallbackDefaults.removeObject(forKey: widgetDemoKey)
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+    #endif
+
     private static func saveKeychainItem(value: String, id: String, serviceName: String) throws {
         let query = try keychainQuery(id: id, serviceName: serviceName)
         let data = Data(value.utf8)
