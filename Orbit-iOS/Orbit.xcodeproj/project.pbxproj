@@ -7,10 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000163 /* OrbitMacSnapshot.swift */; };
-		A60000000000000000000113 /* OrbitMacInsightsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000162 /* OrbitMacInsightsViews.swift */; };
-		A60000000000000000000112 /* OrbitMacPlayComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000161 /* OrbitMacPlayComponents.swift */; };
-		A60000000000000000000111 /* OrbitMacPowerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000160 /* OrbitMacPowerView.swift */; };
+		A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000166 /* OrbitMacSnapshot.swift */; };
+		A60000000000000000000113 /* OrbitMacPowerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000165 /* OrbitMacPowerView.swift */; };
+		A60000000000000000000112 /* OrbitMacPlayComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000164 /* OrbitMacPlayComponents.swift */; };
+		A60000000000000000000111 /* OrbitMacInsightsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000163 /* OrbitMacInsightsViews.swift */; };
+		A2000000000000000000014C /* PCFilesRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000162 /* PCFilesRoot.swift */; };
+		A2000000000000000000014B /* PCPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000161 /* PCPages.swift */; };
+		A30000000000000000000107 /* OrbitWatchPCPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000160 /* OrbitWatchPCPage.swift */; };
 		A5000000000000000000010A /* TVSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015F /* TVSettingsTab.swift */; };
 		A50000000000000000000109 /* TVAudioTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015E /* TVAudioTab.swift */; };
 		A50000000000000000000108 /* TVPCTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015D /* TVPCTab.swift */; };
@@ -359,10 +362,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		B20000000000000000000163 /* OrbitMacSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacSnapshot.swift; sourceTree = "<group>"; };
-		B20000000000000000000162 /* OrbitMacInsightsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacInsightsViews.swift; sourceTree = "<group>"; };
-		B20000000000000000000161 /* OrbitMacPlayComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPlayComponents.swift; sourceTree = "<group>"; };
-		B20000000000000000000160 /* OrbitMacPowerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPowerView.swift; sourceTree = "<group>"; };
+		B20000000000000000000166 /* OrbitMacSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacSnapshot.swift; sourceTree = "<group>"; };
+		B20000000000000000000165 /* OrbitMacPowerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPowerView.swift; sourceTree = "<group>"; };
+		B20000000000000000000164 /* OrbitMacPlayComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPlayComponents.swift; sourceTree = "<group>"; };
+		B20000000000000000000163 /* OrbitMacInsightsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacInsightsViews.swift; sourceTree = "<group>"; };
+		B20000000000000000000162 /* PCFilesRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesRoot.swift; sourceTree = "<group>"; };
+		B20000000000000000000161 /* PCPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCPages.swift; sourceTree = "<group>"; };
+		B20000000000000000000160 /* OrbitWatchPCPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitWatchPCPage.swift; sourceTree = "<group>"; };
 		B2000000000000000000015F /* TVSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSettingsTab.swift; sourceTree = "<group>"; };
 		B2000000000000000000015E /* TVAudioTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVAudioTab.swift; sourceTree = "<group>"; };
 		B2000000000000000000015D /* TVPCTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPCTab.swift; sourceTree = "<group>"; };
@@ -654,6 +660,7 @@
 				B2000000000000000000014E /* PCFilesStore.swift */,
 				B2000000000000000000014F /* PCFilesComponents.swift */,
 				B20000000000000000000150 /* PCFolderView.swift */,
+				B20000000000000000000162 /* PCFilesRoot.swift */,
 			);
 			path = Files;
 			sourceTree = "<group>";
@@ -692,6 +699,7 @@
 				B2000000000000000000014A /* ReadingsGrid.swift */,
 				B2000000000000000000014B /* MetricDetailSheet.swift */,
 				B2000000000000000000014C /* ReadingsEditorView.swift */,
+				B20000000000000000000161 /* PCPages.swift */,
 			);
 			path = PC;
 			sourceTree = "<group>";
@@ -878,6 +886,7 @@
 				B30000000000000000000007 /* PrivacyInfo.xcprivacy */,
 				B2000000000000000000011B /* OrbitWatchDeck.swift */,
 				B20000000000000000000128 /* OrbitWatchPresentation.swift */,
+				B20000000000000000000160 /* OrbitWatchPCPage.swift */,
 			);
 			path = OrbitWatch;
 			sourceTree = "<group>";
@@ -940,10 +949,10 @@
 				B20000000000000000000119 /* OrbitMacDeckView.swift */,
 				B20000000000000000000123 /* OrbitMacEnergyViews.swift */,
 				B20000000000000000000132 /* OrbitMacSecondScreenView.swift */,
-				B20000000000000000000160 /* OrbitMacPowerView.swift */,
-				B20000000000000000000161 /* OrbitMacPlayComponents.swift */,
-				B20000000000000000000162 /* OrbitMacInsightsViews.swift */,
-				B20000000000000000000163 /* OrbitMacSnapshot.swift */,
+				B20000000000000000000163 /* OrbitMacInsightsViews.swift */,
+				B20000000000000000000164 /* OrbitMacPlayComponents.swift */,
+				B20000000000000000000165 /* OrbitMacPowerView.swift */,
+				B20000000000000000000166 /* OrbitMacSnapshot.swift */,
 			);
 			path = OrbitMac;
 			sourceTree = "<group>";
@@ -1249,6 +1258,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2000000000000000000014C /* PCFilesRoot.swift in Sources */,
+				A2000000000000000000014B /* PCPages.swift in Sources */,
 				A2000000000000000000014A /* DemoCoverArt.swift in Sources */,
 				A20000000000000000000149 /* WidgetsSettingsView.swift in Sources */,
 				A20000000000000000000148 /* GeneralSettingsView.swift in Sources */,
@@ -1391,6 +1402,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A30000000000000000000107 /* OrbitWatchPCPage.swift in Sources */,
 				A30000000000000000000106 /* OrbitDesignSystem.swift in Sources */,
 				A30000000000000000000105 /* OrbitWatchPresentation.swift in Sources */,
 				A30000000000000000000104 /* OrbitPresentationModels.swift in Sources */,
@@ -1465,9 +1477,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */,
-				A60000000000000000000113 /* OrbitMacInsightsViews.swift in Sources */,
+				A60000000000000000000113 /* OrbitMacPowerView.swift in Sources */,
 				A60000000000000000000112 /* OrbitMacPlayComponents.swift in Sources */,
-				A60000000000000000000111 /* OrbitMacPowerView.swift in Sources */,
+				A60000000000000000000111 /* OrbitMacInsightsViews.swift in Sources */,
 				A60000000000000000000110 /* OrbitGameCovers.swift in Sources */,
 				A6000000000000000000010F /* OrbitGameLibrary.swift in Sources */,
 				A6000000000000000000010E /* OrbitDesignSystem.swift in Sources */,

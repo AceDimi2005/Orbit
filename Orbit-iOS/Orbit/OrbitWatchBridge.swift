@@ -104,7 +104,9 @@ final class OrbitWatchBridge: NSObject, ObservableObject {
             "isLiveActivityActive": vm.isDynamicIslandActive,
             "statusLog": vm.statusLog,
             "games": gamesList,
-            "savedPCs": pcsList
+            "savedPCs": pcsList,
+            // The Watch tints its pages with the same theme accent.
+            "theme": UserDefaults.standard.string(forKey: "orbit.theme") ?? "noir"
         ]
         if let cpuTemp = vm.metrics.cpuTemp { payload["cpuTemp"] = cpuTemp }
         if let gpuUsage = vm.metrics.gpuUsage { payload["gpuUsage"] = gpuUsage }
