@@ -12,7 +12,7 @@ import WatchKit
 @MainActor
 final class WatchDeckStore: ObservableObject {
     /// Tab tag of the Buttons page in `OrbitWatchRootView` (`orbitwatch://buttons` opens it).
-    static let tab = 4
+    static let tab = WatchPage.buttons
 
     enum Phase: Equatable {
         case idle, loading, ready, unsupported
@@ -65,6 +65,13 @@ final class WatchDeckStore: ObservableObject {
         } else if !pcID.isEmpty {
             phase = .notSynced
         }
+    }
+
+    /// The Watch's own demo (`ORBIT_WATCH_DEMO`): the sample buttons, never saved.
+    func startDemo() {
+        isDemo = true
+        buttons = OrbitRemoteDeck.demo.buttons
+        phase = .ready
     }
 
     func buttons(for pcID: String) -> [OrbitRemoteDeckButton] {
@@ -289,26 +296,28 @@ struct WatchDeckPage: View {
     @ObservedObject var vm: OrbitWatchViewModel
     @ObservedObject var deck: WatchDeckStore
     @State private var confirmButton: OrbitRemoteDeckButton?
+    @Environment(\.orbitPalette) private var palette
 
     private var buttons: [OrbitRemoteDeckButton] { deck.buttons(for: vm.selectedPCID) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                WatchPageHeading(title: "Buttons", symbol: "square.grid.2x2.fill")
-                WatchConnectionLine(vm: vm)
+            VStack(alignment: .leading, spacing: 6) {
+                WatchPageTitle(title: "Buttons")
                 if !deck.isDemo { WatchOfflineHint(vm: vm) }
                 content
                 if deck.isDemo {
-                    notice("Demo mode on iPhone: sample buttons that never reach a PC.", symbol: "play.rectangle.on.rectangle")
+                    notice(vm.isWatchDemo ? "Demo: sample buttons that never reach a PC." : "Demo mode on iPhone: sample buttons that never reach a PC.",
+                           symbol: "play.rectangle.on.rectangle")
                 }
                 if let message = deck.message {
                     WatchFeedback(message: message)
                 }
             }
-            .padding(.horizontal, 7)
-            .padding(.bottom, 22)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 20)
         }
+        .watchPageBackground()
         .onAppear { vm.refreshDeck() }
         .onChange(of: vm.selectedTab) { _, tab in
             if tab == WatchDeckStore.tab { vm.refreshDeck() }
@@ -338,7 +347,7 @@ struct WatchDeckPage: View {
             if !deck.isProUnlocked, !deck.isDemo, buttons.count > OrbitRemoteDeck.freeButtonLimit {
                 Text("The first \(OrbitRemoteDeck.freeButtonLimit) buttons are free. Unlock Orbit Pro on iPhone for the rest.")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else if !vm.hasDirectCredentials && vm.savedPCs.isEmpty && !deck.isDemo {
@@ -351,7 +360,7 @@ struct WatchDeckPage: View {
             case .idle, .loading:
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Loading buttons…").font(.caption2).foregroundStyle(.secondary)
+                    Text("Loading buttons…").font(.caption2).foregroundStyle(palette.text2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
             case .unsupported:
@@ -361,23 +370,25 @@ struct WatchDeckPage: View {
                 notice("Open Buttons in Orbit on iPhone once to bring them to your watch.", symbol: "iphone.and.arrow.forward")
                 refreshButton
             case let .failed(reason):
-                notice(reason, symbol: "exclamationmark.triangle.fill", tint: OrbitWatchPalette.amber)
+                notice(reason, symbol: "exclamationmark.triangle.fill", tint: palette.warning)
                 refreshButton
             case .ready:
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(spacing: 6) {
                     Image(systemName: "square.grid.2x2")
-                        .font(.title3)
-                        .foregroundStyle(OrbitWatchPalette.accent)
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(palette.text3)
+                        .accessibilityHidden(true)
                     Text("No buttons yet")
-                        .font(.footnote.weight(.semibold))
-                    Text("Create them in Orbit on iPhone: Tools → Buttons. Mute Discord, clip a moment, start OBS and more.")
+                        .font(.headline)
+                        .foregroundStyle(palette.text1)
+                    Text("Make them in Orbit on iPhone: Remote › Buttons. Mute Discord, save a clip, start OBS and more.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.text2)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(11)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
                 refreshButton
             }
         }
@@ -394,7 +405,8 @@ struct WatchDeckPage: View {
         let locked = deck.isLocked(button)
         let running = deck.runningButtonID == button.id
         let enabled = deck.isDemo || (vm.canControlPC && deck.runningButtonID == nil) || locked
-        let tint = locked ? Color.secondary : button.tint(fallback: OrbitWatchPalette.accent)
+        // The glyph keeps the colour the user picked for the button; everything else stays neutral.
+        let tint = locked ? palette.text3 : button.tint(fallback: palette.accent)
         return Button {
             if locked || !button.needsConfirmation || deck.isDemo {
                 Task { await vm.runDeckButton(button) }
@@ -404,52 +416,37 @@ struct WatchDeckPage: View {
             }
         } label: {
             HStack(spacing: 9) {
-                ZStack {
-                    Circle().fill(tint.opacity(0.22))
-                    Image(systemName: locked ? "lock.fill" : button.displaySymbol)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(tint)
-                }
-                .frame(width: 30, height: 30)
-                .accessibilityHidden(true)
+                Image(systemName: locked ? "lock.fill" : button.displaySymbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
                 Text(button.displayTitle)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(enabled ? Color.white : Color.secondary)
+                    .foregroundStyle(locked ? palette.text2 : palette.text1)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if running {
                     ProgressView().controlSize(.mini)
-                } else if button.needsConfirmation && !locked {
+                } else if locked {
+                    OrbitBadge(text: "PRO", isPro: true)
+                } else if button.needsConfirmation {
                     Image(systemName: "power")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.glyph)
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(running ? tint.opacity(0.18) : OrbitWatchPalette.cardBackground,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchCapsuleButtonStyle(alignment: .leading))
         .disabled(!enabled)
         .accessibilityLabel(locked ? "\(button.displayTitle), needs Orbit Pro" : button.displayTitle)
         .accessibilityHint(button.needsConfirmation ? "Asks before it runs on your PC" : "Runs on your PC")
     }
 
-    private func notice(_ text: String, symbol: String, tint: Color = OrbitWatchPalette.accent) -> some View {
-        Label {
-            Text(text).fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(tint)
-        }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
+    private func notice(_ text: String, symbol: String, tint: Color? = nil) -> some View {
+        WatchNotice(text: text, symbol: symbol, tint: tint)
     }
 }

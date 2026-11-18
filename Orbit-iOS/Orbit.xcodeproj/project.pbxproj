@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A30000000000000000000107 /* OrbitWatchPCPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000160 /* OrbitWatchPCPage.swift */; };
 		A5000000000000000000010A /* TVSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015F /* TVSettingsTab.swift */; };
 		A50000000000000000000109 /* TVAudioTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015E /* TVAudioTab.swift */; };
 		A50000000000000000000108 /* TVPCTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015D /* TVPCTab.swift */; };
@@ -355,6 +356,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000160 /* OrbitWatchPCPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitWatchPCPage.swift; sourceTree = "<group>"; };
 		B2000000000000000000015F /* TVSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSettingsTab.swift; sourceTree = "<group>"; };
 		B2000000000000000000015E /* TVAudioTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVAudioTab.swift; sourceTree = "<group>"; };
 		B2000000000000000000015D /* TVPCTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPCTab.swift; sourceTree = "<group>"; };
@@ -870,6 +872,7 @@
 				B30000000000000000000007 /* PrivacyInfo.xcprivacy */,
 				B2000000000000000000011B /* OrbitWatchDeck.swift */,
 				B20000000000000000000128 /* OrbitWatchPresentation.swift */,
+				B20000000000000000000160 /* OrbitWatchPCPage.swift */,
 			);
 			path = OrbitWatch;
 			sourceTree = "<group>";
@@ -1379,6 +1382,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A30000000000000000000107 /* OrbitWatchPCPage.swift in Sources */,
 				A30000000000000000000106 /* OrbitDesignSystem.swift in Sources */,
 				A30000000000000000000105 /* OrbitWatchPresentation.swift in Sources */,
 				A30000000000000000000104 /* OrbitPresentationModels.swift in Sources */,

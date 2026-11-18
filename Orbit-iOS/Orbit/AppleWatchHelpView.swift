@@ -18,18 +18,18 @@ struct AppleWatchCompanionHelpView: View {
     private var features: [Feature] {
         [
             Feature(title: String(localized: "Air Mouse"), icon: "gyroscope", points: [
-                String(localized: "Open Orbit on Apple Watch and swipe to the Air Mouse page."),
-                String(localized: "Tap Start Gyro and tilt or turn your wrist to move the Windows cursor."),
+                String(localized: "Open Orbit on Apple Watch and swipe to the Mouse page."),
+                String(localized: "Tap Start motion and tilt or turn your wrist to move the Windows cursor."),
                 String(localized: "Switch between Gyro Glide (speed) and Laser Pointer (pointing at the screen)."),
-                String(localized: "Turn the Digital Crown to scroll, and tap Left, Right, Double or Drag Hold.")
+                String(localized: "Turn the Digital Crown to scroll, and tap Left click, Right click, Double click or Hold to drag.")
             ]),
             Feature(title: String(localized: "Power and shortcuts"), icon: "power", points: [
                 String(localized: "Power On (Wake-on-LAN) works over the Watch's Wi-Fi and through your iPhone."),
-                String(localized: "Shut Down, Sleep, Restart or Lock, each with a confirmation and a tap on your wrist."),
-                String(localized: "Desktop shortcuts: Show Desktop, Task View, Alt+Tab, Screenshot and Toggle HDR.")
+                String(localized: "Lock and Power sit on the PC page. Sleep, Restart and Shut down each ask first, and Windows' countdown can be cancelled from your wrist."),
+                String(localized: "Further down the PC page: Show desktop, Switch app, Task View, Take screenshot and Toggle HDR.")
             ]),
             Feature(title: String(localized: "Presentation remote"), icon: "rectangle.inset.filled.and.person.filled", points: [
-                String(localized: "Swipe to the Present page: tap for the next slide, or turn the Digital Crown one step forward or back."),
+                String(localized: "The Slides page appears while a slide show runs: tap for the next slide, or turn the Digital Crown one step forward or back."),
                 String(localized: "See slide x of y and your talk time. Under More, turn on a tap on your wrist every few minutes (with Silent Mode on, it makes no sound)."),
                 String(localized: "It works through your iPhone, or straight to the PC over the Watch's Wi-Fi.")
             ]),

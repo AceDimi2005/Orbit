@@ -48,6 +48,15 @@ enum WatchCursorMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// The pages of the Watch app, left to right: PC · Mouse · Media · Buttons, plus Slides while a slide show runs.
+enum WatchPage {
+    static let pc = 0
+    static let mouse = 1
+    static let media = 2
+    static let buttons = 3
+    static let slides = 4
+}
+
 struct WatchSummaryResponse: Decodable {
     var hostname: String?
     var agentVersion: String?
@@ -75,7 +84,13 @@ struct WatchSummaryResponse: Decodable {
 
 @MainActor
 final class OrbitWatchViewModel: NSObject, ObservableObject {
-    @Published var selectedTab: Int = 0
+    @Published var selectedTab: Int = WatchPage.pc
+    /// The PC page opens its Power list (the `orbitwatch://power` link and the Power complication).
+    @Published var showsPowerOptions = false
+    /// The theme accent the iPhone uses (`orbit.theme`), so the Watch matches it.
+    @Published private(set) var themeName: String = UserDefaults.standard.string(forKey: OrbitWatchViewModel.themeKey) ?? "noir"
+    /// Sample data that never reaches a PC, for screenshots without an iPhone or a PC (`ORBIT_WATCH_DEMO`, Debug only).
+    @Published private(set) var isWatchDemo = false
     @Published var pcName: String = "Your PC"
     @Published var selectedPCID: String = ""
     @Published var host: String = ""
@@ -172,6 +187,8 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
     private var avoidPhoneUntil: Date = .distantPast
     private var lastPhoneContextAt: Double = 0
     private var pendingSelection: (id: String, until: Date)?
+    fileprivate var demoOffline = false
+    fileprivate var demoCountdown = false
 
     var target: OrbitWatchControlTarget {
         OrbitWatchControlTarget(id: selectedPCID, host: host, agentPort: agentPort,
@@ -181,13 +198,14 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
     var isTelemetryFresh: Bool {
         isOnline && lastTelemetryAt.map { (0...12).contains(Date().timeIntervalSince($0)) } == true
     }
-    var canControlPC: Bool { hasDirectCredentials || (phoneCanRelay && !selectedPCID.isEmpty) }
+    var canControlPC: Bool { isWatchDemo || hasDirectCredentials || (phoneCanRelay && !selectedPCID.isEmpty) }
     var phoneCanRelay: Bool {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }
 
     private static let appGroupID = "group.com.dimitrie.orbit"
     private static let snapshotKey = "Orbit.WatchSnapshot.v1"
+    static let themeKey = "orbit.theme"
 
     override init() {
         super.init()
@@ -247,20 +265,23 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
     func handleDeepLink(_ url: URL) {
         let hostOrPath = (url.host ?? url.path).lowercased()
         if hostOrPath.contains("power") || hostOrPath.contains("wake") {
-            selectedTab = 1
+            selectedTab = WatchPage.pc
             if hostOrPath.contains("wake") {
                 Task { await wakePC() }
+            } else {
+                showsPowerOptions = true
             }
         } else if hostOrPath.contains("cursor") || hostOrPath.contains("mouse") || hostOrPath.contains("remote") {
-            selectedTab = 2
+            selectedTab = WatchPage.mouse
         } else if hostOrPath.contains("media") || hostOrPath.contains("volume") {
-            selectedTab = 3
+            selectedTab = WatchPage.media
         } else if hostOrPath.contains("button") || hostOrPath.contains("deck") {
-            selectedTab = WatchDeckStore.tab
+            selectedTab = WatchPage.buttons
         } else if hostOrPath.contains("present") || hostOrPath.contains("slide") {
-            selectedTab = WatchPresentationStore.tab
+            // The Slides page shows while it is the selected page, even before a slide show runs.
+            selectedTab = WatchPage.slides
         } else {
-            selectedTab = 0
+            selectedTab = WatchPage.pc
         }
     }
 
@@ -269,15 +290,28 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
     func startPollingLoop() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
+            var round = 0
             while !Task.isCancelled {
                 await self?.refreshTelemetry()
+                // About every 15 s, a quiet look for a slide show, so the Slides page appears while one runs.
+                // The Slides page reads every 2 s itself while it is on screen.
+                if round % 5 == 0 { await self?.checkForSlideShow() }
+                round &+= 1
                 try? await Task.sleep(for: .seconds(3))
             }
         }
     }
 
+    /// Reads the slide show without haptics, unless the Slides page is on screen (it reads on its own) or the PC's
+    /// agent has no presentation remote.
+    private func checkForSlideShow() async {
+        guard appActive, selectedTab != WatchPage.slides, canControlPC || presentation.isDemo else { return }
+        if presentation.phase == .unsupported { return }
+        await refreshPresentation(quiet: true)
+    }
+
     func requestSyncFromPhone() {
-        guard WCSession.isSupported() else { return }
+        guard !isWatchDemo, WCSession.isSupported() else { return }
         let session = WCSession.default
         if !session.receivedApplicationContext.isEmpty {
             applyPhonePayload(session.receivedApplicationContext)
@@ -295,6 +329,10 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
 
     func refreshTelemetry() async {
         guard appActive else { return }
+        if isWatchDemo {
+            demoTick()
+            return
+        }
         if !hasDirectCredentials, let widgetConn = OrbitWidgetConnectionStore.defaultConnection() {
             selectedPCID = widgetConn.id
             host = widgetConn.host
@@ -410,6 +448,11 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
         guard !isWaking else { return }
         isWaking = true
         defer { isWaking = false }
+        if isWatchDemo {
+            statusMessage = "Demo · nothing was sent"
+            WKInterfaceDevice.current().play(.success)
+            return
+        }
         // watchOS does not permit BSD UDP sockets. The paired iPhone sends WoL.
         guard phoneCanRelay else {
             statusMessage = "Open Orbit on your nearby iPhone to wake this PC"
@@ -437,6 +480,11 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
         guard !isUnlocking, !password.isEmpty else { return }
         isUnlocking = true
         defer { isUnlocking = false }
+        if isWatchDemo {
+            sessionLocked = false
+            statusMessage = "Demo · nothing was sent"
+            return
+        }
         guard phoneCanRelay else {
             statusMessage = "Open Orbit on your nearby iPhone to unlock this PC"
             WKInterfaceDevice.current().play(.failure)
@@ -464,6 +512,10 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
         WKInterfaceDevice.current().play(.click)
         let label = action.replacingOccurrences(of: "_", with: " ").capitalized
         let destination = target
+        if isWatchDemo {
+            performDemoAction(action, label: label)
+            return
+        }
         statusMessage = "Sending \(label)…"
         do {
             // The paired phone also works when the Watch only has Bluetooth.
@@ -503,6 +555,14 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
         isCancellingPower = true
         defer { isCancellingPower = false }
         WKInterfaceDevice.current().play(.click)
+        if isWatchDemo {
+            demoCountdown = false
+            powerCountdown.set(nil)
+            statusMessage = pending.cancelledMessage
+            WKInterfaceDevice.current().play(.success)
+            saveSnapshotForComplications()
+            return
+        }
         let destination = target
         statusMessage = "Cancelling…"
         var failure: Error = WatchControlError("Open Orbit on your nearby iPhone, or connect the watch to the PC's network.")
@@ -539,6 +599,7 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
         guard abs(clamped - volume) >= 1 else { return }
         volume = clamped
         lastVolumeSentAt = Date()
+        if isWatchDemo { return }
         let destination = target
         if volumeTarget != destination {
             volumeQueue?.cancel()
@@ -561,6 +622,10 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
 
     func togglePhoneLiveActivity() {
         WKInterfaceDevice.current().play(.click)
+        if isWatchDemo {
+            isLiveActivityActive.toggle()
+            return
+        }
         guard WCSession.isSupported() && WCSession.default.isReachable else {
             statusMessage = "Open Orbit on iPhone nearby"
             return
@@ -575,6 +640,11 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
 
     func launchGame(_ game: WatchSunshineGame) {
         WKInterfaceDevice.current().play(.start)
+        if isWatchDemo {
+            activeGame = game.title
+            statusMessage = "Demo · \(game.title) is pretend"
+            return
+        }
         let destination = target
         statusMessage = "Launching \(game.title)…"
         Task {
@@ -597,6 +667,11 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
 
     func selectPC(_ profile: WatchPCProfile) {
         WKInterfaceDevice.current().play(.click)
+        if isWatchDemo {
+            selectedPCID = profile.id
+            pcName = profile.name
+            return
+        }
         retireCursorPipeline()
         volumeQueue?.cancel()
         lastTelemetryAt = nil
@@ -820,6 +895,11 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
             return
         }
         if !click.isEmpty { WKInterfaceDevice.current().play(.click) }
+        if isWatchDemo {
+            cursorRouteLabel = "Demo"
+            cursorStatusMessage = "Demo · nothing reaches a PC"
+            return
+        }
         let destination = target
         if cursorTarget != destination {
             // Initializing the first queue must not stop the gyro that just started
@@ -985,7 +1065,8 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
     // MARK: - Persistence & Complications Snapshot
 
     private func applyPhonePayload(_ payload: [String: Any]) {
-        guard !payload.isEmpty else { return }
+        guard !payload.isEmpty, !isWatchDemo else { return }
+        if let theme = payload["theme"] as? String, !theme.isEmpty { applyTheme(theme) }
         let contextTime = payload["timestamp"] as? Double ?? 0
         guard contextTime >= lastPhoneContextAt else { return }
         let incomingID = payload["selectedPCID"] as? String ?? selectedPCID
@@ -1136,11 +1217,23 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
             "subnetMask": subnetMask,
             "wolPort": wolPort,
             "lastKnownIPv4": lastKnownIPv4,
-            "secondaryHost": secondaryHost
+            "secondaryHost": secondaryHost,
+            // Windows' countdown, so the Smart Stack card can say "Shutting down 0:24" (no countdown: empty / 0).
+            "powerCountdownAction": powerCountdown.visible()?.action ?? "",
+            "powerCountdownUntil": powerCountdown.visible()?.until.timeIntervalSince1970 ?? 0,
+            "theme": themeName
         ]
         store.set(snapshot, forKey: Self.snapshotKey)
         UserDefaults.standard.set(snapshot, forKey: Self.snapshotKey)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// The iPhone's theme (`orbit.theme`). Only the accent changes; the Watch stays black.
+    func applyTheme(_ name: String) {
+        guard name != themeName else { return }
+        themeName = name
+        UserDefaults.standard.set(name, forKey: Self.themeKey)
+        saveSnapshotForComplications()
     }
 
     private func loadCachedState() {
@@ -1176,6 +1269,97 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
         lastKnownIPv4 = snapshot["lastKnownIPv4"] as? String ?? ""
         secondaryHost = snapshot["secondaryHost"] as? String ?? ""
         if !selectedPCID.isEmpty { apiToken = (try? OrbitWidgetConnectionStore.controlToken(for: selectedPCID)) ?? "" }
+    }
+}
+
+// MARK: - Demo (Debug builds only start it)
+
+extension OrbitWatchViewModel {
+    /// Fills every page with sample data that never reaches a PC, for screenshots in a Simulator without an iPhone
+    /// or a PC: `SIMCTL_CHILD_ORBIT_WATCH_DEMO=1 xcrun simctl launch <watch> com.dimitrie.orbit.watchkitapp`.
+    /// `mode`: `1`/`playing` (a game runs), `idle`, `countdown` (Windows' shutdown warning), `offline`, `locked`.
+    func startDemo(mode: String) {
+        isWatchDemo = true
+        pollTask?.cancel()
+        retireCursorPipeline()
+        selectedPCID = "watch-demo-pc"
+        pcName = "Gaming PC"
+        host = ""
+        apiToken = ""
+        savedPCs = [
+            WatchPCProfile(id: "watch-demo-pc", name: "Gaming PC", address: "192.168.1.20"),
+            WatchPCProfile(id: "watch-demo-studio", name: "Studio PC", address: "192.168.1.31")
+        ]
+        games = [
+            WatchSunshineGame(id: "1", title: "Neon Drift", genre: "Steam"),
+            WatchSunshineGame(id: "2", title: "Skyline Tactics", genre: "Steam"),
+            WatchSunshineGame(id: "3", title: "Desktop", genre: "Sunshine")
+        ]
+        volume = 40
+        isMuted = false
+        telemetryAvailable = true
+        sessionLocked = mode == "locked"
+        activeGame = mode == "idle" || mode == "offline" ? nil : "Neon Drift"
+        isLiveActivityActive = false
+        statusMessage = "Demo · sample data"
+        cursorRouteLabel = "Demo"
+        cursorStatusMessage = "Demo · nothing reaches a PC"
+        demoOffline = mode == "offline"
+        demoCountdown = mode == "countdown"
+        isOnline = !demoOffline
+        lastTelemetryAt = demoOffline ? Date().addingTimeInterval(-7200) : Date()
+        deck.startDemo()
+        if mode != "idle" && !demoOffline { presentation.startDemo() }
+        demoTick()
+        startPollingLoop()
+    }
+
+    /// Moves the sample readings a little every few seconds and keeps the demo countdown running.
+    fileprivate func demoTick() {
+        guard isWatchDemo else { return }
+        if demoOffline {
+            isOnline = false
+            return
+        }
+        let wave = sin(Date().timeIntervalSince1970 / 7)
+        lastTelemetryAt = Date()
+        isOnline = true
+        cpuUsage = 26 + wave * 4
+        cpuTemp = 47 + wave
+        gpuUsage = activeGame == nil ? 8 : 78 + wave * 5
+        gpuTemp = activeGame == nil ? 38 : 66 + wave * 2
+        ramUsedGB = 13.1
+        ramTotalGB = 32
+        ramUsagePercent = ramUsedGB / ramTotalGB * 100
+        cpuPowerWatts = 65 + wave * 6
+        gpuPowerWatts = activeGame == nil ? 22 : 220 + wave * 12
+        fps = activeGame == nil ? nil : 115 + wave * 3
+        uptimeSeconds = 3 * 3600 + 12 * 60
+        pingMs = 12
+        if demoCountdown, powerCountdown.running() == nil {
+            powerCountdown.set(OrbitPowerCountdown(action: "shutdown", until: Date().addingTimeInterval(30)))
+        }
+        saveSnapshotForComplications()
+    }
+
+    /// A Watch action in the demo: what the PC would do, without reaching one.
+    fileprivate func performDemoAction(_ action: String, label: String) {
+        switch action {
+        case "shutdown", "restart":
+            powerCountdown.set(OrbitPowerCountdown(action: action, until: Date().addingTimeInterval(30)))
+        case "kill_game":
+            activeGame = nil
+            fps = nil
+        case "mute":
+            isMuted.toggle()
+        case "lock":
+            sessionLocked = true
+        default:
+            break
+        }
+        statusMessage = "Demo · \(label) is pretend"
+        WKInterfaceDevice.current().play(.success)
+        saveSnapshotForComplications()
     }
 }
 
