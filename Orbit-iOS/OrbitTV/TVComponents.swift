@@ -410,11 +410,12 @@ struct TVGameArt: View {
     private func tonalTile(initials: Bool) -> some View {
         Rectangle()
             .fill(TVTonalArt.gradient(for: game.title))
-            .overlay {
+            // Landscape cards carry the title over their bottom edge, so the initials move to the top corner there.
+            .overlay(alignment: shape == .portrait ? .center : .topLeading) {
                 if initials {
                     Text(verbatim: game.monogram)
-                        .font(.system(size: shape == .portrait ? 96 : 110, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .font(.system(size: shape == .portrait ? 96 : 50, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(shape == .portrait ? 0.55 : 0.4))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .padding(20)
