@@ -265,13 +265,23 @@ struct PCFolderView: View {
     // MARK: Toolbar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if selecting {
+            ToolbarItem(placement: .topBarLeading) {
+                let all = !entries.isEmpty && selected.count == entries.count
+                Button(all ? "Deselect all" : "Select all") {
+                    OrbitHaptics.selection()
+                    selected = all ? [] : Set(entries.map(\.path))
+                }
+                .tint(palette.text1)
+            }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if selecting {
                 Button("Done") { endSelection() }
                     .fontWeight(.semibold)
+                    .tint(palette.text1)
             } else {
                 PCFilesSortMenu(sorting: $sorting)
-                    .tint(palette.text1)
                     .disabled(!store.canBrowse)
                 addMenu
             }
@@ -316,14 +326,41 @@ struct PCFolderView: View {
             }
         } label: {
             Label("Add", systemImage: "plus")
+                .foregroundStyle(palette.text1)
         }
         .tint(palette.text1)
         .disabled(!canAct)
         .accessibilityLabel("Add to \(route.name)")
     }
 
-    /// The title's menu: what applies to this folder as a whole.
+    /// The folders above this one, nearest first ("Alex", "Users", "C:"). A favorite opened from the root has no
+    /// screens under it on the stack, so this is how it reaches its parents.
+    private var ancestors: [PCFolderRoute] {
+        let parts = route.path.replacingOccurrences(of: "/", with: "\\").split(separator: "\\", omittingEmptySubsequences: true).map(String.init)
+        guard parts.count > 1 else { return [] }
+        let network = route.path.hasPrefix("\\\\") || route.path.hasPrefix("//")
+        return (1..<parts.count).reversed().compactMap { count in
+            let slice = parts[0..<count]
+            var path = slice.joined(separator: "\\")
+            if network {
+                guard count >= 2 else { return nil }  // \\server alone is not a folder
+                path = "\\\\" + path
+            } else if count == 1 && path.hasSuffix(":") {
+                path += "\\"
+            }
+            return PCFolderRoute(path: path, name: slice.last ?? path)
+        }
+    }
+
+    /// The title's menu: what applies to this folder as a whole, and the way up to its parents.
     @ViewBuilder private var titleMenu: some View {
+        if !ancestors.isEmpty {
+            Menu("Enclosing folders", systemImage: "arrow.turn.left.up") {
+                ForEach(ancestors) { folder in
+                    Button(folder.name, systemImage: "folder") { child = folder }
+                }
+            }
+        }
         Button("Select", systemImage: "checkmark.circle") {
             selected = []
             selecting = true

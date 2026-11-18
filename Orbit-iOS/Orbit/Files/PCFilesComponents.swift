@@ -151,6 +151,7 @@ struct PCDriveRow: View {
 /// Kept per device in `orbit.files.sorting.v1`.
 struct PCFilesSortMenu: View {
     @Binding var sorting: OrbitFileSorting
+    @Environment(\.orbitPalette) private var palette
 
     private static let keys: [OrbitFileSortKey] = [.modified, .name, .size, .kind]
 
@@ -184,8 +185,11 @@ struct PCFilesSortMenu: View {
                 Toggle("Folders on top", isOn: $sorting.foldersFirst)
             }
         } label: {
+            // Toolbar icons stay untinted text1, never accent (§3.5).
             Label("Sort", systemImage: "arrow.up.arrow.down")
+                .foregroundStyle(palette.text1)
         }
+        .tint(palette.text1)
         .accessibilityValue(PCFolderCaption.orderText(sorting))
     }
 }
