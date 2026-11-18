@@ -161,11 +161,13 @@ struct ContentView: View {
             TabSection("PC") {
                 ForEach(OrbitPCPage.pcSection) { page in pageTab(page) }
             }
-            .defaultVisibility(.hidden, for: .tabBar)
+            // Sidebar only: in the top tab bar a section showed as an extra "PC" / "Insights" tab.
+            .tabPlacement(.sidebarOnly)
             TabSection("Insights") {
                 ForEach(OrbitPCPage.insightsSection) { page in pageTab(page) }
             }
-            .defaultVisibility(.hidden, for: .tabBar)
+            // Sidebar only: in the top tab bar a section showed as an extra "PC" / "Insights" tab.
+            .tabPlacement(.sidebarOnly)
         }
         .tabViewStyle(.sidebarAdaptable)
     }
