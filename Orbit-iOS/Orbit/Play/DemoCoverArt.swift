@@ -18,18 +18,26 @@ struct DemoCoverArt: View {
             endPoint: .bottomTrailing
         )
         .overlay {
-            Text(verbatim: game.monogram)
-                .font(.system(size: shape == .portrait ? 46 : 56, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hue: hue, saturation: 0.18, brightness: 1).opacity(0.9))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(10)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            Image(systemName: game.source.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.45))
-                .padding(10)
+            // Sized from the art itself, so the initials fit a 56 pt thumbnail as well as a full cover.
+            GeometryReader { proxy in
+                let side = min(proxy.size.width, proxy.size.height)
+                let small = proxy.size.width < 90
+                ZStack(alignment: .bottomTrailing) {
+                    Text(verbatim: game.monogram)
+                        .font(.system(size: max(14, side * (shape == .portrait ? 0.42 : 0.36)), weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(hue: hue, saturation: 0.18, brightness: 1).opacity(0.9))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(small ? 4 : 10)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                    if !small {
+                        Image(systemName: game.source.symbol)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.45))
+                            .padding(10)
+                    }
+                }
+            }
         }
     }
 
