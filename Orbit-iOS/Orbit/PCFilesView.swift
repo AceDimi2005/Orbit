@@ -6,14 +6,13 @@ import SwiftUI
 /// in the app-wide activity accessory. Demo Mode shows a sample PC without any network call.
 struct PCFilesView: View {
     @ObservedObject var vm: OrbitViewModel
-    @StateObject private var store: PCFilesStore
-    @State private var opened: PCFolderRoute?
+    @ObservedObject var store: PCFilesStore
+    /// The folder open on the right (iPad split) or pushed on this stack (iPhone).
+    @Binding var opened: PCFolderRoute?
+    /// iPad split: Locations is the left column, so a tapped place opens on the right instead of being pushed,
+    /// and the open place is highlighted.
+    var isSidebar = false
     @Environment(\.orbitPalette) private var palette
-
-    init(vm: OrbitViewModel) {
-        self.vm = vm
-        _store = StateObject(wrappedValue: PCFilesStore(vm: vm))
-    }
 
     private var rootsIdentity: String { "\(vm.connectionID)|\(vm.isDemoMode)|\(vm.metrics.isOnline)" }
 
@@ -32,7 +31,7 @@ struct PCFilesView: View {
         }
         .orbitCanvas()
         .navigationTitle("Files")
-        .navigationDestination(item: $opened) { route in PCFolderView(store: store, route: route) }
+        .modifier(PCFilesPushesFolders(store: store, opened: $opened, isEnabled: !isSidebar))
         .modifier(PCFilesPresentations(store: store, screen: ""))
         .task(id: rootsIdentity) { await store.loadRoots() }
         .onChange(of: vm.connectionID) { _, _ in
@@ -63,6 +62,7 @@ struct PCFilesView: View {
                             }
                             .buttonStyle(OrbitRowButtonStyle())
                             .listRowInsets(EdgeInsets())
+                            .listRowBackground(rowBackground(place.path))
                             .contextMenu { favoriteButton(place.path, name: place.name) }
                         }
                     } header: { header("Locations") }
@@ -77,6 +77,7 @@ struct PCFilesView: View {
                         }
                         .buttonStyle(OrbitRowButtonStyle())
                         .listRowInsets(EdgeInsets())
+                        .listRowBackground(rowBackground(drive.path))
                     }
                 } header: { header("Drives") }
                 .orbitRow()
@@ -88,6 +89,7 @@ struct PCFilesView: View {
                             }
                             .buttonStyle(OrbitRowButtonStyle())
                             .listRowInsets(EdgeInsets())
+                            .listRowBackground(rowBackground(favorite.path))
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) { store.removeFavorite(favorite) } label: {
                                     Label("Remove", systemImage: "star.slash")
@@ -123,6 +125,11 @@ struct PCFilesView: View {
         .refreshable { await store.loadRoots() }
     }
 
+    /// `surface1`, or `surface3` for the place open on the right in the iPad split.
+    private func rowBackground(_ path: String) -> Color {
+        isSidebar && opened?.path == path ? palette.surface3 : palette.surface1
+    }
+
     private func header(_ title: String) -> some View {
         Text(title)
             .font(.orbitSection)
@@ -141,5 +148,20 @@ struct PCFilesView: View {
 
     private func open(_ path: String, name: String) {
         opened = PCFolderRoute(path: path, name: name)
+    }
+}
+
+/// iPhone and narrow iPad windows: a tapped place pushes its folder on the Files stack.
+private struct PCFilesPushesFolders: ViewModifier {
+    let store: PCFilesStore
+    @Binding var opened: PCFolderRoute?
+    var isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.navigationDestination(item: $opened) { route in PCFolderView(store: store, route: route) }
+        } else {
+            content
+        }
     }
 }

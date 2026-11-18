@@ -7,11 +7,20 @@ import SwiftUI
 
 struct PCView: View {
     @ObservedObject var vm: OrbitViewModel
+    /// A page an `orbit://audio`-style link (or the iPad sidebar, when the window turns compact) pushes on this tab.
+    @Binding var linkedPage: OrbitPCPage?
     @ObservedObject private var pro = OrbitProStore.shared
     @State private var detail: PCMetricDetail?
     @State private var showsEditor = false
     @State private var showsDiscovery = false
     @Environment(\.orbitPalette) private var palette
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(vm: OrbitViewModel, linkedPage: Binding<OrbitPCPage?> = .constant(nil)) {
+        self.vm = vm
+        _linkedPage = linkedPage
+    }
 
     /// Demo metrics are online too; a demo Sleep or Shut down shows the offline state with a working Wake PC.
     private var isLive: Bool { vm.metrics.isOnline }
@@ -22,15 +31,23 @@ struct PCView: View {
         NavigationStack {
             GeometryReader { geometry in
                 let gutter = OrbitSpacing.gutter(forWidth: geometry.size.width)
+                let layout = PCLayout(width: geometry.size.width, gutter: gutter, isRegular: sizeClass == .regular,
+                                      isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
                 ScrollView {
-                    content
-                        .padding(.horizontal, gutter)
-                        .padding(.top, OrbitSpacing.xxs)
-                        .padding(.bottom, OrbitSpacing.xxl)
-                        .frame(maxWidth: 720)
-                        .frame(maxWidth: .infinity)
-                        .animation(OrbitMotion.state, value: vm.metrics.isOnline)
-                        .animation(OrbitMotion.state, value: vm.dashboardConfiguration)
+                    Group {
+                        if let columns = layout.columns, isPaired {
+                            wideContent(columns)
+                        } else {
+                            content
+                        }
+                    }
+                    .padding(.horizontal, gutter)
+                    .padding(.top, OrbitSpacing.xxs)
+                    .padding(.bottom, OrbitSpacing.xxl)
+                    .frame(maxWidth: layout.maxContentWidth)
+                    .frame(maxWidth: .infinity)
+                    .animation(OrbitMotion.state, value: vm.metrics.isOnline)
+                    .animation(OrbitMotion.state, value: vm.dashboardConfiguration)
                 }
                 .refreshable { await vm.refreshMetrics() }
             }
@@ -61,6 +78,7 @@ struct PCView: View {
                     .orbitToolbarIcon()
                 }
             }
+            .navigationDestination(item: $linkedPage) { page in PCPageView(vm: vm, page: page) }
             .sheet(item: $detail) { detail in MetricDetailSheet(vm: vm, detail: detail) }
             .sheet(isPresented: $showsEditor) { ReadingsEditorView(vm: vm) }
             .sheet(isPresented: $showsDiscovery) { PCDiscoveryView(vm: vm) }
@@ -101,7 +119,21 @@ struct PCView: View {
 
     @ViewBuilder
     private var online: some View {
-        PCRingCluster(vm: vm) { detail = .ring($0) }
+        onlineHero(ringDiameter: 104)
+
+        if vm.metrics.telemetryAvailable != false {
+            readings(dimmed: false)
+                .padding(.top, OrbitSpacing.xxl)
+        }
+
+        lists
+    }
+
+    /// Rings and verdict, the stream-launch card, volume and the quick row: the whole iPhone page above the
+    /// readings, and the left column on iPad.
+    @ViewBuilder
+    private func onlineHero(ringDiameter: CGFloat) -> some View {
+        PCRingCluster(vm: vm, ringDiameter: ringDiameter) { detail = .ring($0) }
             .padding(.top, OrbitSpacing.xl)
 
         StreamLaunchCard(vm: vm)
@@ -114,13 +146,38 @@ struct PCView: View {
 
         quickRow
             .padding(.top, OrbitSpacing.xl)
+    }
 
-        if vm.metrics.telemetryAvailable != false {
-            readings(dimmed: false)
-                .padding(.top, OrbitSpacing.xxl)
+    // MARK: Wide (iPad, 700 pt and wider)
+
+    /// Two columns (§6.1): on the left (5/12) the header, rings at up to 128 pt, the stream card, volume and the
+    /// quick row; on the right (7/12) the readings in three columns, then the PC and Insights lists.
+    private func wideContent(_ columns: PCLayout.Columns) -> some View {
+        HStack(alignment: .top, spacing: columns.spacing) {
+            VStack(alignment: .leading, spacing: 0) {
+                PCHeader(vm: vm, onAddPC: addPC, onManagePCs: { vm.isShowingIPConfigSheet = true }, onConnectDemo: addPC)
+                if isLive {
+                    onlineHero(ringDiameter: 128)
+                } else {
+                    offlineHero
+                }
+            }
+            .frame(width: columns.leading, alignment: .topLeading)
+
+            VStack(alignment: .leading, spacing: 0) {
+                if isLive {
+                    if vm.metrics.telemetryAvailable != false {
+                        readings(dimmed: false, maxColumns: columns.readingColumns)
+                    }
+                } else if vm.lastUpdated != nil {
+                    readings(dimmed: true, maxColumns: columns.readingColumns)
+                }
+                lists
+            }
+            // The first section header lines up with the PC's name on the left.
+            .padding(.top, OrbitSpacing.xs)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-
-        lists
     }
 
     private var volumeCard: some View {
@@ -190,7 +247,7 @@ struct PCView: View {
     // MARK: Readings
 
     @ViewBuilder
-    private func readings(dimmed: Bool) -> some View {
+    private func readings(dimmed: Bool, maxColumns: Int = 2) -> some View {
         let tiles = vm.dashboardConfiguration.orderedVisibleTiles
         VStack(alignment: .leading, spacing: OrbitSpacing.item) {
             VStack(alignment: .leading, spacing: 2) {
@@ -213,63 +270,51 @@ struct PCView: View {
                     .buttonStyle(OrbitRowButtonStyle())
                 }
             } else {
-                PCReadingsGrid(vm: vm, tiles: tiles, dimmed: dimmed) { detail = .tile($0) }
+                PCReadingsGrid(vm: vm, tiles: tiles, dimmed: dimmed, maxColumns: maxColumns) { detail = .tile($0) }
             }
         }
     }
 
     // MARK: Lists
 
+    /// The PC and Insights lists. The first one keeps its 32 pt top space unless it heads a column.
     @ViewBuilder
     private var lists: some View {
-        VStack(alignment: .leading, spacing: OrbitSpacing.item) {
-            OrbitSectionHeader("PC", topPadding: 0)
-            OrbitListGroup {
-                link("Audio", systemImage: "speaker.wave.2") { AudioMixerView(vm: vm) }
-                OrbitListDivider()
-                link("Display", systemImage: "display") { DisplayModeView(vm: vm) }
-                OrbitListDivider()
-                link("Running apps", systemImage: "list.bullet.rectangle",
-                     value: vm.processes.isEmpty ? nil : "\(vm.processes.count)", numeric: true) { TaskManagerView(vm: vm) }
-                OrbitListDivider()
-                link("Clipboard", systemImage: "doc.on.clipboard") { ClipboardView(vm: vm) }
-            }
-        }
-        .padding(.top, OrbitSpacing.xxl)
-
-        VStack(alignment: .leading, spacing: OrbitSpacing.item) {
-            OrbitSectionHeader("Insights", topPadding: 0)
-            OrbitListGroup {
-                link("Sessions", systemImage: "chart.xyaxis.line", isPro: true) {
-                    OrbitProGate(title: "Session Graphs", message: "Recorded sessions with FPS, temperature and power history are part of Orbit Pro.") {
-                        SessionHistoryView(vm: vm)
-                    }
-                }
-                OrbitListDivider()
-                link("Electricity", systemImage: "bolt", isPro: true) {
-                    OrbitProGate(title: "Electricity Cost", message: EnergyCostView.proMessage) { EnergyCostView(vm: vm) }
-                }
-                OrbitListDivider()
-                link("Monthly summary", systemImage: "calendar", isPro: true) {
-                    OrbitProGate(title: "Monthly Summary", message: MonthlySummaryView.proMessage) { MonthlySummaryView(vm: vm) }
-                }
-                OrbitListDivider()
-                link("Hardware", systemImage: "cpu", value: hardwareSummary) { FullSpecsView(vm: vm) }
-            }
-        }
-        .padding(.top, OrbitSpacing.xxl)
+        listSection("PC", pages: OrbitPCPage.pcSection)
+            .padding(.top, OrbitSpacing.xxl)
+        listSection("Insights", pages: OrbitPCPage.insightsSection)
+            .padding(.top, OrbitSpacing.xxl)
     }
 
-    private func link<Destination: View>(_ title: String, systemImage: String, value: String? = nil, numeric: Bool = false,
-                                         isPro: Bool = false, @ViewBuilder destination: @escaping () -> Destination) -> some View {
+    private func listSection(_ title: String, pages: [OrbitPCPage]) -> some View {
+        VStack(alignment: .leading, spacing: OrbitSpacing.item) {
+            OrbitSectionHeader(title, topPadding: 0)
+            OrbitListGroup {
+                ForEach(Array(pages.enumerated()), id: \.element) { index, page in
+                    if index > 0 { OrbitListDivider() }
+                    link(page)
+                }
+            }
+        }
+    }
+
+    private func link(_ page: OrbitPCPage) -> some View {
         NavigationLink {
-            destination()
+            PCPageView(vm: vm, page: page)
         } label: {
-            OrbitListRow(title, systemImage: systemImage, value: value, numericValue: numeric) {
-                if isPro && !pro.isProUnlocked { OrbitBadge(text: "PRO", isPro: true) }
+            OrbitListRow(page.title, systemImage: page.systemImage, value: value(for: page), numericValue: page == .runningApps) {
+                if page.isPro && !pro.isProUnlocked { OrbitBadge(text: "PRO", isPro: true) }
             }
         }
         .buttonStyle(OrbitRowButtonStyle())
+    }
+
+    private func value(for page: OrbitPCPage) -> String? {
+        switch page {
+        case .runningApps: vm.processes.isEmpty ? nil : "\(vm.processes.count)"
+        case .hardware: hardwareSummary
+        default: nil
+        }
     }
 
     /// The graphics card without the maker's prefix ("RTX 4070"), else the processor.
@@ -288,6 +333,18 @@ struct PCView: View {
 
     @ViewBuilder
     private var offline: some View {
+        offlineHero
+
+        if vm.lastUpdated != nil {
+            readings(dimmed: true)
+                .padding(.top, OrbitSpacing.xxxl)
+        }
+
+        lists
+    }
+
+    /// The asleep ring, Wake PC and Retry: the top of the offline page, and the left column on iPad.
+    private var offlineHero: some View {
         VStack(spacing: 0) {
             ZStack {
                 Circle()
@@ -363,13 +420,6 @@ struct PCView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, OrbitSpacing.xxl)
-
-        if vm.lastUpdated != nil {
-            readings(dimmed: true)
-                .padding(.top, OrbitSpacing.xxxl)
-        }
-
-        lists
     }
 
     private var offlineMessage: String {
@@ -428,5 +478,39 @@ private struct PCHiddenBarTitle: ViewModifier {
                 ToolbarItem(placement: .principal) { Text(verbatim: "").accessibilityHidden(true) }
             }
         }
+    }
+}
+
+/// How wide the PC tab is laid out. Compact width, accessibility text sizes and anything under 700 pt keep the
+/// iPhone's single column (at most 720 pt wide, centred); a regular-width iPad window of 700 pt or more gets two
+/// columns in at most 1100 pt.
+struct PCLayout {
+    struct Columns {
+        var leading: CGFloat
+        var spacing: CGFloat
+        /// Readings tiles per row in the right column: three when each still gets 140 pt, else two.
+        var readingColumns: Int
+    }
+
+    static let wideThreshold: CGFloat = 700
+    static let wideMaxWidth: CGFloat = 1100
+
+    var columns: Columns?
+    var maxContentWidth: CGFloat
+
+    init(width: CGFloat, gutter: CGFloat, isRegular: Bool, isAccessibilitySize: Bool) {
+        guard isRegular, !isAccessibilitySize, width >= Self.wideThreshold else {
+            columns = nil
+            maxContentWidth = 720
+            return
+        }
+        let spacing = OrbitSpacing.xl
+        let inner = min(width, Self.wideMaxWidth) - 2 * gutter
+        let leading = ((inner - spacing) * 5 / 12).rounded(.down)
+        let trailing = inner - spacing - leading
+        let tileGap = OrbitSpacing.item
+        columns = Columns(leading: leading, spacing: spacing,
+                          readingColumns: (trailing - 2 * tileGap) / 3 >= 140 ? 3 : 2)
+        maxContentWidth = Self.wideMaxWidth
     }
 }

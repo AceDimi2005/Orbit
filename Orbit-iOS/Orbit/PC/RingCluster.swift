@@ -6,12 +6,15 @@ import SwiftUI
 
 struct PCRingCluster: View {
     @ObservedObject var vm: OrbitViewModel
+    /// 104 pt on iPhone, 128 in the iPad's left column (smaller when the column is narrower).
+    var ringDiameter: CGFloat = 104
     var onSelect: (PCRingMetric) -> Void
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: OrbitSpacing.l) {
-            OrbitRingCluster(items: vm.dashboardConfiguration.ringMetrics.map { PCRingReading.item($0, vm: vm) }) { item in
+            OrbitRingCluster(items: vm.dashboardConfiguration.ringMetrics.map { PCRingReading.item($0, vm: vm) },
+                             maxDiameter: ringDiameter) { item in
                 if let metric = PCRingMetric(rawValue: item.id) { onSelect(metric) }
             }
             Text(PCVerdict.text(vm: vm))

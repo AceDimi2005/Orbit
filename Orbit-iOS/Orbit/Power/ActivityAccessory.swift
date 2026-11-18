@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The one bar at the bottom of every tab for something that is running on the PC right now: Windows'
 // power countdown with Cancel, and later file transfers. It is attached once to the root TabView: on
@@ -100,13 +101,19 @@ extension View {
     }
 }
 
+/// iPad shows the bar inset in each tab (a sidebar or a top tab bar has no bottom accessory to carry it), so it is
+/// always exactly one bar, in the same place, on every iPad layout.
+private enum OrbitActivityPlacement {
+    @MainActor static var usesInset: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+}
+
 private struct OrbitActivityAccessoryModifier: ViewModifier {
     @ObservedObject var vm: OrbitViewModel
     @ObservedObject private var center = OrbitActivityCenter.shared
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
+        if #available(iOS 26.1, *), !OrbitActivityPlacement.usesInset {
             content.tabViewBottomAccessory(isEnabled: OrbitBottomActivity.current(vm: vm, center: center) != nil) {
                 OrbitActivityAccessoryContent(vm: vm, inGlass: true)
             }
@@ -123,7 +130,7 @@ private struct OrbitActivityInsetModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
+        if #available(iOS 26.1, *), !OrbitActivityPlacement.usesInset {
             content
         } else {
             let shown = OrbitBottomActivity.current(vm: vm, center: center) != nil
@@ -133,6 +140,8 @@ private struct OrbitActivityInsetModifier: ViewModifier {
                         OrbitActivityAccessoryContent(vm: vm, inGlass: false)
                             .frame(minHeight: 52)
                             .orbitGlass(in: Capsule(), interactive: true)
+                            // A phone-width capsule, centred, on a wide iPad page.
+                            .frame(maxWidth: 560)
                             .padding(.horizontal, 16)
                             .padding(.bottom, 8)
                             .transition(.move(edge: .bottom).combined(with: .opacity))

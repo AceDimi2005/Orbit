@@ -478,6 +478,7 @@ struct PlayView: View {
                                onLaunch: { afterDetail { launchOnPC(game) } },
                                onQuit: { quit(game) })
             .presentationDetents([.large])
+            .modifier(GameDetailSheetSizing())
             .presentationBackground(palette.bg0)
             .presentationDragIndicator(.visible)
     }

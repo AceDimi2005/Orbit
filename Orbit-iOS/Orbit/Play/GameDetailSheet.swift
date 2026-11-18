@@ -142,3 +142,15 @@ struct GameDetailSheet: View {
             .padding(.top, 20)
     }
 }
+
+/// iPad (iOS 18+): Game detail is a large page-sized sheet over the library, not the small form sheet; iPhone
+/// is unchanged (a full-height sheet either way).
+struct GameDetailSheetSizing: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.presentationSizing(.page)
+        } else {
+            content
+        }
+    }
+}

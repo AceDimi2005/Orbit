@@ -8,6 +8,9 @@ import UIKit
 struct RemoteView: View {
     @ObservedObject var vm: OrbitViewModel
     @AppStorage(RemoteMode.storageKey) private var storedMode = RemoteMode.trackpad.rawValue
+    /// iPad: the mode beside the trackpad (Keyboard unless another was picked).
+    @AppStorage(RemoteMode.secondaryStorageKey) private var storedSecondaryMode = RemoteMode.keyboard.rawValue
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("orbit.remote.sensitivity") private var sensitivity = 2.0
     @AppStorage("orbit.haptics") private var hapticsEnabled = true
     @Environment(\.orbitPalette) private var palette
@@ -20,27 +23,27 @@ struct RemoteView: View {
         Binding(get: { mode }, set: { storedMode = $0.rawValue })
     }
 
+    private var secondaryMode: RemoteMode {
+        let stored = RemoteMode(rawValue: storedSecondaryMode) ?? .keyboard
+        return stored == .trackpad ? .keyboard : stored
+    }
+    private var secondaryBinding: Binding<RemoteMode> {
+        Binding(get: { secondaryMode }, set: { storedSecondaryMode = $0.rawValue })
+    }
+
+    /// A regular-width iPad window of 700 pt or more: the trackpad and a second mode side by side (§6.1).
+    private func isSplit(width: CGFloat) -> Bool { sizeClass == .regular && width >= 700 }
+
     private var isOffline: Bool { !vm.metrics.isOnline && !vm.isDemoMode }
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
                 let gutter = OrbitSpacing.gutter(forWidth: proxy.size.width)
-                VStack(spacing: 0) {
-                    RemoteModeSwitcher(selection: modeBinding, gutter: gutter)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                    if isOffline && mode.needsOnlinePC {
-                        offlineLine
-                            .padding(.horizontal, gutter)
-                            .padding(.bottom, 8)
-                    }
-                    modeContent(gutter: gutter)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .disabled(isOffline && mode.needsOnlinePC)
-                        .opacity(isOffline && mode.needsOnlinePC ? 0.5 : 1)
-                        .overlay(alignment: .bottom) { toastView }
-                        .animation(OrbitMotion.resolved(OrbitMotion.state, reduceMotion: reduceMotion), value: toast)
+                if isSplit(width: proxy.size.width) {
+                    split(width: proxy.size.width, gutter: gutter)
+                } else {
+                    single(gutter: gutter)
                 }
             }
             .orbitCanvas()
@@ -50,14 +53,77 @@ struct RemoteView: View {
         }
     }
 
+    // MARK: Layouts
+
+    /// iPhone, and iPad windows narrower than 700 pt: the switcher, then one mode filling the screen.
+    private func single(gutter: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            RemoteModeSwitcher(selection: modeBinding, gutter: gutter)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            if isOffline && mode.needsOnlinePC {
+                offlineLine
+                    .padding(.horizontal, gutter)
+                    .padding(.bottom, 8)
+            }
+            modeContent(mode, gutter: gutter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .disabled(isOffline && mode.needsOnlinePC)
+                .opacity(isOffline && mode.needsOnlinePC ? 0.5 : 1)
+                .overlay(alignment: .bottom) { toastView }
+                .animation(OrbitMotion.resolved(OrbitMotion.state, reduceMotion: reduceMotion), value: toast)
+        }
+    }
+
+    /// 60 % of the width, but the right column keeps at least 360 pt (an iPhone's width), so the gamepad's
+    /// six 44 pt buttons and the keyboard's keys always fit beside it.
+    private func trackpadWidth(in width: CGFloat) -> CGFloat {
+        max(0, min(width * 0.6, width - 360)).rounded(.down)
+    }
+
+    /// iPad: the trackpad on the left (60 %), and on the right the switcher (without Trackpad) above the chosen
+    /// second mode, Keyboard by default.
+    private func split(width: CGFloat, gutter: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            if isOffline {
+                offlineLine
+                    .padding(.horizontal, gutter)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+            }
+            HStack(alignment: .top, spacing: 0) {
+                modeContent(.trackpad, gutter: gutter)
+                    .frame(width: trackpadWidth(in: width))
+                    .frame(maxHeight: .infinity)
+                    .disabled(isOffline)
+                    .opacity(isOffline ? 0.5 : 1)
+                VStack(spacing: 0) {
+                    RemoteModeSwitcher(selection: secondaryBinding, gutter: gutter,
+                                       modes: RemoteMode.allCases.filter { $0 != .trackpad })
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                    modeContent(secondaryMode, gutter: gutter)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .disabled(isOffline && secondaryMode.needsOnlinePC)
+                        .opacity(isOffline && secondaryMode.needsOnlinePC ? 0.5 : 1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .overlay(alignment: .bottom) { toastView }
+        .animation(OrbitMotion.resolved(OrbitMotion.state, reduceMotion: reduceMotion), value: toast)
+    }
+
     // MARK: Modes
 
     @ViewBuilder
-    private func modeContent(gutter: CGFloat) -> some View {
+    private func modeContent(_ mode: RemoteMode, gutter: CGFloat) -> some View {
         switch mode {
         case .trackpad:
             TrackpadMode(vm: vm, gutter: gutter, tipsRequest: tipsRequest, showToast: show) {
+                // Its Keyboard button: the Keyboard mode, beside the trackpad on iPad.
                 modeBinding.wrappedValue = .keyboard
+                secondaryBinding.wrappedValue = .keyboard
             }
         case .keyboard:
             KeyboardMode(vm: vm, gutter: gutter, showToast: show)

@@ -5,6 +5,8 @@ enum RemoteMode: String, CaseIterable, Identifiable {
     case trackpad, keyboard, media, gamepad, slides, buttons
 
     static let storageKey = "orbit.remote.mode"
+    /// iPad: the mode shown beside the trackpad.
+    static let secondaryStorageKey = "orbit.remote.secondaryMode"
 
     var id: String { rawValue }
 
@@ -45,6 +47,8 @@ enum RemoteMode: String, CaseIterable, Identifiable {
 struct RemoteModeSwitcher: View {
     @Binding var selection: RemoteMode
     var gutter: CGFloat
+    /// All modes on iPhone; on iPad the modes beside the trackpad.
+    var modes: [RemoteMode] = RemoteMode.allCases
     @Environment(\.orbitPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var namespace
@@ -53,7 +57,7 @@ struct RemoteModeSwitcher: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(RemoteMode.allCases) { mode in
+                    ForEach(modes) { mode in
                         chip(mode).id(mode)
                     }
                 }

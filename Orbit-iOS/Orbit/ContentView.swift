@@ -12,7 +12,13 @@ struct ContentView: View {
     @ObservedObject private var notificationRouter = OrbitNotificationRouter.shared
     @AppStorage("orbit.theme") private var rootTheme: OrbitTheme = .noir
     @State private var selectedTab: OrbitTab = .pc
+    /// iPad sidebar (iOS 18+): one of the PC tab's pages chosen in the sidebar instead of a tab.
+    @State private var sidebarPage: OrbitPCPage?
+    /// A PC page pushed on the PC tab by a link, or carried over from the sidebar when the window turns compact.
+    @State private var linkedPage: OrbitPCPage?
+    @ObservedObject private var pro = OrbitProStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     // Four tabs (design spec §4.1): PC · Play · Remote · Files. The tab bar is the system's own (Liquid Glass on iOS 26)
     // with no appearance override; only the selected tab takes the theme accent, from `.orbitAppearance()`.
@@ -23,6 +29,13 @@ struct ContentView: View {
         .orbitActivityAccessory(vm: vm)
         .modifier(OrbitTabBarMinimizesOnScroll())
         .onChange(of: selectedTab) { _, _ in OrbitHaptics.selection() }
+        // A narrow Stage Manager window or Slide Over shows the tab bar, which has no room for the PC pages:
+        // the page moves onto the PC tab's stack.
+        .onChange(of: sizeClass) { _, size in
+            guard size == .compact, let page = sidebarPage else { return }
+            select(.pc)
+            linkedPage = page
+        }
         .overlay {
             if vm.smartLaunchStep != .idle {
                 SmartLaunchOverlay(vm: vm)
@@ -104,9 +117,14 @@ struct ContentView: View {
 
     // MARK: Tabs
 
+    /// iPad: a sidebar that adapts to a tab bar (§6.1). iPhone keeps the plain tab bar.
+    private var usesSidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     @ViewBuilder
     private var tabs: some View {
-        if #available(iOS 18, *) {
+        if #available(iOS 18, *), usesSidebar {
+            sidebarTabs
+        } else if #available(iOS 18, *) {
             TabView(selection: $selectedTab) {
                 Tab("PC", systemImage: "desktopcomputer", value: OrbitTab.pc) { pcTab }
                 Tab("Play", systemImage: "play.rectangle.fill", value: OrbitTab.play) { playTab }
@@ -131,11 +149,59 @@ struct ContentView: View {
         }
     }
 
-    // Each tab root carries the countdown/transfer bar below iOS 26.1 (Orbit/Power/ActivityAccessory.swift).
-    private var pcTab: some View { PCView(vm: vm).orbitActivityInset(vm: vm) }
+    /// The four tabs, then the PC tab's two lists as sidebar sections. The sections stay out of the tab bar the
+    /// sidebar turns into, so that bar always shows the same four tabs as on iPhone.
+    @available(iOS 18, *)
+    private var sidebarTabs: some View {
+        TabView(selection: sidebarSelection) {
+            Tab("PC", systemImage: "desktopcomputer", value: OrbitSidebarItem.tab(.pc)) { pcTab }
+            Tab("Play", systemImage: "play.rectangle.fill", value: OrbitSidebarItem.tab(.play)) { playTab }
+            Tab("Remote", systemImage: "computermouse.fill", value: OrbitSidebarItem.tab(.remote)) { remoteTab }
+            Tab("Files", systemImage: "folder.fill", value: OrbitSidebarItem.tab(.files)) { filesTab }
+            TabSection("PC") {
+                ForEach(OrbitPCPage.pcSection) { page in pageTab(page) }
+            }
+            .defaultVisibility(.hidden, for: .tabBar)
+            TabSection("Insights") {
+                ForEach(OrbitPCPage.insightsSection) { page in pageTab(page) }
+            }
+            .defaultVisibility(.hidden, for: .tabBar)
+        }
+        .tabViewStyle(.sidebarAdaptable)
+    }
+
+    @available(iOS 18, *)
+    private func pageTab(_ page: OrbitPCPage) -> some TabContent<OrbitSidebarItem> {
+        Tab(page.title, systemImage: page.systemImage, value: OrbitSidebarItem.page(page)) {
+            NavigationStack { PCPageView(vm: vm, page: page) }
+                .orbitActivityInset(vm: vm)
+        }
+        .badge(page.isPro && !pro.isProUnlocked ? Text("PRO") : nil)
+    }
+
+    private var sidebarSelection: Binding<OrbitSidebarItem> {
+        Binding(
+            get: { sidebarPage.map { .page($0) } ?? .tab(selectedTab) },
+            set: { item in
+                switch item {
+                case .tab(let tab): select(tab)
+                case .page(let page): sidebarPage = page
+                }
+            }
+        )
+    }
+
+    /// Selects a tab, leaving any PC page chosen in the sidebar.
+    private func select(_ tab: OrbitTab) {
+        sidebarPage = nil
+        selectedTab = tab
+    }
+
+    // Each tab root carries the countdown/transfer bar below iOS 26.1, and always on iPad (Orbit/Power/ActivityAccessory.swift).
+    private var pcTab: some View { PCView(vm: vm, linkedPage: $linkedPage).orbitActivityInset(vm: vm) }
     private var playTab: some View { PlayView(vm: vm).orbitActivityInset(vm: vm) }
     private var remoteTab: some View { RemoteView(vm: vm).orbitActivityInset(vm: vm) }
-    private var filesTab: some View { NavigationStack { PCFilesView(vm: vm) }.orbitActivityInset(vm: vm) }
+    private var filesTab: some View { PCFilesRoot(vm: vm).orbitActivityInset(vm: vm) }
 
     // MARK: Links
 
@@ -143,7 +209,15 @@ struct ContentView: View {
     private func open(_ url: URL) {
         guard let link = OrbitLink(url: url) else { return }
         switch link {
-        case .tab(let tab): selectedTab = tab
+        case .tab(let tab): select(tab)
+        case .page(let page):
+            // The sidebar's own destination on a regular-width iPad; elsewhere pushed on the PC tab.
+            if #available(iOS 18, *), usesSidebar, sizeClass == .regular {
+                sidebarPage = page
+            } else {
+                select(.pc)
+                linkedPage = page
+            }
         case .settings(let page):
             openSettings(OrbitSettingsRoute(linkPage: page, selectedPCID: vm.isDemoMode ? nil : vm.selectedPCID))
         case .pro: isShowingProFromURL = true
@@ -153,18 +227,18 @@ struct ContentView: View {
         case .notifications: openSettings(.notifications)
         case .insight: OrbitNotificationRouter.shared.open(link: url.absoluteString)
         case .wake:
-            selectedTab = .pc
+            select(.pc)
             Task { await vm.wakePC() }
         case .power(let host):
             // Any app or web page can open an orbit:// link, so these open the Power sheet on its confirmation step.
-            selectedTab = .pc
+            select(.pc)
             vm.powerSheet = OrbitPowerSheetRequest(confirm: PCPowerAction(linkHost: host), fromLink: true)
         }
     }
 
     /// Settings sits over the PC tab, the tab its gear is on; `route` opens one of its pages.
     private func openSettings(_ route: OrbitSettingsRoute?) {
-        selectedTab = .pc
+        select(.pc)
         if let route { OrbitSettingsRouter.shared.pending = route }
         vm.isShowingIPConfigSheet = true
     }

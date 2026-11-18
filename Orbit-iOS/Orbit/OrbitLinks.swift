@@ -6,6 +6,24 @@ enum OrbitTab: String, Hashable, CaseIterable {
     case pc, play, remote, files
 }
 
+/// The PC tab's two lists (§4.2): PC (Audio, Display, Running apps, Clipboard) and Insights (Sessions,
+/// Electricity, Monthly summary, Hardware). On iPad with iOS 18 or later they are also sidebar destinations (§6.1);
+/// elsewhere `orbit://audio` and friends open them on the PC tab.
+enum OrbitPCPage: String, Hashable, CaseIterable, Identifiable {
+    case audio, display, runningApps, clipboard, sessions, electricity, monthlySummary, hardware
+
+    var id: String { rawValue }
+
+    static let pcSection: [OrbitPCPage] = [.audio, .display, .runningApps, .clipboard]
+    static let insightsSection: [OrbitPCPage] = [.sessions, .electricity, .monthlySummary, .hardware]
+}
+
+/// What the iPad sidebar selects: one of the four tabs, or one of the PC tab's pages.
+enum OrbitSidebarItem: Hashable {
+    case tab(OrbitTab)
+    case page(OrbitPCPage)
+}
+
 /// Where an `orbit://` link lands. Widgets, the Live Activity, Siri and Shortcuts, notifications, the Watch and other
 /// apps open these, so every host that ever shipped keeps landing somewhere sensible. Any app or web page can open
 /// an `orbit://` link, so nothing destructive runs straight from one: power links open the Power sheet on its
@@ -25,6 +43,9 @@ enum OrbitLink: Equatable {
     case webcam
     /// Settings › Notifications.
     case notifications
+    /// `audio`/`mixer`, `display`, `apps`/`tasks`/`taskmanager`, `clipboard`, `sessions`, `hardware`/`specs`:
+    /// one of the PC tab's pages (a sidebar destination on iPad).
+    case page(OrbitPCPage)
     /// `summary` and `energy`: opened by `OrbitNotificationRouter` (Monthly summary, Electricity).
     case insight
     /// Wake-on-LAN for the selected PC (harmless, so it runs).
@@ -48,6 +69,12 @@ enum OrbitLink: Equatable {
             self = .settings(page: page)
         case "notifications": self = .notifications
         case "summary", "energy": self = .insight
+        case "audio", "mixer": self = .page(.audio)
+        case "display": self = .page(.display)
+        case "apps", "tasks", "taskmanager": self = .page(.runningApps)
+        case "clipboard": self = .page(.clipboard)
+        case "sessions": self = .page(.sessions)
+        case "hardware", "specs": self = .page(.hardware)
         case "wake": self = .wake
         case "shutdown", "sleep", "restart": self = .power(host: host)
         default: self = .tab(.pc)
