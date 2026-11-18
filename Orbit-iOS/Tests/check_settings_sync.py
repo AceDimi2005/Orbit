@@ -51,7 +51,7 @@ assert "OrbitSettingsSync.shared.startOnIPhoneOrIPad()" in (APP / "Orbit/ModelsA
 mac_settings = (APP / "OrbitMac/OrbitMacSettingsView.swift").read_text()
 assert "Sync with iCloud" in mac_settings and "vm.setCloudSync" in mac_settings, "the Mac Settings switch is missing"
 assert "OrbitSettingsSync.shared.startOnMac()" in (APP / "OrbitMac/OrbitMacViewModel.swift").read_text()
-tv = (APP / "OrbitTV/OrbitTVViews.swift").read_text()
+tv = (APP / "OrbitTV/TVSettingsTab.swift").read_text()
 assert "vm.setCloudSync(!vm.isCloudSyncOn)" in tv, "the Apple TV switch is missing"
 
 # Direct reads of the saved PCs in iCloud honour the switch.

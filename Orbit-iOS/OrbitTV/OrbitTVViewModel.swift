@@ -75,7 +75,7 @@ struct TVPCMetrics: Codable {
     static var demo: TVPCMetrics {
         var m = TVPCMetrics()
         m.hostname = "Living Room Rig"
-        m.agentVersion = "4.2.0 · preview"
+        m.agentVersion = "4.7.0"
         m.cpuName = "AMD Ryzen 7 7800X3D"
         m.gpuName = "NVIDIA GeForce RTX 4080 SUPER"
         m.isOnline = true
@@ -101,7 +101,7 @@ struct TVPCMetrics: Codable {
         m.networkDownloadMBps = 42.6
         m.networkUploadMBps = 4.8
         m.uptimeSeconds = 15420
-        m.activeGame = "Cyberpunk 2077"
+        m.activeGame = "Neon Drift"
         m.fps = 138
         m.fpsSource = "RTSS / PresentMon"
         m.volume = 60
@@ -296,7 +296,7 @@ final class OrbitTVViewModel: ObservableObject {
     @Published private(set) var isCancellingPower = false
     @Published var powerCancelError: String?
     @Published var pingMs: Int = 0
-    @Published var statusBanner: String = "Sync your PC from iPhone or pair in the My PCs tab"
+    @Published var statusBanner: String = "Import your PC from iPhone or add it in Settings"
     @Published var isWaking: Bool = false
 
     // Rolling sparkline history & session peaks
@@ -358,7 +358,7 @@ final class OrbitTVViewModel: ObservableObject {
         if UserDefaults.standard.object(forKey: "tv.initialTab") != nil {
             selectedTab = UserDefaults.standard.integer(forKey: "tv.initialTab")
             #if DEBUG
-            if UserDefaults.standard.string(forKey: "orbitStreamSettings") != nil { selectedTab = 1 }
+            if UserDefaults.standard.string(forKey: "orbitStreamSettings") != nil { selectedTab = TVTab.settings.rawValue }
             #endif
         }
         loadSavedPCs()
@@ -409,7 +409,7 @@ final class OrbitTVViewModel: ObservableObject {
             applyDemoData()
         } else {
             clearLiveAndDemoData()
-            statusBanner = currentPC != nil ? "Connecting to \(currentPC!.name)…" : "Sync from iPhone or pair your PC in the My PCs tab"
+            statusBanner = currentPC != nil ? "Connecting to \(currentPC!.name)…" : "Import your PC from iPhone or add it in Settings"
             Task { await refreshMetrics() }
         }
     }
@@ -440,7 +440,7 @@ final class OrbitTVViewModel: ObservableObject {
     private func applyDemoData() {
         metrics = .demo
         pingMs = 2
-        statusBanner = "Preview Mode · Simulated 4K Telemetry"
+        statusBanner = "Demo mode · sample PC"
         cpuHistory = [24, 28, 31, 29, 35, 38, 33, 30, 28, 34, 39, 41, 36, 32, 30, 29, 33, 37, 35, 31, 29, 34, 33, 32]
         gpuHistory = [68, 72, 75, 74, 79, 82, 80, 77, 75, 78, 84, 85, 81, 79, 76, 74, 78, 82, 80, 77, 76, 79, 78, 78]
         fpsHistory = [132, 136, 140, 138, 134, 129, 135, 139, 142, 137, 133, 131, 136, 140, 141, 139, 137, 134, 136, 138, 140, 139, 137, 138]
@@ -449,15 +449,11 @@ final class OrbitTVViewModel: ObservableObject {
         peakFPS = 144
         peakPowerWatts = 325
         games = [
-            TVSunshineGame(id: "1", title: "Cyberpunk 2077", genre: "Action RPG · HDR", iconSymbol: "gamecontroller.fill", accentHex: "#FCEE09"),
-            TVSunshineGame(id: "2", title: "Forza Horizon 5", genre: "Racing · 4K 120Hz", iconSymbol: "car.fill", accentHex: "#FF5883"),
-            TVSunshineGame(id: "3", title: "Elden Ring", genre: "Action RPG", iconSymbol: "shield.lefthalf.filled", accentHex: "#E5B85B"),
-            TVSunshineGame(id: "4", title: "Baldur's Gate 3", genre: "CRPG", iconSymbol: "sparkles", accentHex: "#9D7BFF"),
-            TVSunshineGame(id: "5", title: "Steam Big Picture", genre: "Launcher · Couch UI", iconSymbol: "tv.and.mediabox.fill", accentHex: "#3FD5F6"),
-            TVSunshineGame(id: "6", title: "God of War Ragnarök", genre: "Action Adventure · HDR", iconSymbol: "flame.fill", accentHex: "#59F0A8")
+            TVSunshineGame(id: "1", title: "Neon Drift", genre: "Steam", iconSymbol: "play.rectangle", accentHex: "#64D2FF"),
+            TVSunshineGame(id: "2", title: "Steam Big Picture", genre: "Sunshine", iconSymbol: "play.rectangle", accentHex: "#64D2FF")
         ]
         audioSessions = [
-            TVAudioSession(id: "demo-1", pid: 4100, name: "Cyberpunk2077.exe", volume: 85, isMuted: false, processCreateTime: 1, outputDeviceID: "tv-1", outputDeviceName: "LG OLED TV (NVIDIA High Definition Audio)", displayName: "Cyberpunk 2077", isActive: true, kind: "app"),
+            TVAudioSession(id: "demo-1", pid: 4100, name: "NeonDrift.exe", volume: 85, isMuted: false, processCreateTime: 1, outputDeviceID: "tv-1", outputDeviceName: "LG OLED TV (NVIDIA High Definition Audio)", displayName: "Neon Drift", isActive: true, kind: "app"),
             TVAudioSession(id: "demo-3", pid: 6320, name: "Spotify.exe", volume: 40, isMuted: false, processCreateTime: 3, outputDeviceID: "tv-3", outputDeviceName: "Realtek Digital Output (Optical S/PDIF)", displayName: "Spotify", isActive: true, kind: "app"),
             TVAudioSession(id: "demo-2", pid: 5210, name: "Discord.exe", volume: 70, isMuted: false, processCreateTime: 2, outputDeviceID: "tv-2", outputDeviceName: "SteelSeries Arctis Nova Pro Wireless", displayName: "Discord", isActive: false, kind: "app"),
             TVAudioSession(id: "demo-4", pid: 7110, name: "Chrome.exe", volume: 50, isMuted: true, processCreateTime: 4, outputDeviceID: "tv-1", outputDeviceName: "LG OLED TV (NVIDIA High Definition Audio)", displayName: "Google Chrome", isActive: false, kind: "app")
@@ -476,7 +472,7 @@ final class OrbitTVViewModel: ObservableObject {
         ]
         audioRoutingAvailable = true
         processes = [
-            TVProcessItem(pid: 4100, name: "Cyberpunk2077.exe", createTime: 1, memoryMB: 6420, cpuPercent: 24.5, gpuPercent: 76.2, vramMB: 8940, status: "running", canTerminate: true),
+            TVProcessItem(pid: 4100, name: "NeonDrift.exe", createTime: 1, memoryMB: 6420, cpuPercent: 24.5, gpuPercent: 76.2, vramMB: 8940, status: "running", canTerminate: true),
             TVProcessItem(pid: 5210, name: "Discord.exe", createTime: 2, memoryMB: 540, cpuPercent: 2.1, gpuPercent: 1.4, vramMB: 210, status: "running", canTerminate: true),
             TVProcessItem(pid: 6320, name: "Spotify.exe", createTime: 3, memoryMB: 380, cpuPercent: 1.2, gpuPercent: 0.4, vramMB: 115, status: "running", canTerminate: true),
             TVProcessItem(pid: 8420, name: "sunshine.exe", createTime: 4, memoryMB: 290, cpuPercent: 3.4, gpuPercent: 4.8, vramMB: 340, status: "running", canTerminate: true),
@@ -498,7 +494,7 @@ final class OrbitTVViewModel: ObservableObject {
 
     func client(for pc: TVSavedPC? = nil) throws -> OrbitAPIClient {
         guard let target = pc ?? currentPC else {
-            throw OrbitError(message: "Pair your PC first in the My PCs tab.")
+            throw OrbitError(message: "Add your PC in Settings first.")
         }
         let token = readToken(for: target.id)
         return try OrbitAPIClient(
@@ -616,7 +612,7 @@ final class OrbitTVViewModel: ObservableObject {
             audioOutputs = []
             processes = []
             hasSyncedExtras = false
-            statusBanner = "Sync your PC from iPhone or pair in the My PCs tab"
+            statusBanner = "Import your PC from iPhone or add it in Settings"
             return
         }
         let start = Date()
@@ -646,7 +642,7 @@ final class OrbitTVViewModel: ObservableObject {
             audioOutputs = []
             processes = []
             hasSyncedExtras = false
-            statusBanner = (error as? OrbitError)?.message ?? "\(pc.name) is offline · Press Power On to send Wake-on-LAN"
+            statusBanner = (error as? OrbitError)?.message ?? "\(pc.name) isn't answering. Wake it, or check that Orbit PC Companion is running."
         }
     }
 
@@ -683,7 +679,7 @@ final class OrbitTVViewModel: ObservableObject {
 
         if isDemoMode {
             metrics.isOnline = true
-            statusBanner = "Preview Mode · Wake-on-LAN Magic Packet simulated"
+            statusBanner = "Demo mode: the sample PC is awake."
             return
         }
         guard let pc = currentPC else {
@@ -725,7 +721,7 @@ final class OrbitTVViewModel: ObservableObject {
                 sent = sent || (count == packet.count)
             }
         }
-        statusBanner = sent ? "Wake-on-LAN Magic Packet sent to \(pc.name) · waiting for PC to boot…" : "Could not send Wake packet"
+        statusBanner = sent ? "Waking \(pc.name)… it shows up here once Windows has started." : "Couldn't send the wake-up message."
     }
 
     /// The agent only knows the canonical identifiers; older TV builds used
@@ -740,7 +736,11 @@ final class OrbitTVViewModel: ObservableObject {
         let action = Self.actionAliases[rawAction] ?? rawAction
         let label = action.replacingOccurrences(of: "media_", with: "").replacingOccurrences(of: "_", with: " ").capitalized
         if isDemoMode {
-            if ["shutdown", "sleep", "restart"].contains(action) {
+            if let countdown = OrbitPowerCountdown(action: action, seconds: 30) {
+                // Like a real PC: Windows warns for 30 seconds, and Cancel stops it.
+                powerCountdown.set(countdown)
+                powerCancelError = nil
+            } else if action == "sleep" {
                 metrics.isOnline = false
             } else if action == "mute" {
                 metrics.isMuted.toggle()
@@ -748,7 +748,7 @@ final class OrbitTVViewModel: ObservableObject {
                 metrics.activeGame = nil
                 metrics.fps = nil
             }
-            statusBanner = "Preview Command Sent · \(label)"
+            statusBanner = "Demo mode: \(label) would run on the PC."
             return
         }
         do {
@@ -771,7 +771,12 @@ final class OrbitTVViewModel: ObservableObject {
 
     /// Stops Windows' countdown after Shut Down or Restart (`POST /api/power/cancel`).
     func cancelPowerCountdown() async {
-        guard !isCancellingPower, !isDemoMode, let pending = powerCountdown.running() else { return }
+        guard !isCancellingPower, let pending = powerCountdown.running() else { return }
+        if isDemoMode {
+            powerCountdown.set(nil)
+            statusBanner = pending.cancelledMessage
+            return
+        }
         isCancellingPower = true
         defer { isCancellingPower = false }
         do {
@@ -821,7 +826,7 @@ final class OrbitTVViewModel: ObservableObject {
         if isDemoMode {
             metrics.activeGame = game.title
             metrics.fps = 120
-            statusBanner = "Preview · Launched \(game.title) on PC"
+            statusBanner = "Demo mode: \(game.title) would start on the PC."
             return
         }
         if !metrics.isOnline {
@@ -1210,7 +1215,7 @@ final class OrbitTVViewModel: ObservableObject {
             activePairingTarget = nil
             pairingPIN = ""
             selectPC(profile)
-            selectedTab = 0
+            selectedTab = TVTab.pc.rawValue
         } catch {
             pairingErrorMessage = error.localizedDescription
         }

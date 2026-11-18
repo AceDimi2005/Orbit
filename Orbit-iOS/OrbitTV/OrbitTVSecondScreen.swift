@@ -2,7 +2,7 @@ import MoonlightCore
 import SwiftUI
 import UIKit
 
-// Second Screen on Apple TV (DESIGN F9, Orbit Pro, Labs): Controls › Second Screen. The PC gets a virtual display at
+// Second Screen on Apple TV (DESIGN F9, Orbit Pro, Labs): Play › Second Screen. The PC gets a virtual display at
 // the TV's output size (1080p or 4K) next to its monitor, and Orbit streams it here; the Siri Remote moves the PC's
 // pointer. Ending the stream (Menu) turns the virtual display off again. The session, the PC calls and every check
 // are shared with iPhone, iPad and Mac (`OrbitSecondScreenSession`, Shared/OrbitStreamDisplay*.swift); only the views
@@ -20,122 +20,81 @@ extension OrbitTVViewModel {
     }
 }
 
-struct TVLabsBadge: View {
-    var body: some View {
-        Text("LABS")
-            .font(.system(size: 13, weight: .heavy))
-            .tracking(1)
-            .foregroundStyle(Color.black.opacity(0.85))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(TVPalette.accent, in: Capsule())
-            .accessibilityLabel("Labs feature")
-    }
-}
+// MARK: - Play tab entry
 
-// MARK: - Controls tab entry
-
-/// The Controls tab's entry point. It also warns while the PC still has the second screen on although this Apple TV
-/// does not stream it (left on by a stream that ended without turning it off, or by another device): every stream from
-/// it then shows the extra display. Turn Off here is never Pro-gated: it only undoes Orbit's change.
+/// The Play tab's Second Screen card (in "Desktop & Sunshine apps"). It also warns while the PC still has the second
+/// screen on although this Apple TV does not stream it (left on by a stream that ended without turning it off, or by
+/// another device): every stream from it then shows the extra display. Turn Off is on the page and is never Pro-gated.
 struct TVSecondScreenCard: View {
     @EnvironmentObject var vm: OrbitTVViewModel
-    /// The Controls tab's Sunshine host: Turn Off closes a Desktop session left running with it.
+    /// The shared Sunshine host (kept for the left-on check's context).
     let host: MoonlightHostCoordinator
     var onOpen: () -> Void
     @ObservedObject private var session = OrbitSecondScreenSession.shared
+    @Environment(\.orbitPalette) private var palette
 
     private var context: OrbitStreamDisplayContext { vm.streamDisplayContext }
     private var pcID: String { context.pcID }
-    private var pcName: String { context.pcName }
     private var leftOn: Bool { session.isLeftOn(pcID) && (context.isOnline || context.isDemo) }
     private var stoppingHere: Bool {
         if case .stopping = session.phase, session.sessionPCID == pcID { return true }
         return false
     }
 
-    private var pill: (text: String, tint: Color)? {
-        if session.isStreaming { return ("ON", TVPalette.accent) }
-        if session.isBusy { return ("WORKING…", TVPalette.accent) }
-        if session.isActiveOnPC(pcID) { return (leftOn ? "STILL ON" : "ON", leftOn ? TVPalette.amber : TVPalette.accent) }
-        return nil
+    private var status: String {
+        if stoppingHere { return "Turning off…" }
+        if leftOn { return "Still on · open to turn it off" }
+        if session.isStreaming { return "On" }
+        if session.isBusy { return "Working…" }
+        if session.isActiveOnPC(pcID) { return "On" }
+        return "This Apple TV as an extra display"
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 24) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(leftOn ? TVPalette.amber.opacity(0.22) : Color.white.opacity(0.08))
-                    .frame(width: 76, height: 76)
-                Image(systemName: "rectangle.on.rectangle")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(leftOn ? TVPalette.amber : TVPalette.accent)
-            }
-            .accessibilityHidden(true)
-
+        Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 12) {
-                    Text("Use this Apple TV as a second screen")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(.white)
+                HStack(alignment: .top) {
+                    Image(systemName: "rectangle.on.rectangle")
+                        .font(.system(size: 56, weight: .regular))
+                        .foregroundStyle(palette.text2)
+                    Spacer()
+                    TVBadge("Labs")
+                }
+                Spacer(minLength: 0)
+                Text("Second Screen")
+                    .font(.headline)
+                    .foregroundStyle(palette.text1)
+                HStack(spacing: 10) {
+                    if leftOn || session.isStreaming || session.isActiveOnPC(pcID) {
+                        Circle().fill(leftOn ? palette.warning : palette.positive).frame(width: 12, height: 12)
+                    }
+                    Text(status)
                         .lineLimit(1)
-                    TVLabsBadge()
-                    if let pill { TVStatusPill(text: pill.text, tint: pill.tint) }
+                        .minimumScaleFactor(0.85)
                 }
-                if stoppingHere {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Turning off the second screen on \(session.sessionPCName)…")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                } else if leftOn {
-                    Text("Second Screen is still on for \(pcName). Until it's turned off, streams from \(pcName) show its extra virtual display, not the main monitor.")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(TVPalette.amber)
-                        .lineLimit(2)
-                    if let problem = session.problem, session.sessionPCID == nil || session.sessionPCID == pcID {
-                        Text("\(problem.title): \(problem.message)")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(TVPalette.amber)
-                            .lineLimit(2)
-                    }
-                } else {
-                    Text("Windows gets a new monitor next to its own, streamed here at the TV's size. The Siri Remote moves the PC's pointer. Orbit Pro.")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
+                .font(.callout)
+                .foregroundStyle(leftOn ? palette.warning : palette.text2)
             }
-
-            Spacer(minLength: 12)
-
-            if leftOn {
-                Button { session.stop(context: context, host: host) } label: { Label("Turn Off", systemImage: "power") }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.amber, isProminent: true))
-                    .disabled(!session.canTurnOff(pcID))
-                    .accessibilityHint("Turns the virtual display on \(pcName) off and puts Sunshine's display settings back")
-            }
-            Button(action: onOpen) { Label("Second Screen", systemImage: "rectangle.on.rectangle") }
-                .buttonStyle(TVActionPillStyle(tint: TVPalette.accent, isProminent: !leftOn))
-                .accessibilityHint("Use this Apple TV as a second screen for \(pcName) (Orbit Pro, Labs)")
+            .padding(28)
+            .frame(width: TVLayout.wide.width, height: TVLayout.wide.height, alignment: .topLeading)
+            .background(palette.surface2)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tvGlass(tint: leftOn ? TVPalette.amber : TVPalette.accent)
-        .focusSection()
+        .buttonStyle(.card)
+        .accessibilityLabel("Second Screen, Labs")
+        .accessibilityValue(status)
+        .accessibilityHint("Use this Apple TV as a second screen for \(context.pcName) (Orbit Pro)")
         .task(id: context.identity) { await session.checkIfLeftOn(context: context) }
     }
 }
 
 // MARK: - The page
 
-/// Requirements, side, Start / Turn Off. Presented full screen from the Controls tab: when the stream begins it closes
+/// Requirements, side, Start / Turn Off. Presented full screen from the shell: when the stream begins it closes
 /// (`onStreamBegan`) and the tab presents the stream once the page has gone.
 struct TVSecondScreenSheet: View {
     @EnvironmentObject var vm: OrbitTVViewModel
     @ObservedObject var host: MoonlightHostCoordinator
-    /// Closes the page and pairs Orbit with Sunshine on the Controls tab.
+    /// Closes the page and pairs Orbit with Sunshine.
     var onPair: () -> Void
     /// The second screen's stream was requested: close the page so the stream can show.
     var onStreamBegan: () -> Void
@@ -155,6 +114,7 @@ struct TVSecondScreenSheet: View {
     @State private var loginFailed = false
     @State private var quittingApp = false
     @FocusState fileprivate var readingHowItWorks: Bool
+    @Environment(\.orbitPalette) private var palette
 
     private var context: OrbitStreamDisplayContext { vm.streamDisplayContext }
     private var pcName: String { context.pcName }
@@ -171,7 +131,7 @@ struct TVSecondScreenSheet: View {
 
     var body: some View {
         ZStack {
-            TVPalette.background.ignoresSafeArea()
+            palette.bg0.ignoresSafeArea()
             if store.isProUnlocked {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
@@ -216,8 +176,8 @@ struct TVSecondScreenSheet: View {
         #if DEBUG
         .task { await TVSecondScreenSelfTest.run(sheet: self) }
         #endif
-        .sheet(isPresented: $showsPaywall) {
-            OrbitProUnlockView(accent: TVPalette.accent, reason: "Using this Apple TV as an extra display for your PC is part of Orbit Pro.") { showsPaywall = false }
+        .fullScreenCover(isPresented: $showsPaywall) {
+            OrbitProUnlockView(accent: palette.accent, reason: "Using this Apple TV as an extra display for your PC is part of Orbit Pro.") { showsPaywall = false }
         }
         .confirmationDialog("Turn off the second screen?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Turn Off", role: .destructive) { session.stop(context: context, host: host) }
@@ -248,17 +208,17 @@ struct TVSecondScreenSheet: View {
     // MARK: Header
 
     private var statusText: (text: String, tint: Color) {
-        if !sessionIsHere { return ("Running for \(session.sessionPCName)", TVPalette.amber) }
+        if !sessionIsHere { return ("Running for \(session.sessionPCName)", palette.warning) }
         switch session.phase {
-        case .preparing, .waitingForSunshine: return ("Starting…", TVPalette.accent)
-        case .stopping: return ("Turning off…", TVPalette.amber)
-        case .streaming: return ("Streaming", TVPalette.accent)
+        case .preparing, .waitingForSunshine: return ("Starting…", palette.accentText)
+        case .stopping: return ("Turning off…", palette.warning)
+        case .streaming: return ("Streaming", palette.accentText)
         case .idle: break
         }
-        if vm.isDemoMode { return ("Demo", TVPalette.amber) }
-        if !context.hasPC { return ("No PC", Color.secondary) }
-        if !vm.metrics.isOnline { return ("PC offline", TVPalette.amber) }
-        return isActiveOnPC ? ("On", TVPalette.accent) : ("Off", Color.secondary)
+        if vm.isDemoMode { return ("Demo", palette.warning) }
+        if !context.hasPC { return ("No PC", palette.text3) }
+        if !vm.metrics.isOnline { return ("PC offline", palette.warning) }
+        return isActiveOnPC ? ("On", palette.accentText) : ("Off", palette.text3)
     }
 
     private var header: some View {
@@ -266,23 +226,23 @@ struct TVSecondScreenSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 14) {
                     Text("Second Screen")
-                        .font(.system(size: 44, weight: .bold))
-                        .foregroundStyle(.white)
-                    TVLabsBadge()
-                    TVStatusPill(text: statusText.text, tint: statusText.tint)
+                        .font(.title2.bold())
+                        .foregroundStyle(palette.text1)
+                    TVBadge("Labs")
+                    TVStatusLabel(text: statusText.text, tint: statusText.tint)
                 }
                 Text("This Apple TV as an extra display for \(pcName). Windows sees a new monitor next to its own and Orbit streams it here.")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 20)
             if session.isRefreshing { ProgressView() }
             Button { Task { await reload(force: true) } } label: { Label("Check Again", systemImage: "arrow.clockwise") }
-                .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
+                .buttonStyle(.bordered)
                 .disabled(session.isRefreshing)
             Button(action: onClose) { Label("Done", systemImage: "checkmark") }
-                .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
+                .buttonStyle(.bordered)
         }
         .focusSection()
     }
@@ -292,24 +252,22 @@ struct TVSecondScreenSheet: View {
     @ViewBuilder
     private var messages: some View {
         if let problem = session.problem, sessionIsHere {
-            messageCard(problem.title, problem.message, icon: "exclamationmark.triangle.fill", tint: TVPalette.amber)
+            messageCard(problem.title, problem.message, icon: "exclamationmark.triangle.fill", tint: palette.warning)
         }
         if let notice = session.notice, sessionIsHere {
-            messageCard(notice.title, notice.message, icon: notice.symbol, tint: notice.kind == .demo ? TVPalette.amber : TVPalette.accent)
+            messageCard(notice.title, notice.message, icon: notice.symbol, tint: notice.kind == .demo ? palette.warning : palette.accentText)
         }
         if let hint = session.placementHint, sessionIsHere, isActiveOnPC || session.isStreaming {
-            messageCard("Put it on the \(status?.secondScreen.position ?? position.rawValue)", hint, icon: "arrow.left.and.right.square", tint: TVPalette.accent)
+            messageCard("Put it on the \(status?.secondScreen.position ?? position.rawValue)", hint, icon: "arrow.left.and.right.square", tint: palette.accentText)
         }
         // Once, from the first start: Windows sizes text for a desktop monitor on the new display.
         if !scaleTipDismissed, sessionIsHere, session.isStarting || session.isStreaming || isActiveOnPC {
             VStack(alignment: .leading, spacing: 12) {
-                messageRow("Text too small?", OrbitSecondScreenScaleTip.message(device: "this Apple TV"), icon: "textformat.size", tint: TVPalette.accent)
+                messageRow("Text too small?", OrbitSecondScreenScaleTip.message(device: "this Apple TV"), icon: "textformat.size", tint: palette.accentText)
                 Button { scaleTipDismissed = true } label: { Text("Got It") }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
+                    .buttonStyle(.bordered)
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tvGlass(tint: TVPalette.accent)
+            .tvSurface()
             .focusSection()
         }
     }
@@ -318,27 +276,25 @@ struct TVSecondScreenSheet: View {
     private var availabilityNotice: some View {
         if !context.hasPC {
             // Nothing to check yet: without a paired PC the session only knows that it is "offline".
-            messageCard("Pair a PC first", "Pair your PC in My PCs, or sync it from your iPhone, then come back to use this Apple TV as its second screen.",
-                        icon: "desktopcomputer", tint: TVPalette.amber)
+            messageCard("Pair a PC first", "Add your PC in Settings, or import it from your iPhone, then come back to use this Apple TV as its second screen.",
+                        icon: "desktopcomputer", tint: palette.warning)
         } else {
             switch session.availability {
             case .offline:
-                messageCard("\(pcName) is offline", "Wake it or connect to it to use this Apple TV as its second screen.", icon: "wifi.slash", tint: TVPalette.amber)
+                messageCard("\(pcName) is offline", "Wake it or connect to it to use this Apple TV as its second screen.", icon: "wifi.slash", tint: palette.warning)
             case .olderAgent:
                 messageCard("Update Orbit PC Companion", "The companion on \(pcName) doesn't support Second Screen yet. \(OrbitStreamDisplayErrors.updateHint)",
-                            icon: "arrow.down.circle.fill", tint: TVPalette.amber)
+                            icon: "arrow.down.circle.fill", tint: palette.warning)
             case .failed(let problem):
-                messageCard(problem.title, problem.message, icon: "exclamationmark.triangle.fill", tint: TVPalette.amber)
+                messageCard(problem.title, problem.message, icon: "exclamationmark.triangle.fill", tint: palette.warning)
             case .unknown, .checking:
                 HStack(spacing: 16) {
                     ProgressView()
-                    Text("Checking \(pcName)…").font(.system(size: 19, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Checking \(pcName)…").font(.callout).foregroundStyle(palette.text2)
                 }
-                .padding(22)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .tvGlass()
+                .tvSurface()
             case .demo:
-                messageCard("Demo mode", "This is a sample PC. Pair your own PC to use this Apple TV as its second screen.", icon: "sparkles", tint: TVPalette.amber)
+                messageCard("Demo mode", "This is a sample PC. Pair your own PC to use this Apple TV as its second screen.", icon: "info.circle", tint: palette.text2)
             case .available:
                 EmptyView()
             }
@@ -348,13 +304,13 @@ struct TVSecondScreenSheet: View {
     private func messageRow(_ title: String, _ text: String, icon: String, tint: Color) -> some View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: icon)
-                .font(.system(size: 24, weight: .semibold))
+                .font(.title3)
                 .foregroundStyle(tint)
                 .frame(width: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
-                Text(text).font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.callout.weight(.semibold)).foregroundStyle(palette.text1)
+                Text(text).font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -363,9 +319,7 @@ struct TVSecondScreenSheet: View {
 
     private func messageCard(_ title: String, _ text: String, icon: String, tint: Color) -> some View {
         messageRow(title, text, icon: icon, tint: tint)
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .tvGlass(tint: tint)
+            .tvSurface()
     }
 
     // MARK: Action
@@ -386,60 +340,58 @@ struct TVSecondScreenSheet: View {
                 TVDisplayWorkRow(title: text, detail: "Sunshine restarts on the PC to put its display settings back.")
             default:
                 if isActiveOnPC && sessionIsHere {
-                    Text("The second screen is on").font(.system(size: 24, weight: .bold)).foregroundStyle(.white)
+                    Text("The second screen is on").font(.headline).foregroundStyle(palette.text1)
                     Text(session.isStreaming
                          ? "It is streaming to this Apple TV. Press Menu on the Siri Remote during the stream to stop it."
                          : "\(pcName) still has the virtual display. Show it here again, or turn it off so Sunshine \(status?.fill.enabled == true ? "goes back to Fill Screen" : "streams the main monitor").")
-                        .font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 18) {
                         if !session.isStreaming {
                             Button { start() } label: { Label("Show It Here", systemImage: "play.fill") }
-                                .buttonStyle(TVActionPillStyle(tint: TVPalette.accent, isProminent: true))
+                                .tvPrimaryButton()
                                 .disabled(startBlocker != nil)
                                 .prefersDefaultFocus(true, in: focusSpace)
                         }
                         Button { confirmStop = true } label: { Label("Turn Off", systemImage: "power") }
-                            .buttonStyle(TVActionPillStyle(tint: TVPalette.amber))
+                            .buttonStyle(.bordered)
                             .disabled(!session.canTurnOff(context.pcID))
                     }
                     if let startBlocker, !session.isStreaming {
-                        Text(startBlocker).font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(startBlocker).font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     Button { start() } label: { Label("Start Second Screen", systemImage: "rectangle.on.rectangle") }
-                        .buttonStyle(TVActionPillStyle(tint: TVPalette.accent, isProminent: true))
+                        .tvPrimaryButton()
                         .disabled(startBlocker != nil || session.isBusy)
                         .prefersDefaultFocus(true, in: focusSpace)
                         .accessibilityHint(startBlocker ?? "Turns on the virtual display on \(pcName) and streams it here")
                     Text(startBlocker ?? "Orbit turns on the virtual display, Sunshine restarts once, then the stream opens here. Press Menu during the stream to turn it off again.")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(startBlocker == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(TVPalette.amber))
+                        .font(.callout)
+                        .foregroundStyle(startBlocker == nil ? palette.text2 : palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tvGlass(tint: TVPalette.accent, elevated: true)
+        .tvSurface()
     }
 
     // MARK: Side
 
     private var positionCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("WHERE IT GOES").font(.system(size: 15, weight: .bold)).tracking(1.4).foregroundStyle(TVPalette.accent)
+            Text("Where it goes").font(.headline).foregroundStyle(palette.text1)
             HStack(spacing: 16) {
                 ForEach(OrbitSecondScreenPosition.allCases) { side in
                     Button { choose(side) } label: {
                         Label(side.title, systemImage: side == position ? "checkmark.circle.fill" : (side == .left ? "arrow.left" : "arrow.right"))
                     }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.accent, isProminent: side == position))
+                    .buttonStyle(.bordered)
                     .disabled(session.isBusy || session.isMoving || !sessionIsHere)
                     .accessibilityAddTraits(side == position ? .isSelected : [])
                 }
                 if session.isMoving {
                     ProgressView()
-                    Text("Moving it…").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Moving it…").font(.callout).foregroundStyle(palette.text2)
                 }
             }
             .accessibilityLabel("Side of the PC's main monitor")
@@ -452,36 +404,34 @@ struct TVSecondScreenSheet: View {
             .accessibilityLabel("This Apple TV sits to the \(position.rawValue) of \(pcName)'s main monitor")
 
             Text("Windows puts the virtual display to the \(position.rawValue) of its main monitor: move the pointer past that edge to reach it. You can change the side while it's on.")
-                .font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
             Text("Size: \(target.size.description) at \(refreshRate) Hz, this Apple TV's output.")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(.secondary)
+                .font(.callout.weight(.semibold)).foregroundStyle(palette.text2)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tvGlass()
+        .tvSurface()
     }
 
     private var monitorTile: some View {
         VStack(spacing: 6) {
-            Image(systemName: "display").font(.system(size: 34))
-            Text(pcName).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+            Image(systemName: "display").font(.system(size: 48))
+            Text(pcName).font(.callout.weight(.semibold)).lineLimit(1)
         }
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(palette.text2)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(palette.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var tvTile: some View {
         VStack(spacing: 6) {
-            Image(systemName: "appletv").font(.system(size: 34))
-            Text("This Apple TV").font(.system(size: 15, weight: .semibold))
+            Image(systemName: "appletv").font(.system(size: 48))
+            Text("This Apple TV").font(.callout.weight(.semibold))
         }
-        .foregroundStyle(TVPalette.accent)
+        .foregroundStyle(palette.accentText)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
-        .background(TVPalette.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(TVPalette.accent.opacity(0.35), lineWidth: 1))
+        .background(palette.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.accentText.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: Requirements
@@ -492,13 +442,13 @@ struct TVSecondScreenSheet: View {
 
     private var requirementsCard: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("WHAT IT NEEDS").font(.system(size: 15, weight: .bold)).tracking(1.4).foregroundStyle(TVPalette.accent)
+            Text("What it needs").font(.headline).foregroundStyle(palette.text1)
             ForEach(hostChecks) { check in
                 VStack(alignment: .leading, spacing: 10) {
                     TVDisplayCheckRow(check: check)
                     if check.kind == .pairing, check.state == .missing {
                         Button(action: onPair) { Label("Pair with Sunshine", systemImage: "link") }
-                            .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
+                            .buttonStyle(.bordered)
                             .disabled(!vm.metrics.isOnline || !host.reachable)
                     }
                 }
@@ -516,13 +466,11 @@ struct TVSecondScreenSheet: View {
                 }
             }
             if let loginMessage {
-                Text(loginMessage).font(.system(size: 16, weight: .medium)).foregroundStyle(loginFailed ? TVPalette.amber : TVPalette.accent)
+                Text(loginMessage).font(.callout).foregroundStyle(loginFailed ? palette.warning : palette.accentText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tvGlass()
+        .tvSurface()
     }
 
     @ViewBuilder
@@ -542,19 +490,19 @@ struct TVSecondScreenSheet: View {
             } label: {
                 Label(session.isStartingSunshine ? "Starting Sunshine…" : "Start Sunshine on \(pcName)", systemImage: "play.circle.fill")
             }
-            .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
+            .buttonStyle(.bordered)
             .disabled(session.isStartingSunshine)
         case .driver where check.state != .done && status.offersInstallCommand:
             VStack(alignment: .leading, spacing: 8) {
                 Text(status.driverInstallCommand)
-                    .font(.system(size: 17, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(palette.text1)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityLabel("Install command: \(status.driverInstallCommand)")
                 Text("On the PC, Orbit PC Companion's tray menu (Set up full-screen streaming…) copies this command for you.")
-                    .font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 42)
         case .idle where status.appRunning == true && status.streamActive != true && host.isPaired:
@@ -569,7 +517,7 @@ struct TVSecondScreenSheet: View {
             } label: {
                 Label(quittingApp ? "Quitting…" : "Quit \(host.runningAppTitle ?? "the app") in Sunshine", systemImage: "stop.fill")
             }
-            .buttonStyle(TVActionPillStyle(tint: TVPalette.amber))
+            .buttonStyle(.bordered)
             .disabled(quittingApp)
         default:
             EmptyView()
@@ -580,7 +528,7 @@ struct TVSecondScreenSheet: View {
 
     private var howItWorksCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("HOW IT WORKS").font(.system(size: 15, weight: .bold)).tracking(1.4).foregroundStyle(TVPalette.accent)
+            Text("How it works").font(.headline).foregroundStyle(palette.text1)
             bullet("display.2", "Orbit adds a virtual display (the free Virtual Display Driver) at this Apple TV's output size and has Sunshine stream it, so it fills the TV.")
             bullet("appletvremote.gen4.fill", "The Siri Remote's touch surface moves the PC's pointer and a click selects; Play/Pause right-clicks. Game controllers paired with the Apple TV work too.")
             bullet("speaker.wave.2", "Sound keeps playing on \(pcName), as with any other monitor; this Apple TV stays quiet.")
@@ -591,27 +539,25 @@ struct TVSecondScreenSheet: View {
                    : "Labs: this relies on the driver and on Sunshine switching displays, which can behave differently on some PCs. Orbit saves Sunshine's display settings before changing them, so they can always be put back.")
             if canUndo {
                 Button { confirmRevert = true } label: { Label("Undo Orbit's Changes…", systemImage: "arrow.uturn.backward") }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.amber))
+                    .buttonStyle(.bordered)
                     .disabled(session.isBusy)
                     .accessibilityHint("Turns Fill Screen and the second screen off and puts Sunshine's display settings back")
                     .padding(.top, 4)
             }
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tvGlass()
+        .tvSurface()
         // Without its Undo button nothing here takes focus, so the remote could never scroll down to the last lines:
         // the card itself takes focus then, with an outline.
         .focusable(!canUndo)
         .focused($readingHowItWorks)
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .strokeBorder(TVPalette.accent, lineWidth: readingHowItWorks && !canUndo ? 3 : 0))
+            .strokeBorder(palette.text1, lineWidth: readingHowItWorks && !canUndo ? 3 : 0))
     }
 
     private func bullet(_ icon: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(TVPalette.accent).frame(width: 28).accessibilityHidden(true)
-            Text(text).font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: icon).font(.callout.weight(.semibold)).foregroundStyle(palette.accentText).frame(width: 28).accessibilityHidden(true)
+            Text(text).font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -620,23 +566,21 @@ struct TVSecondScreenSheet: View {
     private var lockedPage: some View {
         VStack(spacing: 24) {
             Image(systemName: "lock.fill")
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(TVPalette.amber)
-                .frame(width: 104, height: 104)
-                .background(TVPalette.amber.opacity(0.14), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .font(.system(size: 64, weight: .light))
+                .foregroundStyle(palette.text3)
             HStack(spacing: 14) {
-                Text("Second Screen").font(.system(size: 44, weight: .bold)).foregroundStyle(.white)
-                TVLabsBadge()
+                Text("Second Screen").font(.title2.bold()).foregroundStyle(palette.text1)
+                TVBadge("Labs")
             }
             Text("Using this Apple TV as an extra display for your PC is part of Orbit Pro.")
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(palette.text2)
                 .multilineTextAlignment(.center)
             HStack(spacing: 20) {
                 Button { showsPaywall = true } label: { Label("Unlock with Orbit Pro", systemImage: "crown.fill") }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.amber, isProminent: true))
+                    .tvPrimaryButton()
                 Button(action: onClose) { Text("Close") }
-                    .buttonStyle(TVActionPillStyle(tint: TVPalette.accent))
+                    .buttonStyle(.bordered)
             }
             .focusSection()
         }
@@ -678,27 +622,28 @@ struct TVSecondScreenSheet: View {
 
 /// One requirement with its state icon, in the TV's type sizes.
 private struct TVDisplayCheckRow: View {
+    @Environment(\.orbitPalette) private var palette
     let check: OrbitDisplayCheck
 
     private var icon: (name: String, tint: Color) {
         switch check.state {
-        case .done: return ("checkmark.circle.fill", TVPalette.accent)
-        case .missing: return ("exclamationmark.circle.fill", TVPalette.amber)
-        case .unknown: return ("questionmark.circle", Color.secondary)
+        case .done: return ("checkmark.circle.fill", palette.accentText)
+        case .missing: return ("exclamationmark.circle.fill", palette.warning)
+        case .unknown: return ("questionmark.circle", palette.text3)
         }
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: icon.name)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.headline)
                 .foregroundStyle(icon.tint)
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(check.title).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                Text(check.title).font(.callout.weight(.semibold)).foregroundStyle(palette.text1)
                 if let detail = check.detail {
-                    Text(detail).font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
@@ -711,6 +656,7 @@ private struct TVDisplayCheckRow: View {
 
 /// "Approve the Windows PowerShell prompt on your PC" and the other waits, while the PC works.
 private struct TVDisplayWorkRow: View {
+    @Environment(\.orbitPalette) private var palette
     let title: String
     var waitsForPrompt = false
     var detail: String?
@@ -719,16 +665,16 @@ private struct TVDisplayWorkRow: View {
         HStack(alignment: .top, spacing: 18) {
             ProgressView().padding(.top, 2)
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                Text(title).font(.headline).foregroundStyle(palette.text1)
                 if waitsForPrompt {
                     Text("Approve the Windows PowerShell prompt on your PC.")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(TVPalette.amber)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(palette.warning)
                     Text("Windows may ask once for administrator permission to add a screen size. Approve it within a minute; if you decline or nobody answers, nothing changes.")
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
                 }
                 if let detail {
-                    Text(detail).font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -738,6 +684,7 @@ private struct TVDisplayWorkRow: View {
 
 /// Saves Sunshine's web UI login on the PC (the route pairing uses). Each field opens the TV keyboard.
 private struct TVSunshineLoginForm: View {
+    @Environment(\.orbitPalette) private var palette
     var pcName: String
     var isSaving: Bool
     var onSave: (_ username: String, _ password: String) async -> Bool
@@ -760,10 +707,10 @@ private struct TVSunshineLoginForm: View {
             } label: {
                 Label(isSaving ? "Saving…" : "Save on \(pcName)", systemImage: "checkmark")
             }
-            .buttonStyle(TVActionPillStyle(tint: TVPalette.accent, isProminent: true))
+            .tvPrimaryButton()
             .disabled(!canSave)
             Text("The login you use for Sunshine's web UI on the PC. It is stored on the PC next to Orbit's token, never on this Apple TV.")
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: 700, alignment: .leading)
         .padding(.leading, 42)
@@ -774,8 +721,8 @@ private struct TVSunshineLoginForm: View {
 #if DEBUG
 /// Second Screen without a remote, for the headless tvOS Simulator (Debug builds only).
 ///
-/// `ORBIT_TV_SECOND_SCREEN=1` (as `SIMCTL_CHILD_ORBIT_TV_SECOND_SCREEN` with `xcrun simctl launch`) opens Controls ›
-/// Second Screen; `card` instead scrolls the Controls tab to its Second Screen card. `ORBIT_SELFTEST_ACTION=` runs steps
+/// `ORBIT_TV_SECOND_SCREEN=1` (as `SIMCTL_CHILD_ORBIT_TV_SECOND_SCREEN` with `xcrun simctl launch`) opens Play ›
+/// Second Screen; `card` instead shows the Play tab with its Second Screen card. `ORBIT_SELFTEST_ACTION=` runs steps
 /// in order, 4 s apart, and prints the session's state after each: `start` (as Start does), `off` (Turn Off), `revert`
 /// (Undo Orbit's Changes), `refresh` (Check Again), `left` / `right` (the side), `login` (saves `ORBIT_SELFTEST_LOGIN`,
 /// "user:password", on the PC), `tip` (Got It on the text-size tip), `how` (focus on How it works, which scrolls there). `-orbit.pro.debugOverride "<true/>"` unlocks Orbit Pro.
