@@ -537,7 +537,7 @@ struct MacSessionsView: View {
 
     private func chart(_ points: [MacSessionsChartPoint], hovered: MacSessionsChartPoint?) -> some View {
         let metric = selectedMetric
-        let areaFill = LinearGradient(colors: [metric.color.opacity(0.34), metric.color.opacity(0.02)], startPoint: .top, endPoint: .bottom)
+        let areaFill = metric.color.opacity(0.16)
         let strokeStyle = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
         return Chart {
             ForEach(points) { point in

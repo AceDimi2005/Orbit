@@ -543,7 +543,7 @@ struct MacSecondScreenSheet: View {
 
     private func bullet(_ icon: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(theme.accent).frame(width: 20).accessibilityHidden(true)
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20).accessibilityHidden(true)
             Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -690,7 +690,7 @@ private struct MacProcessesMeter: View {
                 Capsule().fill(Color.white.opacity(0.08))
                 if let fraction {
                     Capsule()
-                        .fill(LinearGradient(colors: [tint.opacity(0.7), tint], startPoint: .leading, endPoint: .trailing))
+                        .fill(tint)
                         .frame(width: max(3, geometry.size.width * min(1, max(0, fraction))))
                 }
             }

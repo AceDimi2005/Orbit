@@ -1021,7 +1021,7 @@ private struct MacFilesLocationTile: View {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.07))
-                            Capsule().fill(LinearGradient(colors: [tint.opacity(0.7), tint], startPoint: .leading, endPoint: .trailing))
+                            Capsule().fill(tint)
                                 .frame(width: max(4, geometry.size.width * CGFloat(usage.fraction)))
                         }
                     }

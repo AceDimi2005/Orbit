@@ -678,21 +678,19 @@ fileprivate struct MacPreviewPlayButton: View {
     var tint: Color
     var action: () -> Void
     @State private var hovered = false
-    @AppStorage("mac.reduceGlow") private var reduceGlow = false
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [tint, tint.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().strokeBorder(.white.opacity(0.28), lineWidth: 1)
+                Circle().fill(palette.primaryFill)
                 Image(systemName: "play.fill")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.85))
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(palette.onPrimary)
                     .offset(x: 3)
             }
-            .frame(width: 84, height: 84)
-            .shadow(color: reduceGlow ? .clear : tint.opacity(hovered ? 0.6 : 0.35), radius: hovered ? 26 : 16, y: 6)
-            .scaleEffect(hovered ? 1.06 : 1)
+            .frame(width: 72, height: 72)
+            .opacity(hovered ? 0.9 : 1)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)

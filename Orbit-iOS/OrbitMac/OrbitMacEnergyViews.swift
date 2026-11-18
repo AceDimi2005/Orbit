@@ -592,8 +592,10 @@ struct MacMonthlySummarySheet: View {
                 Text(summary.monthID?.title() ?? summary.month)
                     .font(.orbitSubheadStrong).foregroundStyle(.secondary)
                 Text(OrbitEnergyFormat.duration(summary.playSeconds))
-                    .font(.system(size: 46, weight: .heavy, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [.white, theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .accessibilityLabel(OrbitEnergyFormat.spokenDuration(summary.playSeconds))
                 Text("of play").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             }
@@ -610,12 +612,11 @@ struct MacMonthlySummarySheet: View {
 
     private func heroStat(_ value: String, _ label: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: icon).foregroundStyle(theme.accent).accessibilityHidden(true)
-            Text(value).font(.title2.weight(.bold)).monospacedDigit()
+            Text(value).font(.system(.title2, design: .rounded).weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .padding(12)
-        .frame(width: 110, alignment: .leading)
+        .frame(minWidth: 110, alignment: .leading)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }
