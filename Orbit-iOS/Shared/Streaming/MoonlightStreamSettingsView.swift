@@ -273,6 +273,8 @@ struct MoonlightStreamSettingsView: View {
     /// The selected PC: with it, Fill shows the PC's readiness and can set the PC up (agents with the
     /// `streamDisplay` feature). Without it, the setup page only lists the steps.
     var displaySetup: OrbitStreamDisplayContext? = nil
+    /// False inside the Mac's Settings window (a tab, not a sheet): no Done button.
+    var showsDone = true
     var onDone: () -> Void
     @StateObject private var fillSetup = OrbitFillScreenSetupModel()
     /// The Fill setup page is open (its Sunshine login form takes Return on the Mac).
@@ -334,7 +336,9 @@ struct MoonlightStreamSettingsView: View {
                 #if os(macOS)
                 // A sheet's confirmation button takes Return before a text field does: on the Fill setup page,
                 // Done steps aside so Return in the Sunshine login form saves the login instead of closing the sheet.
-                if fillPageOpen {
+                if !showsDone {
+                    ToolbarItem(placement: .automatic) { EmptyView() }
+                } else if fillPageOpen {
                     ToolbarItem(placement: .cancellationAction) { Button("Done") { onDone() } }
                 } else {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { onDone() } }
@@ -346,7 +350,7 @@ struct MoonlightStreamSettingsView: View {
         }
         .tint(accent)
         #if os(macOS)
-        .frame(minWidth: 520, minHeight: 620)
+        .frame(minWidth: 520, minHeight: showsDone ? 620 : 420)
         #endif
         .task(id: fillSetupKey) {
             // Read the PC's readiness once Fill is chosen (and again for another PC).

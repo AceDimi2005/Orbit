@@ -18,6 +18,10 @@ struct MacPCsView: View {
     @State private var forgetTarget: MacSavedPC?
     @State private var lastPairingTarget: MacDiscoveredPC?
     @State private var showsProPaywall = false
+    /// Shown after the sections (Settings › PCs puts the PC Companion card here).
+    var footer: AnyView? = nil
+
+    init(footer: AnyView? = nil) { self.footer = footer }
 
     private var cardColumns: [GridItem] { [GridItem(.adaptive(minimum: 360, maximum: 620), spacing: 12, alignment: .top)] }
 
@@ -38,6 +42,7 @@ struct MacPCsView: View {
                 manualSection
                 iPhoneSection
                 demoSection
+                if let footer { footer }
             }
         }
         .onAppear {
