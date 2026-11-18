@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A20000000000000000000140 /* PCFolderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000150 /* PCFolderView.swift */; };
+		A2000000000000000000013F /* PCFilesComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014F /* PCFilesComponents.swift */; };
+		A2000000000000000000013E /* PCFilesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014E /* PCFilesStore.swift */; };
+		A2000000000000000000013D /* PCFilesModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014D /* PCFilesModels.swift */; };
 		A2000000000000000000013C /* ReadingsEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014C /* ReadingsEditorView.swift */; };
 		A2000000000000000000013B /* MetricDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014B /* MetricDetailSheet.swift */; };
 		A2000000000000000000013A /* ReadingsGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014A /* ReadingsGrid.swift */; };
@@ -337,6 +341,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000150 /* PCFolderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFolderView.swift; sourceTree = "<group>"; };
+		B2000000000000000000014F /* PCFilesComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesComponents.swift; sourceTree = "<group>"; };
+		B2000000000000000000014E /* PCFilesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesStore.swift; sourceTree = "<group>"; };
+		B2000000000000000000014D /* PCFilesModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesModels.swift; sourceTree = "<group>"; };
 		B2000000000000000000014C /* ReadingsEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingsEditorView.swift; sourceTree = "<group>"; };
 		B2000000000000000000014B /* MetricDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDetailSheet.swift; sourceTree = "<group>"; };
 		B2000000000000000000014A /* ReadingsGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingsGrid.swift; sourceTree = "<group>"; };
@@ -582,6 +590,17 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C20000000000000000000104 /* Files */ = {
+			isa = PBXGroup;
+			children = (
+				B2000000000000000000014D /* PCFilesModels.swift */,
+				B2000000000000000000014E /* PCFilesStore.swift */,
+				B2000000000000000000014F /* PCFilesComponents.swift */,
+				B20000000000000000000150 /* PCFolderView.swift */,
+			);
+			path = Files;
+			sourceTree = "<group>";
+		};
 		C20000000000000000000103 /* Power */ = {
 			isa = PBXGroup;
 			children = (
@@ -693,6 +712,7 @@
 				C20000000000000000000101 /* PC */,
 				C20000000000000000000102 /* Play */,
 				C20000000000000000000103 /* Power */,
+				C20000000000000000000104 /* Files */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -1159,6 +1179,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A20000000000000000000140 /* PCFolderView.swift in Sources */,
+				A2000000000000000000013F /* PCFilesComponents.swift in Sources */,
+				A2000000000000000000013E /* PCFilesStore.swift in Sources */,
+				A2000000000000000000013D /* PCFilesModels.swift in Sources */,
 				A2000000000000000000013C /* ReadingsEditorView.swift in Sources */,
 				A2000000000000000000013B /* MetricDetailSheet.swift in Sources */,
 				A2000000000000000000013A /* ReadingsGrid.swift in Sources */,
