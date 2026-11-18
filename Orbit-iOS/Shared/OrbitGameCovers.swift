@@ -36,6 +36,9 @@ final class OrbitGameCoverStore: ObservableObject {
 
     func image(for game: OrbitLibraryGame) -> OrbitAppIconImage? { images[key(game)] }
 
+    /// Demo mode's library (scope "demo"): its fictional games have no art, so the views draw generated covers.
+    var showsGeneratedArt: Bool { scope == "demo" }
+
     /// Whether this game has a cover to try at all (so the card knows to wait rather than show its fallback art).
     static func hasCoverSource(_ game: OrbitLibraryGame) -> Bool {
         game.coverID.map(OrbitGameLibraryAPI.isValidCoverID) == true || game.publicCoverURL != nil

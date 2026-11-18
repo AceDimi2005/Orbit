@@ -606,7 +606,7 @@ final class OrbitViewModel: ObservableObject {
         if importCloudProfiles() > 0 { OrbitWatchBridge.shared.pushStateToWatch(force: true) }
     }
     private static var demoGames: [SunshineGame] {
-        [SunshineGame(id: "demo", title: "Example game", genre: "Simulated preview", iconSymbol: "gamecontroller.fill", accentHex: "5EDBD5")]
+        [SunshineGame(id: "demo", title: "Neon Drift", genre: "Simulated preview", iconSymbol: "gamecontroller.fill", accentHex: "5EDBD5")]
     }
     func resetConnection() {
         generation += 1

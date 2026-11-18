@@ -73,6 +73,7 @@ struct DisplayModeView: View {
                 Button { Task { await model.refresh(vm.companionClient) } } label: {
                     if model.isLoading || model.switching != nil { ProgressView() } else { Label("Refresh displays", systemImage: "arrow.clockwise") }
                 }
+                .orbitToolbarIcon()
                 .disabled(model.isLoading || model.switching != nil || !canUsePC)
             }
         }

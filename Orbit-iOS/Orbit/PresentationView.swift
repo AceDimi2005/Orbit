@@ -75,8 +75,7 @@ final class OrbitPresentationStore: ObservableObject {
     private var unansweredReads = 0
     /// One pinned client per PC connection, so the once-a-second read reuses its TLS session.
     private var link: OrbitPCLink?
-    /// Presentation screens on screen (the Tools tile and the Remote menu each push one, `orbit://presentation`
-    /// opens one full screen).
+    /// Presentation screens on screen (Remote › Slides pushes one, `orbit://presentation` opens one full screen).
     private var visibleViews = 0
     private var holdsIdleTimer = false
     /// When the last read finished; with two screens polling (`orbit://presentation` over a pushed one) they
@@ -758,6 +757,7 @@ struct PresentationView: View {
                 } label: {
                     Image(systemName: "info.circle")
                 }
+                .orbitToolbarIcon()
                 .accessibilityLabel("How Orbit controls the slides")
             }
         }
@@ -1082,11 +1082,11 @@ struct PresentationView: View {
             OrbitNotice(title: "Encrypted connection needed", message: OrbitPresentationText.needsEncryption, icon: "lock.shield.fill", tint: .orange)
         case .olderAgent(let version):
             OrbitNotice(title: "Update the Orbit agent",
-                        message: "Presentation remote needs a newer Orbit agent on your PC\(version.map { " (this one is \($0))" } ?? ""). Update it from Settings → PC Companion, then come back.",
+                        message: "Presentation remote needs a newer Orbit agent on your PC\(version.map { " (this one is \($0))" } ?? ""). Update it in Settings › PCs, then come back.",
                         icon: "arrow.down.circle.fill", tint: .orange)
         case .notPaired:
             OrbitEmptyState(icon: "desktopcomputer", title: "Pair a PC first",
-                            message: "The presentation remote controls slides on your Windows PC. Pair it from the Tools tab, or try Demo Mode in Settings.",
+                            message: "The presentation remote controls slides on your Windows PC. Pair it from the PC tab, or try the demo in Settings › General.",
                             tint: theme.accent)
                 .liquidGlass(cornerRadius: 22, tint: theme.accent)
         case .failed(let message):

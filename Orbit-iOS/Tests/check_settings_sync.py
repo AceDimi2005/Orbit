@@ -45,8 +45,8 @@ for target in ("Orbit", "OrbitMac"):
 for target in ("Orbit", "OrbitMac", "OrbitTV"):
     assert "OrbitPCSync.swift in Sources" in phases[target], f"OrbitPCSync.swift is not in {target}"
 
-ios = (APP / "Orbit/ContentView.swift").read_text()
-assert "Sync with iCloud" in ios and "vm.setCloudSync" in ios, "the iPhone/iPad Settings switch is missing"
+ios = (APP / "Orbit/Settings/GeneralSettingsView.swift").read_text()
+assert "Sync with iCloud" in ios and "vm.setCloudSync" in ios, "the iPhone/iPad Settings › General switch is missing"
 assert "OrbitSettingsSync.shared.startOnIPhoneOrIPad()" in (APP / "Orbit/ModelsAndServices.swift").read_text()
 mac_settings = (APP / "OrbitMac/OrbitMacSettingsView.swift").read_text()
 assert "Sync with iCloud" in mac_settings and "vm.setCloudSync" in mac_settings, "the Mac Settings switch is missing"

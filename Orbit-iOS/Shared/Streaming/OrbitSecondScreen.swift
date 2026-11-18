@@ -200,7 +200,7 @@ private struct OrbitSecondScreenStreamGuard: ViewModifier {
             #elseif os(tvOS)
             return "This Apple TV is a second screen for \(name). Stop it first: press Menu on the Siri Remote to end the stream, or Turn Off in Controls › Second Screen."
             #else
-            return "This \(thisDevice) is a second screen for \(name). Stop it first: tap with three fingers and end the stream, or Turn Off in Tools › Second Screen."
+            return "This \(thisDevice) is a second screen for \(name). Stop it first: tap with three fingers and end the stream, or Turn Off in Play › Second display."
             #endif
         }
     }

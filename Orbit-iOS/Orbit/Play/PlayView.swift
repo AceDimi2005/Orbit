@@ -185,16 +185,16 @@ struct PlayView: View {
                 .pickerStyle(.inline)
             } label: {
                 Label("Sort", systemImage: "arrow.up.arrow.down")
-                    .foregroundStyle(palette.text1)
             }
+            .orbitToolbarIcon()
             .accessibilityLabel("Sort games")
 
             Button {
                 showsStreamSettings = true
             } label: {
                 Label("Stream settings", systemImage: "slider.horizontal.3")
-                    .foregroundStyle(palette.text1)
             }
+            .orbitToolbarIcon()
         }
     }
 
@@ -400,7 +400,7 @@ struct PlayView: View {
         }
     }
 
-    /// Second display and Webcam, moved here from Tools (both Orbit Pro, both Labs).
+    /// Second display and Webcam (both Orbit Pro, both Labs): their one home.
     private var deviceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             OrbitSectionHeader(String(localized: "This \(OrbitWebcamDevice.word) as…"), topPadding: 0)

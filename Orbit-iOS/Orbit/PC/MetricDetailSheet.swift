@@ -85,6 +85,7 @@ struct MetricDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .orbitToolbarIcon()
                         .accessibilityLabel("Close")
                 }
             }

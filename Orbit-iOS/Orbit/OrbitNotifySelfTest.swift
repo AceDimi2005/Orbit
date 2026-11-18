@@ -38,7 +38,7 @@ struct OrbitSelfTestScroll: ViewModifier {
 }
 
 enum OrbitNotifySelfTest {
-    /// `ORBIT_SELFTEST_OPEN_URL=orbit://notifications` (or `orbit://settings` for the Tools tab) opens an
+    /// `ORBIT_SELFTEST_OPEN_URL=orbit://notifications` (or `orbit://settings` for Settings) opens an
     /// Orbit link from inside the app a few seconds after launch, for screenshots without taps (`simctl
     /// openurl` asks for a confirmation tap first).
     static func open(_ link: String) {

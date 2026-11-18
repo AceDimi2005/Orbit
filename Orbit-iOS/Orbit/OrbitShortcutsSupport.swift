@@ -1,11 +1,11 @@
 import AppIntents
 import SwiftUI
 
-/// "Shortcuts actions" and "Automation ideas" in Tools → Apple Ecosystem → Widgets & Siri: every
+/// "Shortcuts actions" and "Automation ideas" in Settings › Widgets & Siri: every
 /// action Orbit adds to the Shortcuts app (OrbitPCIntents.swift and the Pro power actions), plus
 /// automations people can build from them. Used inside `WidgetHelpView`'s List.
 struct OrbitShortcutsHelpSections: View {
-    @Environment(\.orbitTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
 
     private struct Row: Identifiable {
         let title: String
@@ -49,7 +49,7 @@ struct OrbitShortcutsHelpSections: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         } header: {
-            Text("Shortcuts actions")
+            OrbitSettingsHeader(String(localized: "Shortcuts actions"))
         } footer: {
             Text("In the Shortcuts app, tap +, then search for Orbit. Leave the PC empty to use your default PC. Typing, copying, links and games ask you to unlock your iPhone first. Siri also knows \"Lock my PC with Orbit\", \"How is my PC doing in Orbit\" and \"Next slide with Orbit\".")
         }
@@ -58,7 +58,7 @@ struct OrbitShortcutsHelpSections: View {
         Section {
             ForEach(ideas) { row($0) }
         } header: {
-            Text("Automation ideas")
+            OrbitSettingsHeader(String(localized: "Automation ideas"))
         } footer: {
             Text("Create them in Shortcuts → Automation → New Automation, and turn off Ask Before Running if you like. Orbit reaches the PC over your home network, so automations work while your iPhone is on the same Wi-Fi as the PC.")
         }
@@ -66,14 +66,25 @@ struct OrbitShortcutsHelpSections: View {
     }
 
     private func row(_ item: Row) -> some View {
-        HStack(spacing: 12) {
-            OrbitIconBadge(systemName: item.icon, tint: theme.accent, size: 36)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: item.icon)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(palette.text2)
+                .frame(width: OrbitSpacing.rowIconColumn)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.subheadline.weight(.semibold))
-                Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                Text(item.title)
+                    .font(.orbitBody)
+                    .foregroundStyle(palette.text1)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(item.detail)
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
 }

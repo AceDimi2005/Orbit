@@ -520,6 +520,7 @@ struct AudioMixerView: View {
                 Button { Task { await mixer.refresh(vm) } } label: {
                     if mixer.isLoading { ProgressView() } else { Label("Refresh audio sessions", systemImage: "arrow.clockwise") }
                 }
+                .orbitToolbarIcon()
                 .disabled(mixer.isLoading || vm.isDemoMode || !vm.metrics.isOnline)
             }
         }
