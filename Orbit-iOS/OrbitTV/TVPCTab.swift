@@ -623,12 +623,14 @@ struct TVPowerPage: View {
                             .font(.title3)
                             .frame(width: 60)
                         VStack(alignment: .leading, spacing: 4) {
+                            // Hierarchical styles, not palette colours: a focused bordered button turns white and
+                            // inverts .primary/.secondary, while a fixed light colour would vanish on it.
                             Text(action.title)
                                 .font(.headline)
-                                .foregroundStyle(action == .shutdown ? palette.danger : palette.text1)
+                                .foregroundStyle(action == .shutdown ? AnyShapeStyle(palette.danger) : AnyShapeStyle(.primary))
                             Text(subtitle(action))
                                 .font(.callout)
-                                .foregroundStyle(palette.text2)
+                                .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
