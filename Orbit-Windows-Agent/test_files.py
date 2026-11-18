@@ -390,6 +390,21 @@ class FileAPITests(unittest.TestCase):
         self.assertEqual(kernel.GetDriveTypeW.argtypes, [ctypes.c_wchar_p])
         self.assertEqual(kernel.GetDriveTypeW.restype, ctypes.c_uint32)
 
+    def test_drive_roots_report_free_and_total_space_when_readable(self):
+        kernel = SimpleNamespace(GetLogicalDrives=lambda: (1 << 2) | (1 << 4), GetDriveTypeW=lambda path: 3 if path.startswith("C") else 2)
+        def usage(path):
+            if path.startswith("E"):
+                raise OSError(21, "The device is not ready")
+            return SimpleNamespace(total=1_000_000_000_000, used=588_000_000_000, free=412_000_000_000)
+        with patch.object(files.os, "name", "nt"), patch.object(files.ctypes, "windll", SimpleNamespace(kernel32=kernel), create=True), \
+                patch.object(files, "_known_folder", return_value=None), patch.object(files.shutil, "disk_usage", usage):
+            result = files.file_roots()
+        drive, card = result["roots"]
+        self.assertEqual((drive["name"], drive["freeBytes"], drive["totalBytes"]), ("C:", 412_000_000_000, 1_000_000_000_000))
+        # A card reader without a card stays listed, just without the free-space bar.
+        self.assertEqual(card["kind"], "external")
+        self.assertNotIn("freeBytes", card)
+
     def test_windows_recycle_only_com_flags_and_aborted_operation(self):
         path = self.root / "keep.txt"
         path.write_text("keep")
