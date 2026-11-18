@@ -128,7 +128,7 @@ struct MacFilesView: View {
     private var notPairedState: some View {
         MacEmptyState(icon: "desktopcomputer.and.arrow.down", title: "Pair your PC",
                       message: "Browse, download and upload files on your Windows PC once it is paired with Orbit.",
-                      tint: theme.accent, actionTitle: "Pair or import a PC") { vm.selectedSection = .pcs }
+                      tint: theme.accent, actionTitle: "Pair or import a PC") { vm.showSettings(.pcs) }
     }
 
     private var demoState: some View {
@@ -136,7 +136,7 @@ struct MacFilesView: View {
                       message: "Demo mode only simulates telemetry. Pair your Windows PC to browse its drives, download files and upload from this Mac.",
                       tint: .orange, actionTitle: "Pair a PC") {
             vm.setDemoMode(false)
-            vm.selectedSection = .pcs
+            vm.showSettings(.pcs)
         }
     }
 

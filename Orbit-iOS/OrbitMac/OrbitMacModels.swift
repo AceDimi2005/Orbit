@@ -104,7 +104,7 @@ struct MacPCMetrics: Codable {
         m.gpuPowerWatts = 110; m.ramUsedGB = 12.4; m.ramTotalGB = 32
         m.vramUsedGB = 4; m.vramTotalGB = 12; m.ssdUsedTB = 0.68; m.ssdTotalTB = 1.82
         m.uptimeSeconds = 10_200; m.volume = 40; m.volumeAvailable = true
-        m.activeGame = "Example game"; m.fps = 118; m.fpsSource = "Simulated preview"
+        m.activeGame = "Neon Drift"; m.fps = 118; m.fpsSource = "Simulated preview"
         return m
     }
 }
@@ -668,58 +668,83 @@ typealias MacSyncedPCItem = OrbitSyncedPCItem
 // MARK: - Navigation
 
 enum MacSection: String, CaseIterable, Identifiable, Codable {
-    case overview, remote, preview, files, processes, audio, clipboard, sessions, library, pcs, deck
+    // Raw values of the older sections stay, so the last page shown is restored after an update.
+    case overview, library, remote, files
+    case audio, display, processes, clipboard, deck, preview
+    case sessions, electricity, monthly, hardware
+    /// My PCs moved into Settings › PCs; asking for this section opens that tab (`showSettings(.pcs)`).
+    case pcs
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .overview: "Overview"
+        case .overview: "PC"
+        case .library: "Play"
         case .remote: "Remote"
-        case .preview: "Desktop Preview"
         case .files: "Files"
-        case .processes: "Processes"
-        case .audio: "Audio Mixer"
+        case .audio: "Audio"
+        case .display: "Display"
+        case .processes: "Running apps"
         case .clipboard: "Clipboard"
-        case .sessions: "Sessions"
-        case .library: "Stream"
-        case .pcs: "My PCs"
         case .deck: "Buttons"
+        case .preview: "Preview"
+        case .sessions: "Sessions"
+        case .electricity: "Electricity"
+        case .monthly: "Monthly summary"
+        case .hardware: "Hardware"
+        case .pcs: "PCs"
         }
     }
     var symbol: String {
         switch self {
-        case .overview: "gauge.with.dots.needle.67percent"
-        case .remote: "computermouse.fill"
-        case .preview: "display"
-        case .files: "folder.fill"
-        case .processes: "list.bullet.rectangle.portrait.fill"
-        case .audio: "slider.vertical.3"
-        case .clipboard: "doc.on.clipboard.fill"
-        case .sessions: "chart.xyaxis.line"
+        case .overview: "desktopcomputer"
         case .library: "play.rectangle.fill"
+        case .remote: "computermouse.fill"
+        case .files: "folder.fill"
+        case .audio: "speaker.wave.2.fill"
+        case .display: "display"
+        case .processes: "list.bullet.rectangle"
+        case .clipboard: "doc.on.clipboard"
+        case .deck: "square.grid.2x2"
+        case .preview: "eye"
+        case .sessions: "waveform.path.ecg"
+        case .electricity: "bolt"
+        case .monthly: "calendar"
+        case .hardware: "cpu"
         case .pcs: "desktopcomputer"
-        case .deck: "square.grid.2x2.fill"
         }
     }
-    /// ⌘1 … ⌘0 (and ⌘B for Buttons) shortcuts in the View menu.
-    var shortcutKey: Character {
+    /// ⌘1 … ⌘0 and ⌘B in the View menu.
+    var shortcutKey: Character? {
         switch self {
         case .overview: "1"
-        case .remote: "2"
-        case .preview: "3"
+        case .library: "2"
+        case .remote: "3"
         case .files: "4"
-        case .processes: "5"
-        case .audio: "6"
-        case .clipboard: "7"
-        case .sessions: "8"
-        case .library: "9"
-        case .pcs: "0"
+        case .audio: "5"
+        case .display: "6"
+        case .processes: "7"
+        case .clipboard: "8"
+        case .preview: "9"
+        case .sessions: "0"
         case .deck: "b"
+        default: nil
         }
     }
-    static let monitorGroup: [MacSection] = [.overview, .sessions, .processes]
-    static let controlGroup: [MacSection] = [.remote, .deck, .preview, .audio, .clipboard, .files, .library]
-    static let setupGroup: [MacSection] = [.pcs]
+    /// Orbit Pro pages (they show an unlock page without it).
+    var isPro: Bool { [.sessions, .electricity, .monthly].contains(self) }
+
+    static let mainGroup: [MacSection] = [.overview, .library, .remote, .files]
+    static let pcGroup: [MacSection] = [.audio, .display, .processes, .clipboard, .deck, .preview]
+    static let insightsGroup: [MacSection] = [.sessions, .electricity, .monthly, .hardware]
+    /// Every page the sidebar lists, in its order.
+    static let sidebarSections: [MacSection] = mainGroup + pcGroup + insightsGroup
+}
+
+/// The tabs of the Settings window (⌘,).
+enum MacSettingsTab: String, CaseIterable, Identifiable {
+    case general, pcs, streaming, appearance, notifications
+    var id: String { rawValue }
 }
 
 // MARK: - Formatting helpers shared by the Mac views
@@ -753,6 +778,8 @@ enum MacFormat {
 /// Queued by menu commands (⇧⌘S, Stream Settings…); the Stream section runs it once it is on screen.
 enum MacStreamAction: Equatable {
     case desktop, settings, secondScreen
+    /// Stream this game (a library game id, or a Sunshine app's title for an older PC Companion).
+    case game(String)
 }
 
 /// Where "Stream" opens a session on the Mac: inside Orbit, or in the separate Moonlight app.

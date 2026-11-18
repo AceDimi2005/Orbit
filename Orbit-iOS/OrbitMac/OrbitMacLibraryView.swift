@@ -67,6 +67,7 @@ struct MacLibraryView: View {
             case .desktop: streamDesktop()
             case .settings: showsStreamSettings = true
             case .secondScreen: showsSecondScreen = true
+            case .game: streamDesktop()
             }
         }
         .sheet(isPresented: $showsPairing) {
@@ -197,7 +198,7 @@ struct MacLibraryView: View {
             Text("Demo mode · simulated library. Launching only updates the preview telemetry.")
                 .font(.caption.weight(.semibold))
             Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.selectedSection = .pcs }
+            Button("Pair a PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
                 .buttonStyle(MacHoverButtonStyle(tint: .orange))
         }
         .padding(.horizontal, 14)
@@ -317,7 +318,7 @@ struct MacLibraryView: View {
             }
             HStack(spacing: 10) {
                 if vm.isDemoMode {
-                    Button { vm.setDemoMode(false); vm.selectedSection = .pcs } label: { Label("Pair a PC", systemImage: "desktopcomputer") }
+                    Button { vm.setDemoMode(false); vm.showSettings(.pcs) } label: { Label("Pair a PC", systemImage: "desktopcomputer") }
                         .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
                     streamSettingsButton
                 } else if !vm.metrics.isOnline {
@@ -401,7 +402,7 @@ struct MacLibraryView: View {
                 message: "Pair your Windows PC, or import the one you already paired on your iPhone, to browse the apps Sunshine publishes for streaming.",
                 tint: theme.accent,
                 actionTitle: "Pair or import a PC",
-                action: { vm.selectedSection = .pcs }
+                action: { vm.showSettings(.pcs) }
             )
             Button("Try Demo Mode") { vm.setDemoMode(true) }
                 .buttonStyle(MacHoverButtonStyle())
@@ -439,7 +440,7 @@ struct MacLibraryView: View {
             HStack(spacing: 10) {
                 Button { Task { await vm.refreshMetrics() } } label: { Label("Retry", systemImage: "arrow.clockwise") }
                     .buttonStyle(MacHoverButtonStyle())
-                Button { vm.selectedSection = .pcs } label: { Label("My PCs", systemImage: "desktopcomputer") }
+                Button { vm.showSettings(.pcs) } label: { Label("My PCs", systemImage: "desktopcomputer") }
                     .buttonStyle(MacHoverButtonStyle())
             }
             if let banner = offlineBanner {

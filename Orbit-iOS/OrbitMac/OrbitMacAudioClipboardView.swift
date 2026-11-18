@@ -400,7 +400,7 @@ struct MacAudioView: View {
             message: "Pair a PC, or import the one you already paired on your iPhone, to control its audio from this Mac.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC",
-            action: { vm.selectedSection = .pcs }
+            action: { vm.showSettings(.pcs) }
         )
         .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
     }
@@ -827,7 +827,7 @@ struct MacClipboardView: View {
             message: "Pair a PC, or import the one you already paired on your iPhone, to share text between the clipboards.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC",
-            action: { vm.selectedSection = .pcs }
+            action: { vm.showSettings(.pcs) }
         )
         .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
     }

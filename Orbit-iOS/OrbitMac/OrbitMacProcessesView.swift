@@ -638,7 +638,7 @@ struct MacProcessesView: View {
                 tint: theme.accent,
                 actionTitle: "Pair or import a PC"
             ) {
-                vm.selectedSection = .pcs
+                vm.showSettings(.pcs)
             }
             .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
         }

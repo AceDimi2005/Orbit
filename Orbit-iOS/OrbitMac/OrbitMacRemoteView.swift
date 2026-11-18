@@ -128,7 +128,7 @@ struct MacRemoteView: View {
                 .font(.caption.weight(.semibold))
                 .lineLimit(2)
             Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.selectedSection = .pcs }
+            Button("Pair a PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
                 .buttonStyle(MacHoverButtonStyle(tint: .orange))
         }
         .padding(.horizontal, 14)
@@ -143,7 +143,7 @@ struct MacRemoteView: View {
             message: "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit Agent on Windows. The trackpad, keyboard, media and gamepad controls appear here once a PC is connected.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC"
-        ) { vm.selectedSection = .pcs }
+        ) { vm.showSettings(.pcs) }
         .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
     }
 
@@ -591,11 +591,7 @@ struct MacRemoteView: View {
     }
 
     private func perform(_ action: String) {
-        if action == "sleep" {
-            NotificationCenter.default.post(name: .macConfirmPower, object: "sleep")
-        } else {
-            Task { await vm.sendAction(action) }
-        }
+        Task { await vm.sendAction(action) }
     }
 }
 

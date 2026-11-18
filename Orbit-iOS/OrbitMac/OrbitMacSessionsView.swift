@@ -105,7 +105,6 @@ struct MacSessionsView: View {
     private var pageLayout: some View {
         VStack(alignment: .leading, spacing: 16) {
             if vm.isDemoMode { demoNotice }
-            MacThisMonthCard()
             recordingCard
             if let error = vm.historyError {
                 MacNotice(title: "Session history problem", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
@@ -127,7 +126,7 @@ struct MacSessionsView: View {
             message: "Recordings are captured and stored by the PC Companion. Pair a PC, or import the one from your iPhone, to record and browse sessions.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC",
-            action: { vm.selectedSection = .pcs }
+            action: { vm.showSettings(.pcs) }
         )
         .padding(.top, 40)
     }
@@ -138,7 +137,7 @@ struct MacSessionsView: View {
             Text("Demo mode · recordings need a paired PC")
                 .font(.caption.weight(.semibold))
             Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.selectedSection = .pcs }
+            Button("Pair a PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
                 .buttonStyle(MacHoverButtonStyle(tint: .orange))
         }
         .padding(.horizontal, 14)
@@ -171,7 +170,7 @@ struct MacSessionsView: View {
                     message: "Demo mode simulates live telemetry only. Pair a PC to record sessions and chart FPS, loads, temperatures and power over time.",
                     tint: .orange,
                     actionTitle: "Pair a PC",
-                    action: { vm.setDemoMode(false); vm.selectedSection = .pcs }
+                    action: { vm.setDemoMode(false); vm.showSettings(.pcs) }
                 )
             }
         } else if vm.isLoadingHistory {

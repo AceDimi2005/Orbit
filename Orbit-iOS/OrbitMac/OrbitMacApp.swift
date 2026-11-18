@@ -115,11 +115,13 @@ struct OrbitMacApp: App {
                 Button("Lock PC") { Task { await viewModel.sendAction("lock") } }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(!viewModel.metrics.isOnline)
-                Button("Sleep") { Task { await viewModel.sendAction("sleep") } }
+                // These open the toolbar's Power popover on its confirmation step: one place that sleeps, restarts or
+                // shuts down the PC from the window.
+                Button("Sleep…") { showPower(.sleep) }
                     .disabled(!viewModel.metrics.isOnline)
-                Button("Restart…") { viewModel.selectedSection = .overview; NotificationCenter.default.post(name: .macConfirmPower, object: "restart") }
+                Button("Restart…") { showPower(.restart) }
                     .disabled(!viewModel.metrics.isOnline)
-                Button("Shut Down…") { viewModel.selectedSection = .overview; NotificationCenter.default.post(name: .macConfirmPower, object: "shutdown") }
+                Button("Shut Down…") { showPower(.shutdown) }
                     .disabled(!viewModel.metrics.isOnline)
                 Divider()
                 Button(viewModel.metrics.isMuted ? "Unmute PC" : "Mute PC") { Task { await viewModel.sendAction("mute") } }
@@ -135,7 +137,7 @@ struct OrbitMacApp: App {
                 Button("Stream Desktop") { viewModel.selectedSection = .library; viewModel.pendingStreamAction = .desktop }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                     .disabled(!viewModel.metrics.isOnline || viewModel.isDemoMode)
-                Button("Stream Settings…") { viewModel.selectedSection = .library; viewModel.pendingStreamAction = .settings }
+                Button("Stream Settings…") { viewModel.showSettings(.streaming) }
                 Button("Use This Mac as a Second Screen…") { viewModel.selectedSection = .library; viewModel.pendingStreamAction = .secondScreen }
                     .disabled(viewModel.currentPC == nil && !viewModel.isDemoMode)
                 Divider()
@@ -157,7 +159,7 @@ struct OrbitMacApp: App {
                     }
                     if viewModel.savedPCs.isEmpty { Text("No saved PCs") }
                     Divider()
-                    Button("Pair a PC…") { viewModel.selectedSection = .pcs }
+                    Button("Add a PC…") { viewModel.showSettings(.pcs) }
                 }
             }
             CommandMenu("Buttons") {
@@ -165,9 +167,13 @@ struct OrbitMacApp: App {
             }
             CommandGroup(after: .sidebar) {
                 Divider()
-                ForEach(MacSection.allCases) { section in
-                    Button(section.title) { viewModel.selectedSection = section }
-                        .keyboardShortcut(KeyEquivalent(section.shortcutKey), modifiers: .command)
+                ForEach(MacSection.sidebarSections) { section in
+                    if let key = section.shortcutKey {
+                        Button(section.title) { viewModel.selectedSection = section }
+                            .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+                    } else {
+                        Button(section.title) { viewModel.selectedSection = section }
+                    }
                 }
                 Divider()
             }
@@ -199,6 +205,7 @@ struct OrbitMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1600, height: 900)
 
+        // Settings (⌘,): General · PCs · Streaming · Appearance · Notifications. The only place for settings.
         Settings {
             MacSettingsView()
                 .environmentObject(viewModel)
@@ -232,20 +239,30 @@ struct OrbitMacApp: App {
         case "files": viewModel.selectedSection = .files
         case "library", "stream": viewModel.selectedSection = .library
         case "preview": viewModel.selectedSection = .preview
-        case "settings", "pcs": viewModel.selectedSection = .pcs
+        case "settings": viewModel.showSettings(.general)
+        case "pcs": viewModel.showSettings(.pcs)
         case "wake": Task { await viewModel.wakePC() }
-        case "sleep": Task { await viewModel.sendAction("sleep") }
-        case "shutdown": Task { await viewModel.sendAction("shutdown") }
-        case "restart": Task { await viewModel.sendAction("restart") }
+        // Any app or web page can open an orbit:// link, so power links only open the confirmation step.
+        case "sleep": viewModel.showPower(confirm: .sleep, fromLink: true)
+        case "shutdown": viewModel.showPower(confirm: .shutdown, fromLink: true)
+        case "restart": viewModel.showPower(confirm: .restart, fromLink: true)
+        case "power": viewModel.showPower()
+        case "audio": viewModel.selectedSection = .audio
+        case "display": viewModel.selectedSection = .display
+        case "sessions": viewModel.selectedSection = .sessions
+        case "hardware": viewModel.selectedSection = .hardware
         case "deck", "buttons": viewModel.openDeck(from: url)
         default: viewModel.selectedSection = .overview
         }
     }
 }
 
-extension Notification.Name {
-    /// Posted by menu commands; the Overview shows the confirmation dialog.
-    static let macConfirmPower = Notification.Name("OrbitMac.confirmPower")
+extension OrbitMacApp {
+    /// Brings the main window forward and opens its Power popover on `step`.
+    private func showPower(_ step: MacPowerConfirmation) {
+        openWindow(id: "main")
+        viewModel.showPower(confirm: step)
+    }
 }
 
 /// Compact status item label: Orbit glyph plus the chosen live metric.

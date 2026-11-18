@@ -76,9 +76,23 @@ final class OrbitMacViewModel: ObservableObject {
     }
     /// Set by menu commands; `MacLibraryView` consumes it as soon as the Stream section shows.
     @Published var pendingStreamAction: MacStreamAction?
-    @Published var selectedSection: MacSection = MacSection(rawValue: UserDefaults.standard.string(forKey: "mac.section") ?? "") ?? .overview {
-        didSet { UserDefaults.standard.set(selectedSection.rawValue, forKey: "mac.section") }
+    @Published var selectedSection: MacSection = MacSection(rawValue: UserDefaults.standard.string(forKey: "mac.section") ?? "")
+        .flatMap { $0 == .pcs ? nil : $0 } ?? .overview {
+        didSet {
+            // My PCs lives in Settings › PCs now: open that tab and stay on the page shown.
+            if selectedSection == .pcs {
+                selectedSection = oldValue == .pcs ? .overview : oldValue
+                showSettings(.pcs)
+                return
+            }
+            UserDefaults.standard.set(selectedSection.rawValue, forKey: "mac.section")
+        }
     }
+    /// The Settings window's tab; `settingsRequest` changes to ask the main window to open Settings (`showSettings`).
+    @Published var settingsTab: MacSettingsTab = .general
+    @Published var settingsRequest = 0
+    /// Opens the toolbar's Power popover (`showPower`).
+    @Published var powerRequest: MacPowerRequest?
     @Published var dashboardMetrics: [MacMetric] = {
         let stored = UserDefaults.standard.stringArray(forKey: "mac.dashboardMetrics") ?? []
         let parsed = stored.compactMap(MacMetric.init(rawValue:))
@@ -260,6 +274,12 @@ final class OrbitMacViewModel: ObservableObject {
     }
 
     // MARK: - Profiles
+
+    /// Opens Settings (⌘,) on `tab`.
+    func showSettings(_ tab: MacSettingsTab) {
+        settingsTab = tab
+        settingsRequest += 1
+    }
 
     var currentPC: MacSavedPC? { savedPCs.first(where: { $0.id == selectedPCID }) ?? savedPCs.first }
     var isConfigured: Bool { currentPC != nil || isDemoMode }
@@ -474,11 +494,11 @@ final class OrbitMacViewModel: ObservableObject {
         lastUpdated = Date()
         statusBanner = "Demo mode · simulated data"
         games = [
-            MacSunshineGame(id: "demo-1", title: "Example game", genre: "Simulated preview", iconSymbol: "gamecontroller.fill", accentHex: "5EDBD5"),
+            MacSunshineGame(id: "demo-1", title: "Neon Drift", genre: "Simulated preview", iconSymbol: "gamecontroller.fill", accentHex: "5EDBD5"),
             MacSunshineGame(id: "demo-2", title: "Example launcher", genre: "Simulated preview", iconSymbol: "tv.and.mediabox.fill", accentHex: "9D7BFF")
         ]
         audioSessions = [
-            MacAudioSession(id: "demo-1", pid: 4100, name: "Example game", volume: 80, isMuted: false, processCreateTime: 1, outputDeviceID: "out-1", outputDeviceName: "Speakers (Example)", isActive: true, kind: "app"),
+            MacAudioSession(id: "demo-1", pid: 4100, name: "Neon Drift", volume: 80, isMuted: false, processCreateTime: 1, outputDeviceID: "out-1", outputDeviceName: "Speakers (Example)", isActive: true, kind: "app"),
             MacAudioSession(id: "demo-2", pid: 5210, name: "Voice chat", volume: 65, isMuted: false, processCreateTime: 2, outputDeviceID: "out-2", outputDeviceName: "Headset (Example)", isActive: false, kind: "app"),
             MacAudioSession(id: "demo-3", pid: 6320, name: "Music player", volume: 45, isMuted: true, processCreateTime: 3, outputDeviceID: "out-1", outputDeviceName: "Speakers (Example)", isActive: true, kind: "background")
         ]
@@ -486,7 +506,7 @@ final class OrbitMacViewModel: ObservableObject {
         audioRoutingAvailable = true
         audioUpdated = Date()
         processes = [
-            MacProcess(pid: 4100, name: "ExampleGame.exe", createTime: 1, memoryMB: 2840, cpuPercent: 14.2, gpuPercent: 62.0, vramMB: 3100, status: "running", canTerminate: true),
+            MacProcess(pid: 4100, name: "NeonDrift.exe", createTime: 1, memoryMB: 2840, cpuPercent: 14.2, gpuPercent: 62.0, vramMB: 3100, status: "running", canTerminate: true),
             MacProcess(pid: 4200, name: "ExampleBrowser.exe", createTime: 2, memoryMB: 620, cpuPercent: 2.8, gpuPercent: 1.1, vramMB: 180, status: "running", canTerminate: true),
             MacProcess(pid: 4, name: "System", createTime: 0, memoryMB: 120, cpuPercent: 0.4, status: "running", canTerminate: false)
         ]

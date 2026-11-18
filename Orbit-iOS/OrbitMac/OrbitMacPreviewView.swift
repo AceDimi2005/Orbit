@@ -619,7 +619,7 @@ fileprivate struct MacPreviewCanvas: View {
     }
 
     private func goToPCs() {
-        vm.selectedSection = .pcs
+        vm.showSettings(.pcs)
         if isWindowed { openWindow(id: "main") }
     }
 

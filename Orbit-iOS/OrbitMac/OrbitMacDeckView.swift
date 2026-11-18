@@ -612,7 +612,7 @@ struct MacDeckView: View {
     private var content: some View {
         if vm.currentPC == nil && !vm.isDemoMode {
             MacEmptyState(icon: "desktopcomputer", title: "Pair a PC first", message: "Buttons live on your Windows PC. Pair it in My PCs or import it from your iPhone.", tint: theme.accent, actionTitle: "Open My PCs") {
-                vm.selectedSection = .pcs
+                vm.showSettings(.pcs)
             }
             .macGlass(cornerRadius: 18)
         } else if !vm.deckIsAvailable {

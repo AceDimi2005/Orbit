@@ -779,7 +779,7 @@ private struct MacSettingsConnectionTab: View {
     }
 
     private func openPCs() {
-        vm.selectedSection = .pcs
+        vm.showSettings(.pcs)
         openWindow(id: "main")
         NSApp.activate()
     }
