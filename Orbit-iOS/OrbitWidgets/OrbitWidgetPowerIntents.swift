@@ -62,3 +62,21 @@ struct OrbitWidgetSleepPCIntent: AppIntent {
         return .result(dialog: IntentDialog(stringLiteral: try await OrbitWidgetPowerService.sendPowerAction("sleep", id: pcID)))
     }
 }
+
+/// Lock is not a power action (it never turns anything off), so like the app's Lock PC it needs no Orbit Pro.
+struct OrbitWidgetLockPCIntent: AppIntent {
+    static let title: LocalizedStringResource = "Lock PC"
+    static let description = IntentDescription("Locks Windows on your paired PC, like pressing Windows+L.")
+    static let openAppWhenRun = false
+    static let isDiscoverable = false
+
+    @Parameter(title: "PC ID")
+    var pcID: String?
+
+    init() {}
+    init(pcID: String?) { self.pcID = pcID }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: IntentDialog(stringLiteral: try await OrbitWidgetPowerService.sendPowerAction("lock", id: pcID)))
+    }
+}

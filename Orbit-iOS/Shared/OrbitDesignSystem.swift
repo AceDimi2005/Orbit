@@ -87,6 +87,40 @@ enum OrbitBackgroundStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Shared appearance (widgets)
+
+/// The iPhone app's theme and background, mirrored into the App Group so the widgets (another process) follow
+/// the app. The iPhone/iPad app writes it from `.orbitAppearance()`; everything else only reads it.
+enum OrbitSharedAppearance {
+    static let appGroupID = "group.com.dimitrie.orbit"
+    static let themeKey = "orbit.shared.theme"
+    static let backgroundKey = "orbit.shared.background"
+
+    private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroupID) }
+
+    /// The app's theme name (`noir` until the app has written one).
+    static var theme: String { defaults?.string(forKey: themeKey) ?? "noir" }
+
+    static var background: OrbitBackgroundStyle {
+        defaults?.string(forKey: backgroundKey).flatMap(OrbitBackgroundStyle.init(rawValue:)) ?? .nearBlack
+    }
+
+    /// Saves the app's choice. True when it changed, so the caller reloads the widgets.
+    @discardableResult
+    static func store(theme: String, background: OrbitBackgroundStyle) -> Bool {
+        guard let defaults,
+              defaults.string(forKey: themeKey) != theme || defaults.string(forKey: backgroundKey) != background.rawValue else { return false }
+        defaults.set(theme, forKey: themeKey)
+        defaults.set(background.rawValue, forKey: backgroundKey)
+        return true
+    }
+
+    /// The app's palette, or `theme` instead of the app's theme. Dark, like the app until light mode lands.
+    static func palette(theme override: String? = nil, isDark: Bool = true) -> OrbitPalette {
+        OrbitPalette(accent: .forTheme(override ?? theme), background: background, isDark: isDark)
+    }
+}
+
 // MARK: - Palette
 
 /// Every colour a view needs, resolved for one theme accent, background and colour scheme.

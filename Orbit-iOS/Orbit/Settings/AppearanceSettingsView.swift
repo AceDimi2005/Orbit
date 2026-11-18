@@ -28,7 +28,7 @@ struct AppearanceSettingsView: View {
             } header: {
                 OrbitSettingsHeader(String(localized: "Theme"))
             } footer: {
-                Text("A theme picks the one accent colour for rings, bars, switches and the selected tab. Widgets and the Live Activity have their own colour.")
+                Text("A theme picks the one accent colour for rings, bars, switches and the selected tab. Widgets use it too, unless one is set to its own colour. The Live Activity has its own in Settings › Live Activity.")
             }
             .orbitRow()
 

@@ -81,8 +81,10 @@ private struct OrbitDeckProvider: AppIntentTimelineProvider {
 struct OrbitDeckWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: OrbitDeckSurfaces.widgetKind, intent: OrbitDeckWidgetIntent.self, provider: OrbitDeckProvider()) { entry in
+            let palette = OrbitWidgetStyle.palette()
             OrbitDeckWidgetView(entry: entry)
-                .containerBackground(for: .widget) { OrbitWidgetBackdrop() }
+                .environment(\.orbitPalette, palette)
+                .containerBackground(for: .widget) { palette.bg0 }
         }
         .configurationDisplayName("Buttons")
         .description("Run your Orbit buttons on the PC: Discord mute, clips, OBS, media and more.")
@@ -93,19 +95,19 @@ struct OrbitDeckWidget: Widget {
 private struct OrbitDeckWidgetView: View {
     var entry: OrbitDeckEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.orbitPalette) private var palette
 
-    private static let accent = Color(red: 0.36, green: 0.86, blue: 1.0)
     private var slots: Int { family == .systemMedium ? 8 : 4 }
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 6), count: family == .systemMedium ? 4 : 2)
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: family == .systemMedium ? 4 : 2)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             header
             switch entry.state {
             case .ready:
-                LazyVGrid(columns: columns, spacing: 6) {
+                LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(Array(entry.buttons.prefix(slots)), id: \.id) { button in
                         tile(button)
                     }
@@ -117,33 +119,30 @@ private struct OrbitDeckWidgetView: View {
             case .noPC:
                 message("Pair your PC in Orbit to use buttons here.", symbol: "desktopcomputer")
             case .noButtons:
-                message("Open Buttons in Orbit to make your first button.", symbol: "square.grid.3x2.fill")
+                message("Open Buttons in Orbit to make your first button.", symbol: "square.grid.2x2")
             }
         }
         .widgetURL(OrbitDeckSurfaces.deckURL(pcID: entry.pcID))
     }
 
+    /// The PC name; for half a minute after a tap, the result of that tap instead.
+    @ViewBuilder
     private var header: some View {
-        // For half a minute after a tap the header shows the result instead of the PC name.
-        HStack(spacing: 5) {
-            if let feedback = entry.feedback {
+        if let feedback = entry.feedback {
+            HStack(spacing: 5) {
                 Image(systemName: entry.feedbackIsSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(entry.feedbackIsSuccess ? palette.positive : palette.warning)
                 Text(feedback)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.text1)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            } else {
-                Image(systemName: "square.grid.3x2.fill")
-                    .font(.system(size: 9, weight: .bold))
-                Text(entry.pcName.uppercased())
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(0.7)
-                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+        } else {
+            OrbitWidgetHeader(title: entry.pcName)
         }
-        .foregroundStyle(entry.feedback == nil ? Self.accent : (entry.feedbackIsSuccess ? Color.mint : Color.orange))
     }
 
     @ViewBuilder
@@ -162,36 +161,33 @@ private struct OrbitDeckWidgetView: View {
         }
     }
 
+    /// A solid `surface2` tile: the button's glyph in the colour its owner chose, the title in `caption2`.
     private func tileLabel(_ button: OrbitDeckButtonEntity, locked: Bool) -> some View {
-        let tint = OrbitDeckColor.color(button.color)
-        return VStack(spacing: 4) {
+        VStack(spacing: 4) {
             Image(systemName: button.symbol)
                 .font(.system(size: family == .systemMedium ? 17 : 19, weight: .semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(locked ? palette.text2 : OrbitDeckColor.color(button.color))
                 .frame(height: 22)
             Text(button.title)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(locked ? palette.text2 : palette.text1)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 3)
-        .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(tint.opacity(0.32), lineWidth: 0.8))
+        .padding(.horizontal, 4)
+        .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(alignment: .topTrailing) {
             if locked {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(2.5)
-                    .background(Color.yellow, in: Circle())
-                    .padding(3)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(palette.text2)
+                    .padding(5)
             } else if button.needsConfirmation {
                 Image(systemName: "exclamationmark.shield.fill")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.orange)
-                    .padding(3)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(palette.warning)
+                    .padding(5)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -200,23 +196,22 @@ private struct OrbitDeckWidgetView: View {
 
     private var addTile: some View {
         Image(systemName: "plus")
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white.opacity(0.5))
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(palette.text2)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.12), style: StrokeStyle(lineWidth: 0.8, dash: [3, 3])))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.separator, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
             .accessibilityLabel("Add a button in Orbit")
     }
 
     private func message(_ text: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Spacer(minLength: 0)
             Image(systemName: symbol)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Self.accent)
+                .font(.system(size: 22, weight: .light))
+                .foregroundStyle(palette.text3)
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.text1)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

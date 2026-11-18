@@ -40,44 +40,48 @@ struct OrbitTelemetryWidgets: WidgetBundle {
 // MARK: - Shared look
 
 enum OrbitWidgetStyle {
-    static let accent = Color(red: 0.36, green: 0.86, blue: 1.0)
-    static let base = Color(red: 0.025, green: 0.03, blue: 0.045)
     static let dashboardURL = URL(string: "orbit://dashboard")!
     static let remoteURL = URL(string: "orbit://remote")!
-    static let live = Color(red: 0.30, green: 0.92, blue: 0.62)
-    static let caution = Color(red: 1.0, green: 0.74, blue: 0.32)
-    static let danger = Color(red: 1.0, green: 0.45, blue: 0.45)
+
+    /// The app's palette (its theme and background, from the App Group), or `theme` instead of the app's theme.
+    static func palette(theme: String? = nil) -> OrbitPalette { OrbitSharedAppearance.palette(theme: theme) }
 }
 
-/// Widget background: the theme's dark base with a soft light from the top-left corner.
-struct OrbitWidgetBackdrop: View {
-    var accent: Color = OrbitWidgetStyle.accent
-    var base: Color = OrbitWidgetStyle.base
+/// The PC's state as a status dot: `positive` while the reading is fresh, `warning` once it is old,
+/// `text3` when the PC is away or nothing is known.
+enum OrbitWidgetStatus {
+    case live, stale, offline
 
-    var body: some View {
-        ZStack {
-            base
-            RadialGradient(colors: [accent.opacity(0.22), accent.opacity(0)], center: UnitPoint(x: 0.04, y: 0), startRadius: 0, endRadius: 230)
-            LinearGradient(colors: [.white.opacity(0.05), .clear], startPoint: .top, endPoint: .center)
+    func color(_ palette: OrbitPalette) -> Color {
+        switch self {
+        case .live: palette.positive
+        case .stale: palette.warning
+        case .offline: palette.text3
         }
     }
 }
 
-/// The Orbit mark, a title and an optional trailing status.
+/// Every widget's first line: the PC name in `caption.semibold`, its status dot, and an optional trailing view.
 struct OrbitWidgetHeader<Trailing: View>: View {
     var title: String
-    var accent: Color
+    var status: OrbitWidgetStatus?
     @ViewBuilder var trailing: () -> Trailing
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         HStack(spacing: 6) {
-            OrbitBrandMark(tint: accent)
-                .frame(width: 15, height: 15)
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.text1)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.85)
+                .layoutPriority(1)
+            if let status {
+                Circle()
+                    .fill(status.color(palette))
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+            }
             Spacer(minLength: 4)
             trailing()
         }
@@ -85,58 +89,105 @@ struct OrbitWidgetHeader<Trailing: View>: View {
 }
 
 extension OrbitWidgetHeader where Trailing == EmptyView {
-    init(title: String, accent: Color) {
-        self.init(title: title, accent: accent) { EmptyView() }
+    init(title: String, status: OrbitWidgetStatus? = nil) {
+        self.init(title: title, status: status) { EmptyView() }
     }
 }
 
-// MARK: - Power buttons (Orbit Pro)
+/// A ring with its value inside: `OrbitRing` (accent, `warning` from 85 %, `danger` from 95 % for loads) marked
+/// `.widgetAccentable()` for the tinted Home Screen, the number in SF Pro Rounded and an optional label under it.
+struct OrbitWidgetRing: View {
+    var progress: Double?
+    var value: String
+    var unit: String = ""
+    var label: String? = nil
+    var diameter: CGFloat
+    /// Loads recolour at 85 % and 95 %; temperatures, power and FPS stay in the accent.
+    var isLoad = true
+    @Environment(\.orbitPalette) private var palette
+
+    private var lineWidth: CGFloat { diameter >= 60 ? 7 : (diameter >= 36 ? 5 : 3) }
+
+    var body: some View {
+        let inlineUnit = unit == "%" || unit == "°"
+        ZStack {
+            OrbitRing(progress: progress, tint: isLoad ? palette.loadTint(progress) : palette.accent, lineWidth: lineWidth)
+                .widgetAccentable()
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(verbatim: value)
+                        .font(.system(size: diameter * 0.28, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.text1)
+                    if inlineUnit {
+                        Text(verbatim: unit)
+                            .font(.system(size: diameter * 0.16, weight: .semibold, design: .rounded))
+                            .foregroundStyle(palette.text2)
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .allowsTightening(true)
+                if let caption = label ?? (inlineUnit || unit.isEmpty ? nil : unit) {
+                    Text(caption)
+                        .font(.system(size: max(9, diameter * 0.14), weight: .semibold))
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            .padding(lineWidth + 4)
+        }
+        .frame(width: diameter, height: diameter)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([label, value + unit].compactMap { $0 }.joined(separator: " "))
+    }
+}
+
+// MARK: - Power buttons
 
 enum OrbitPowerAction {
-    case wake, sleep, shutdown
+    case wake, sleep, shutdown, lock
 
     var title: String {
         switch self {
-        case .wake: "Power On"
+        case .wake: "Wake"
         case .sleep: "Sleep"
-        case .shutdown: "Shut Down"
+        case .shutdown: "Shut down"
+        case .lock: "Lock"
         }
     }
 
-    var subtitle: String {
+    var accessibilityTitle: String {
         switch self {
-        case .wake: "Wake-on-LAN"
-        case .sleep: "Standby"
-        case .shutdown: "Turn off"
+        case .wake: "Wake PC"
+        case .sleep: "Sleep PC"
+        case .shutdown: "Shut down PC"
+        case .lock: "Lock PC"
         }
     }
 
     var symbol: String {
         switch self {
         case .wake: "power"
-        case .sleep: "moon.zzz.fill"
-        case .shutdown: "power.circle.fill"
+        case .sleep: "moon"
+        case .shutdown: "power"
+        case .lock: "lock"
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .wake: OrbitWidgetStyle.live
-        case .sleep: OrbitWidgetStyle.caution
-        case .shutdown: OrbitWidgetStyle.danger
-        }
-    }
+    /// Sleep, Shut down and Wake need Orbit Pro; Lock doesn't (like Lock PC in the app).
+    var needsPro: Bool { self != .lock }
 }
 
-/// Runs a power action with Orbit Pro; without it the same label opens the Orbit Pro sheet and is drawn
-/// as locked (`content(true)`).
+/// Runs a power action (Orbit Pro for everything but Lock); without Pro the same label opens the Orbit Pro sheet
+/// and is drawn as locked (`content(true)`).
 struct OrbitPowerGate<Content: View>: View {
     var action: OrbitPowerAction
     var pcID: String? = nil
     @ViewBuilder var content: (_ locked: Bool) -> Content
 
     var body: some View {
-        if OrbitProEntitlement.cachedIsUnlocked {
+        if !action.needsPro || OrbitProEntitlement.cachedIsUnlocked {
             switch action {
             case .wake:
                 Button(intent: OrbitWidgetWakePCIntent(pcID: pcID)) { content(false) }.buttonStyle(.plain)
@@ -144,6 +195,8 @@ struct OrbitPowerGate<Content: View>: View {
                 Button(intent: OrbitWidgetSleepPCIntent(pcID: pcID)) { content(false) }.buttonStyle(.plain)
             case .shutdown:
                 Button(intent: OrbitWidgetShutdownPCIntent(pcID: pcID)) { content(false) }.buttonStyle(.plain)
+            case .lock:
+                Button(intent: OrbitWidgetLockPCIntent(pcID: pcID)) { content(false) }.buttonStyle(.plain)
             }
         } else {
             Link(destination: OrbitProEntitlement.upgradeURL) { content(true) }
@@ -151,142 +204,72 @@ struct OrbitPowerGate<Content: View>: View {
     }
 }
 
-/// A capsule power button: icon and title in the action's colour, or a lock while Orbit Pro is off.
+/// A `surface2` capsule with a glyph and a label, the widgets' secondary button. Shut down's label is `danger`;
+/// a locked action shows a lock in `text2`.
+struct OrbitWidgetCapsuleLabel: View {
+    var title: String
+    var systemImage: String
+    var locked = false
+    var destructive = false
+    var height: CGFloat = 36
+    var fullWidth = true
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: locked ? "lock.fill" : systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(locked ? palette.text2 : palette.text1)
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(locked ? palette.text2 : (destructive ? palette.danger : palette.text1))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
+        .background(palette.surface2, in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// A power action as a capsule button.
 struct OrbitPowerPill: View {
     var action: OrbitPowerAction
     var compact = false
     var pcID: String? = nil
     var showsTitle = true
+    var fullWidth = false
 
     var body: some View {
         OrbitPowerGate(action: action, pcID: pcID) { locked in
-            HStack(spacing: 5) {
-                Image(systemName: locked ? "lock.fill" : action.symbol)
-                    .font(.system(size: compact ? 10 : 11, weight: .bold))
+            Group {
                 if showsTitle {
-                    Text(action.title)
-                        .font(.system(size: compact ? 11 : 12, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    OrbitWidgetCapsuleLabel(title: action.title, systemImage: action.symbol, locked: locked,
+                                            destructive: action == .shutdown, height: compact ? 30 : 36, fullWidth: fullWidth)
+                } else {
+                    OrbitWidgetIconCircle(systemImage: locked ? "lock.fill" : action.symbol, diameter: compact ? 30 : 36)
                 }
             }
-            .foregroundStyle(locked ? Color.white.opacity(0.6) : action.tint)
-            .padding(.horizontal, compact ? 10 : 12)
-            .frame(height: compact ? 28 : 32)
-            .background((locked ? Color.white.opacity(0.07) : action.tint.opacity(0.16)), in: Capsule())
-            .overlay(Capsule().strokeBorder(locked ? Color.white.opacity(0.1) : action.tint.opacity(0.32), lineWidth: 0.7))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(locked ? "\(action.title), needs Orbit Pro" : action.title)
+            .accessibilityLabel(locked ? "\(action.accessibilityTitle), needs Orbit Pro" : action.accessibilityTitle)
         }
     }
 }
 
-/// A square power tile with a round icon, title and subtitle (Power & Quick Controls widget).
-struct OrbitPowerTile: View {
-    var action: OrbitPowerAction
-    var showsSubtitle = true
+/// A round `surface2` icon button (Open Orbit, End Live Activity).
+struct OrbitWidgetIconCircle: View {
+    var systemImage: String
+    var diameter: CGFloat = 36
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        OrbitPowerGate(action: action) { locked in
-            VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: locked ? "lock.fill" : action.symbol)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(locked ? Color.white.opacity(0.6) : action.tint)
-                    .frame(width: 30, height: 30)
-                    .background((locked ? Color.white.opacity(0.08) : action.tint.opacity(0.18)), in: Circle())
-                Spacer(minLength: 6)
-                Text(action.title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if showsSubtitle {
-                    Text(locked ? "Orbit Pro" : action.subtitle)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder((locked ? Color.white : action.tint).opacity(locked ? 0.08 : 0.24), lineWidth: 0.8)
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(locked ? "\(action.title), needs Orbit Pro" : action.title)
-        }
-    }
-}
-
-/// A full-width power row with a round icon, title and subtitle (small Power & Quick Controls widget,
-/// where two square tiles side by side would cut "Power On" and "Shut Down" short).
-struct OrbitPowerRow: View {
-    var action: OrbitPowerAction
-
-    var body: some View {
-        OrbitPowerGate(action: action) { locked in
-            HStack(spacing: 9) {
-                Image(systemName: locked ? "lock.fill" : action.symbol)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(locked ? Color.white.opacity(0.6) : action.tint)
-                    .frame(width: 28, height: 28)
-                    .background((locked ? Color.white.opacity(0.08) : action.tint.opacity(0.18)), in: Circle())
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(action.title)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(locked ? "Orbit Pro" : action.subtitle)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder((locked ? Color.white : action.tint).opacity(locked ? 0.08 : 0.24), lineWidth: 0.8)
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(locked ? "\(action.title), needs Orbit Pro" : action.title)
-        }
-    }
-}
-
-/// Runs the power intent with Orbit Pro; without it the same label opens Orbit's upgrade sheet.
-/// Prefer `OrbitPowerGate`, which lets the label draw its own locked state.
-struct OrbitProPowerButton<I: AppIntent, Label: View>: View {
-    let intent: I
-    let label: Label
-
-    init(intent: I, @ViewBuilder label: () -> Label) {
-        self.intent = intent
-        self.label = label()
-    }
-
-    var body: some View {
-        if OrbitProEntitlement.cachedIsUnlocked {
-            Button(intent: intent) { label }
-        } else {
-            Link(destination: OrbitProEntitlement.upgradeURL) {
-                label
-                    .opacity(0.7)
-                    .overlay(alignment: .topTrailing) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(3)
-                            .background(.black.opacity(0.55), in: Circle())
-                            .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
-                    }
-            }
-        }
+        Image(systemName: systemImage)
+            .font(.system(size: diameter * 0.36, weight: .semibold))
+            .foregroundStyle(palette.text1)
+            .frame(width: diameter, height: diameter)
+            .background(palette.surface2, in: Circle())
+            .contentShape(Circle())
     }
 }
 
@@ -320,8 +303,10 @@ private struct ShortcutProvider: TimelineProvider {
 struct OrbitShortcutsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "OrbitShortcuts", provider: ShortcutProvider()) { entry in
+            let palette = OrbitWidgetStyle.palette()
             OrbitShortcutsView(entry: entry)
-                .containerBackground(for: .widget) { OrbitWidgetBackdrop() }
+                .environment(\.orbitPalette, palette)
+                .containerBackground(for: .widget) { palette.bg0 }
         }
         .configurationDisplayName("Orbit Power & Quick Controls")
         .description("Interactive Power On (Wake-on-LAN), Shut Down, Sleep, and instant shortcuts to your PC.")
@@ -332,6 +317,7 @@ struct OrbitShortcutsWidget: Widget {
 private struct OrbitShortcutsView: View {
     var entry: ShortcutEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         switch family {
@@ -346,77 +332,61 @@ private struct OrbitShortcutsView: View {
             .accessibilityLabel("Power On PC with Orbit")
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    OrbitBrandMark(tint: .white, ring: .white, glow: false)
-                        .frame(width: 12, height: 12)
-                    Text(entry.pcName)
-                        .lineLimit(1)
-                }
-                .font(.caption.weight(.bold))
-                HStack(spacing: 8) {
+                Text(entry.pcName)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .widgetAccentable()
+                HStack(spacing: 10) {
                     OrbitPowerGate(action: .wake) { locked in
                         Label("Wake", systemImage: locked ? "lock.fill" : "power")
-                            .font(.system(size: 11, weight: .semibold))
                     }
                     OrbitPowerGate(action: .shutdown) { locked in
-                        Label("Off", systemImage: locked ? "lock.fill" : "power.circle.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                        Label("Off", systemImage: locked ? "lock.fill" : "power.circle")
                     }
                 }
+                .font(.caption.weight(.semibold))
             }
         case .systemMedium:
             VStack(alignment: .leading, spacing: 10) {
                 header
+                Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    OrbitPowerTile(action: .wake)
-                    OrbitPowerTile(action: .sleep)
-                    OrbitPowerTile(action: .shutdown)
+                    OrbitPowerPill(action: .wake, fullWidth: true)
+                    OrbitPowerPill(action: .sleep, fullWidth: true)
+                    OrbitPowerPill(action: .shutdown, fullWidth: true)
                 }
                 HStack(spacing: 8) {
-                    shortcutPill("Overview", symbol: "gauge.with.dots.needle.33percent", url: OrbitWidgetStyle.dashboardURL)
-                    shortcutPill("Remote", symbol: "computermouse.fill", url: OrbitWidgetStyle.remoteURL)
+                    shortcut("PC", symbol: "desktopcomputer", url: OrbitWidgetStyle.dashboardURL)
+                    shortcut("Remote", symbol: "computermouse", url: OrbitWidgetStyle.remoteURL)
                 }
             }
         default:
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 header
-                OrbitPowerRow(action: .wake)
-                OrbitPowerRow(action: .shutdown)
+                Spacer(minLength: 0)
+                OrbitPowerPill(action: .wake, fullWidth: true)
+                OrbitPowerPill(action: .shutdown, fullWidth: true)
             }
         }
     }
 
+    /// The PC name, then for 45 seconds after a tap the result of that tap.
     private var header: some View {
-        OrbitWidgetHeader(title: entry.pcName, accent: OrbitWidgetStyle.accent) {
+        VStack(alignment: .leading, spacing: 2) {
+            OrbitWidgetHeader(title: entry.pcName)
             if let feedback = entry.feedback {
                 Text(feedback)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(OrbitWidgetStyle.live)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.caption2)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func shortcutPill(_ title: String, symbol: String, url: URL) -> some View {
+    private func shortcut(_ title: String, symbol: String, url: URL) -> some View {
         Link(destination: url) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(OrbitWidgetStyle.accent)
-                Text(title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.4))
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 30)
-            .frame(maxWidth: .infinity)
-            .background(.white.opacity(0.06), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.7))
+            OrbitWidgetCapsuleLabel(title: title, systemImage: symbol)
         }
     }
 }
@@ -460,10 +430,18 @@ struct OrbitSleepControlCenterWidget: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: Self.kind) {
             ControlWidgetButton(action: OrbitWidgetSleepPCIntent()) {
-                Label("Sleep PC", systemImage: "moon.zzz.fill")
+                Label("Sleep PC", systemImage: "moon.fill")
             }
         }
         .displayName("Sleep PC")
         .description("Puts your paired Windows PC into sleep mode from Control Center.")
     }
 }
+
+#if DEBUG
+#Preview("Power & Quick Controls · medium", as: .systemMedium) {
+    OrbitShortcutsWidget()
+} timeline: {
+    ShortcutEntry(date: Date(), pcName: "Gaming PC", feedback: nil)
+}
+#endif
