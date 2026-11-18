@@ -2,39 +2,42 @@ import AppKit
 import MoonlightCore
 import SwiftUI
 
-/// Stream section: the PC desktop and the apps Sunshine publishes, streamed in Orbit's own
-/// window with video, audio, mouse, keyboard and controllers; launch-only stays available.
+/// Play (§5.2 on the Mac): the PC's game library from every launcher (Shared/OrbitGameLibrary.swift) with launcher
+/// filters, sort, search and a Game detail sheet; Sunshine's own app list for an older PC Companion. Streams play in
+/// Orbit's own window (video, audio, mouse, keyboard, controllers) through Sunshine, or in the Moonlight app.
+/// A game that isn't a Sunshine app streams the desktop and asks the PC to open it.
 struct MacLibraryView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
-    @AppStorage("mac.reduceGlow") private var reduceGlow = false
+    @Environment(\.orbitPalette) private var palette
     @AppStorage(MacStreamBackend.storageKey) private var streamBackendRaw = MacStreamBackend.orbit.rawValue
+    @AppStorage(MacPlayFilter.storageKey) private var filterRaw = "all"
+    @AppStorage("mac.play.sort") private var sortRaw = OrbitGameSort.recentlyPlayed.rawValue
     @State private var search = ""
-    @State private var launchingID: String?
-    @State private var launchStatus: String?
-    @State private var loadError: String?
-    @State private var confirmStop = false
+    @State private var note: String?
+    @State private var noteTask: Task<Void, Never>?
     @State private var moonlightInstalled: Bool?
+    @State private var detail: OrbitLibraryGame?
     @StateObject private var sunshine = MoonlightHostCoordinator()
+    @StateObject private var library = OrbitGameLibraryController()
+    @StateObject private var covers = OrbitGameCoverStore()
     @ObservedObject private var stream = MoonlightStreamController.shared
     @ObservedObject private var streamSettings = MoonlightStreamSettingsStore.shared
     @Environment(\.openWindow) private var openWindow
     @State private var showsPairing = false
-    @State private var showsStreamSettings = false
     @State private var showsUnlockPrompt = false
     @State private var confirmForgetPairing = false
     @State private var showsSecondScreen = false
     /// A stream waiting on Second Screen (this Mac shows it, or it was left on for this PC).
     @State private var secondScreenCheck: OrbitSecondScreenStreamCheck?
 
-    private static let refreshFailurePrefix = "Could not refresh the Sunshine library"
-    private static let launchWarningPrefixes = ["Could not", "Launch stopped", "Moonlight is not installed"]
     private static let moonlightSite = "https://moonlight-stream.org"
-    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 14)]
 
     private var sunshineKey: String {
         "\(vm.selectedPCID)|\(vm.currentPC?.address ?? "")|\(vm.currentPC?.secondaryHost ?? "")|\(vm.usingSecondaryAddress)|\(vm.metrics.isOnline)|\(vm.sunshineInfo?.httpPort ?? 0)|\(vm.isDemoMode)"
     }
+
+    private var libraryKey: String { "\(vm.selectedPCID)|\(vm.isDemoMode)|\(vm.metrics.isOnline)" }
 
     private func syncSunshine() async {
         guard !vm.isDemoMode, let pc = vm.currentPC else { return }
@@ -46,39 +49,46 @@ struct MacLibraryView: View {
 
     var body: some View {
         MacPage {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                if vm.isDemoMode { demoNotice }
-                if vm.isDemoMode || vm.currentPC != nil {
-                    streamHero
-                    MacSecondScreenCard(context: vm.streamDisplayContext, host: sunshine) { showsSecondScreen = true }
+            VStack(alignment: .leading, spacing: 28) {
+                if vm.isDemoMode { MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) } }
+                if vm.currentPC == nil && !vm.isDemoMode {
+                    OrbitEmptyState(icon: "play.rectangle", title: "Pair your PC",
+                                    message: "Pair your PC to play its games on this Mac.",
+                                    actionTitle: "Find my PC", actionIsPrimary: true) { vm.showSettings(.pcs) }
+                        .padding(.top, 40)
+                } else {
+                    if !isOnline { offlineState }
+                    if isOnline { desktopGroup }
+                    if !continueGames.isEmpty && isOnline { continueShelf }
+                    librarySection
+                    if isOnline || vm.isDemoMode {
+                        VStack(alignment: .leading, spacing: 12) {
+                            OrbitSectionHeader("This Mac as…", topPadding: 0)
+                            MacSecondScreenCard(context: vm.streamDisplayContext, host: sunshine) { showsSecondScreen = true }
+                        }
+                    }
                 }
-                content
-                footer
             }
         }
-        .task { await initialLoad() }
+        .overlay(alignment: .bottom) { toast }
+        .task { moonlightInstalled = Self.detectMoonlight() }
         .task(id: sunshineKey) { await syncSunshine() }
+        .task(id: libraryKey) { await libraryLoop() }
         .secondScreenStreamGuard($secondScreenCheck, context: vm.streamDisplayContext, host: sunshine)
         .onChange(of: vm.pendingStreamAction, initial: true) { _, action in
             guard let action else { return }
             vm.pendingStreamAction = nil
             switch action {
-            case .desktop: streamDesktop()
-            case .settings: showsStreamSettings = true
+            case .desktop: Task { await syncSunshine(); streamDesktop() }
+            case .settings: vm.showSettings(.streaming)
             case .secondScreen: showsSecondScreen = true
+            case .game(let key): Task { await streamPending(key) }
             }
         }
         .sheet(isPresented: $showsPairing) {
             MoonlightPairingView(host: sunshine, pcName: pcName, accent: theme.accent, automation: pairingAutomation) { showsPairing = false }
                 .frame(width: 520)
-                .background(theme.background)
-        }
-        .sheet(isPresented: $showsStreamSettings) {
-            MoonlightStreamSettingsView(store: streamSettings, accent: theme.accent, hostSupportsHEVC: sunshine.hostSupportsHEVC,
-                                        displaySetup: vm.streamDisplayContext) { showsStreamSettings = false }
-                .frame(width: 560, height: 680)
-                .background(theme.background)
+                .background(palette.bg0)
         }
         // "Unlock PC": the password first, then the stream window, which signs in by itself.
         .sheet(isPresented: $showsUnlockPrompt) {
@@ -91,6 +101,14 @@ struct MacLibraryView: View {
             MacSecondScreenSheet(host: sunshine, onPair: { showsSecondScreen = false; showsPairing = true }) { showsSecondScreen = false }
                 .environmentObject(vm)
         }
+        .sheet(item: $detail) { game in
+            MacGameDetailSheet(game: game, covers: covers, icons: vm.appIcons, sunshineArt: sunshineArt(for: game),
+                               streamReason: streamReason, streamsSunshineApp: sunshineApp(for: game) != nil,
+                               onStream: { streamGame(game) },
+                               onLaunch: { launchOnPC(game) },
+                               onQuit: { quit(game) })
+                .environment(\.orbitPalette, palette)
+        }
         .confirmationDialog("Forget the Sunshine pairing?", isPresented: $confirmForgetPairing, titleVisibility: .visible) {
             Button("Forget Pairing", role: .destructive) { sunshine.forgetPairing() }
             Button("Cancel", role: .cancel) {}
@@ -99,41 +117,49 @@ struct MacLibraryView: View {
         }
         .onChange(of: vm.selectedPCID) { _, _ in
             search = ""
-            launchingID = nil
-            launchStatus = nil
-            loadError = nil
-            Task { await refresh() }
-        }
-        // The view model also refreshes the library on its own (first poll after
-        // reconnecting), so drop a stale failure notice once apps arrive that way.
-        .onChange(of: vm.games) { _, games in
-            if !games.isEmpty { loadError = nil }
-        }
-        .confirmationDialog("Stop the running game?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Stop Game", role: .destructive) { Task { await vm.sendAction("kill_game") } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Orbit asks \(pcName) to end \(vm.metrics.activeGame ?? "the active game"). Unsaved progress may be lost.")
+            note = nil
         }
     }
 
     // MARK: - Derived state
 
     private var pcName: String { vm.selectedPCName }
-    private var fpsHistory: [Double] { vm.history.values(for: .fps) }
-    private var favoriteCount: Int { vm.games.filter(\.isFavorite).count }
-    private var fpsText: String { vm.metrics.fps.flatMap { $0 > 0 ? "\(Int($0.rounded()))" : nil } ?? "—" }
+    private var isOnline: Bool { vm.metrics.isOnline || vm.isDemoMode }
+    private var filter: MacPlayFilter { MacPlayFilter(storage: filterRaw) }
+    private var sort: OrbitGameSort { OrbitGameSort(rawValue: sortRaw) ?? .recentlyPlayed }
 
-    /// Favourites first, then the order Sunshine reports; filtered by the local search box.
-    private var filteredGames: [MacSunshineGame] {
-        let ordered = vm.games.filter(\.isFavorite) + vm.games.filter { !$0.isFavorite }
+    /// An older PC Companion: Sunshine's apps stand in for the library.
+    private var usesSunshineList: Bool { !vm.isDemoMode && library.support == .olderAgent }
+
+    private var allGames: [OrbitLibraryGame] {
+        if usesSunshineList { return MacPlayLibrary.sunshineGames(vm.games, runningTitle: sunshine.runningAppTitle ?? vm.metrics.activeGame) }
+        return MacPlayLibrary.libraryGames(library.games, sunshineRunningTitle: vm.isDemoMode ? nil : sunshine.runningAppTitle)
+    }
+
+    private var shownGames: [OrbitLibraryGame] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return ordered }
-        return ordered.filter { game in
-            game.title.localizedCaseInsensitiveContains(query)
-                || game.genre.localizedCaseInsensitiveContains(query)
-                || (game.cmd?.localizedCaseInsensitiveContains(query) ?? false)
-        }
+        let filtered = allGames.filter { filter.matches($0) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
+        return sort.sorted(filtered)
+    }
+
+    private var continueGames: [OrbitLibraryGame] { MacPlayLibrary.continueGames(allGames) }
+
+    private var streamBackend: MacStreamBackend { MacStreamBackend(rawValue: streamBackendRaw) ?? .orbit }
+    private var usesMoonlightApp: Bool { streamBackend == .moonlight }
+    /// Built-in streaming needs the Sunshine pairing; the Moonlight app only needs the PC online.
+    private var canStream: Bool {
+        guard vm.metrics.isOnline, !vm.isDemoMode else { return false }
+        return usesMoonlightApp ? moonlightInstalled == true : (sunshine.isPaired && sunshine.reachable)
+    }
+
+    /// Why Stream can't start right now (shown in Game detail), nil when it can.
+    private var streamReason: String? {
+        if vm.isDemoMode { return "Demo mode shows sample games. Connect your PC to stream." }
+        if !vm.metrics.isOnline { return "Wake the PC to stream." }
+        if usesMoonlightApp { return moonlightInstalled == true ? nil : "The Moonlight app isn't installed on this Mac." }
+        if !sunshine.reachable { return "Sunshine isn't answering on the PC. Check that it's running." }
+        if !sunshine.isPaired { return "Pair with Sunshine once to stream here." }
+        return nil
     }
 
     /// Sunshine's Web UI on the paired PC (its documented default port is 47990).
@@ -144,550 +170,430 @@ struct MacLibraryView: View {
         return URL(string: "https://\(host):47990/")
     }
 
-    // MARK: - Header
+    private var settingsSummary: String {
+        if usesMoonlightApp { return "Streams open in the Moonlight app with its own settings." }
+        let settings = streamSettings.settings
+        let size = settings.pixelSize(hostSupportsHEVC: sunshine.hostSupportsHEVC)
+        var parts = [size.shortTitle, "\(settings.frameRate) fps", "\(settings.bitrateKbps(for: size) / 1000) Mbps"]
+        parts.append(settings.codec == .h264 || !MoonlightDeviceCapabilities.supportsHEVC ? "H.264" : "HEVC")
+        if settings.requestsHDR { parts.append("HDR") }
+        return parts.joined(separator: " · ")
+    }
 
-    private var header: some View {
-        MacSectionHeader("Stream", subtitle: "Play \(pcName) on this Mac: desktop or any Sunshine app, with audio, mouse, keyboard and controllers", icon: "play.rectangle.fill") {
-            HStack(spacing: 10) {
-                if vm.isLoadingGames && !vm.games.isEmpty {
-                    ProgressView().controlSize(.small)
+    // MARK: - Desktop and Sunshine
+
+    /// "Stream desktop" (the one prominent action here) and what Sunshine needs first, as rows.
+    private var desktopGroup: some View {
+        OrbitListGroup {
+            HStack(spacing: 12) {
+                Image(systemName: "display")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(palette.text2)
+                    .frame(width: OrbitSpacing.rowIconColumn)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Desktop").font(.orbitBody).foregroundStyle(palette.text1)
+                    Text(settingsSummary)
+                        .font(.orbitFootnote.monospacedDigit())
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(2)
                 }
-                searchField
-                refreshButton
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if sunshine.isRefreshing || sunshine.isPairing { ProgressView().controlSize(.small) }
+                Button {
+                    if stream.session?.isActive == true { openWindow(id: "stream") } else { streamDesktop() }
+                } label: {
+                    Label(stream.session?.isActive == true ? "Return to stream" : "Stream desktop",
+                          systemImage: usesMoonlightApp ? "arrow.up.forward.app" : "play.fill")
+                }
+                .buttonStyle(OrbitPrimaryButtonStyle(size: .compact, fullWidth: false))
+                .help(usesMoonlightApp ? "Open the desktop stream in the Moonlight app (⇧⌘S)" : "Stream the PC desktop in a window (⇧⌘S)")
+                Menu {
+                    Button("Stream Settings…") { vm.showSettings(.streaming) }
+                    Button("Refresh") { Task { await refresh(rescan: false) } }
+                    if let url = sunshineWebURL { Button("Open Sunshine Web UI") { NSWorkspace.shared.open(url) } }
+                    if usesMoonlightApp { Button(moonlightInstalled == true ? "Open Moonlight" : "Get Moonlight") { vm.openMoonlight() } }
+                    if library.support == .supported { Button("Scan the PC for Games Again") { Task { await refresh(rescan: true) } } }
+                    if sunshine.isBusy, !vm.isDemoMode { Button("Quit Sunshine Session") { Task { await sunshine.quitRunningApp() } } }
+                    if sunshine.isPaired, !vm.isDemoMode {
+                        Divider()
+                        Button("Forget Sunshine Pairing…", role: .destructive) { confirmForgetPairing = true }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("More")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(minHeight: 60)
+            if let status = sunshineStatusRow {
+                OrbitListDivider()
+                status
             }
         }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-            TextField("Search apps", text: $search)
-                .textFieldStyle(.plain)
-                .font(.callout)
-                .onExitCommand { search = "" }
-            if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Clear search")
-                    .accessibilityLabel("Clear search")
+    /// What Sunshine needs before a stream can start: pairing, unlocking the PC, or a reason.
+    private var sunshineStatusRow: AnyView? {
+        guard !vm.isDemoMode, vm.metrics.isOnline, !usesMoonlightApp else { return nil }
+        if sunshine.isPairing {
+            return AnyView(statusRow("Pairing with Sunshine…", subtitle: sunshine.statusText, symbol: "link") {
+                Button("Cancel") { sunshine.cancelPairing() }.buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+            })
+        }
+        if !sunshine.isPaired {
+            let automatic = pairingAutomation?.canSubmitPIN == true
+            return AnyView(statusRow(sunshine.reachable ? "Pair with Sunshine" : "Sunshine isn't answering",
+                                     subtitle: sunshine.reachable ? "Once, so Orbit can stream \(pcName) here." : (sunshine.lastError ?? "Check that Sunshine runs on \(pcName)."),
+                                     symbol: "link") {
+                Button(automatic ? "Pair automatically" : "Pair…") { showsPairing = true }
+                    .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+                    .disabled(!sunshine.reachable)
+            })
+        }
+        if vm.metrics.sessionLocked == true {
+            return AnyView(statusRow("\(pcName) is locked", subtitle: "Enter the Windows password; Orbit signs in when the stream opens. Nothing is saved.", symbol: "lock") {
+                Button("Unlock PC…") { showsUnlockPrompt = true }
+                    .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+                    .disabled(!canStream || sunshine.desktopApp == nil)
+            })
+        }
+        if let error = sunshine.lastError {
+            return AnyView(statusRow("Sunshine", subtitle: error, symbol: "exclamationmark.triangle") { EmptyView() })
+        }
+        return nil
+    }
+
+    private func statusRow<Accessory: View>(_ title: String, subtitle: String, symbol: String, @ViewBuilder accessory: () -> Accessory) -> some View {
+        OrbitListRow(title, systemImage: symbol, subtitle: subtitle, showsChevron: false, accessory: accessory)
+    }
+
+    // MARK: - Offline
+
+    private var offlineState: some View {
+        OrbitEmptyState(icon: "power", title: "\(pcName) is asleep",
+                        message: vm.currentPC?.macAddress.isEmpty == true
+                            ? "Connect once while the PC is on so Orbit can save its MAC address for waking."
+                            : "Wake it to play. Your games stay listed below.",
+                        actionTitle: vm.isWaking ? "Waking…" : "Wake PC", actionIsPrimary: true) { Task { await vm.wakePC() } }
+            .disabled(vm.isWaking)
+    }
+
+    // MARK: - Continue
+
+    private var continueShelf: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OrbitSectionHeader("Continue", topPadding: 0)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(continueGames) { game in
+                        MacGameContinueCard(game: game, covers: covers, icons: vm.appIcons, sunshineArt: sunshineArt(for: game)) { detail = game }
+                            .contextMenu { contextItems(game) }
+                            .onAppear { loadSunshineArt(for: game) }
+                    }
+                }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(width: 210)
-        .background(Color.white.opacity(0.06), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
     }
 
-    private var refreshButton: some View {
-        Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }
-            .buttonStyle(MacIconButtonStyle(size: 26))
-            .keyboardShortcut("r", modifiers: [.command, .option])
-            .disabled(vm.isDemoMode || !vm.metrics.isOnline || vm.isLoadingGames)
-            .help("Refresh the Sunshine app list (⌥⌘R)")
-            .accessibilityLabel("Refresh library")
-    }
+    // MARK: - Library
 
-    private var demoNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo mode · simulated library. Launching only updates the preview telemetry.")
-                .font(.caption.weight(.semibold))
-            Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.selectedSection = .pcs }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: .orange)
-    }
-
-    // MARK: - Content states
-
-    @ViewBuilder
-    private var content: some View {
-        if vm.currentPC == nil && !vm.isDemoMode {
-            unpairedState
-        } else if !vm.metrics.isOnline {
-            offlineState
-        } else {
-            statsRow
-            if let game = vm.metrics.activeGame, !game.isEmpty { nowPlaying(game) }
-            if let launchStatus { launchStatusRow(launchStatus) }
-            if let loadError {
-                MacNotice(title: "Library unavailable", message: loadError, icon: "exclamationmark.triangle.fill", tint: .orange)
+    private var librarySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    libraryTitle
+                    Spacer(minLength: 8)
+                    libraryControls
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    libraryTitle
+                    libraryControls
+                }
             }
-            libraryBody
-        }
-    }
-
-    @ViewBuilder
-    private var libraryBody: some View {
-        if vm.isLoadingGames && vm.games.isEmpty {
-            loadingCard
-        } else if vm.games.isEmpty {
-            if loadError == nil { emptyState }
-            addAppsNotice
-        } else if filteredGames.isEmpty {
-            filteredEmpty
-        } else {
-            grid
-        }
-    }
-
-    private var statsRow: some View {
-        HStack(spacing: 8) {
-            MacStatChip(label: "Apps", value: "\(vm.games.count)", icon: "square.grid.2x2")
-            if favoriteCount > 0 {
-                MacStatChip(label: "Favorites", value: "\(favoriteCount)", icon: "star.fill", tint: .yellow)
-            }
-            if !search.isEmpty {
-                MacStatChip(label: "Matching", value: "\(filteredGames.count)", icon: "magnifyingglass")
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var sunshineTint: Color {
-        switch sunshine.statusTone {
-        case .good: return .mint
-        case .active: return theme.accent
-        case .warning: return .orange
-        case .neutral: return .secondary
-        }
-    }
-
-    private var heroTint: Color {
-        if vm.isDemoMode { return .orange }
-        if !vm.metrics.isOnline { return .orange }
-        return sunshineTint
-    }
-
-    private var heroStatus: String {
-        if vm.isDemoMode { return "Demo" }
-        if !vm.metrics.isOnline { return "PC offline" }
-        return sunshine.statusText
-    }
-
-    private var heroMessage: String {
-        if vm.isDemoMode { return "Pair your Windows PC in My PCs. Orbit then streams its desktop and games right here, with video, audio, mouse, keyboard and controllers." }
-        if !vm.metrics.isOnline { return "Power the PC on and Orbit reconnects by itself. Streaming needs the PC awake and Sunshine running." }
-        if usesMoonlightApp { return "Stream buttons hand the session to the Moonlight app on this Mac. Switch to Orbit for built-in streaming with mouse and keyboard capture (⌃⌥⇧Z releases, ⌃⌥⇧Q ends)." }
-        return sunshine.summary(pcName: pcName)
-    }
-
-    /// The Stream card: pairing state, running session, the one-click desktop stream and the
-    /// settings in use. Same card as at the top of the iPhone's Stream tab.
-    private var streamHero: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 14) {
-                MacIconBadge(systemName: "play.rectangle.fill", tint: heroTint, size: 46, filled: sunshine.isPaired && vm.metrics.isOnline)
-                VStack(alignment: .leading, spacing: 5) {
+            if allGames.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        Text("Stream \(pcName)")
-                            .font(.title3.weight(.bold))
-                            .lineLimit(1)
-                        MacStatusPill(text: heroStatus, tint: heroTint, pulsing: sunshine.isBusy && vm.metrics.isOnline)
-                        if !vm.isDemoMode, vm.metrics.isOnline {
-                            if sunshine.isPaired {
-                                MacStatChip(label: "Apps", value: "\(sunshine.apps.count)")
-                            } else if sunshine.reachable, let info = sunshine.info, !info.hostname.isEmpty {
-                                MacStatChip(label: "Host", value: info.hostname)
-                            }
-                            if sunshine.reachable, sunshine.isUsingSecondary {
-                                MacStatChip(label: "Via", value: "Remote", icon: "point.3.connected.trianglepath.dotted")
-                                    .help("Sunshine answers on the secondary IP \(sunshine.activeAddress); streams use it too")
+                        ForEach(MacPlayLibrary.filterOptions(allGames)) { option in
+                            MacFilterChip(title: option.title, count: option.count, isSelected: option.filter == filter) {
+                                withAnimation(OrbitMotion.state) { filterRaw = option.filter.storage }
                             }
                         }
                     }
-                    Text(heroMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !vm.isDemoMode, vm.metrics.isOnline, let error = sunshine.lastError, !sunshine.isPairing {
-                        Text(error).font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 8)
-                if sunshine.isRefreshing || sunshine.isPairing { ProgressView().controlSize(.small) }
-                backendPicker
-            }
-            HStack(spacing: 10) {
-                if vm.isDemoMode {
-                    Button { vm.setDemoMode(false); vm.selectedSection = .pcs } label: { Label("Pair a PC", systemImage: "desktopcomputer") }
-                        .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-                    streamSettingsButton
-                } else if !vm.metrics.isOnline {
-                    Button { Task { await vm.wakePC() } } label: { Label(vm.isWaking ? "Waking…" : "Power On", systemImage: "power") }
-                        .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-                        .disabled(vm.isWaking)
-                        .help("Send a Wake-on-LAN packet")
-                    streamSettingsButton
-                } else if usesMoonlightApp {
-                    streamDesktopButton
-                    streamSettingsButton
-                    if moonlightInstalled == false {
-                        Button { open(Self.moonlightSite) } label: { Label("Get Moonlight", systemImage: "arrow.down.circle") }
-                            .buttonStyle(MacHoverButtonStyle())
-                            .help("Open moonlight-stream.org in your browser")
-                    }
-                    Spacer(minLength: 0)
-                    if let url = sunshineWebURL {
-                        Button { NSWorkspace.shared.open(url) } label: { Label("Sunshine Web UI", systemImage: "globe") }
-                            .buttonStyle(MacHoverButtonStyle())
-                            .help("Open \(url.absoluteString)")
-                    }
-                } else if sunshine.isPairing {
-                    Button { sunshine.cancelPairing() } label: { Label("Cancel Pairing", systemImage: "xmark") }
-                        .buttonStyle(MacHoverButtonStyle(tint: .orange))
-                } else if sunshine.isPaired {
-                    streamDesktopButton
-                    streamSettingsButton
-                    if vm.metrics.sessionLocked == true {
-                        Button { showsUnlockPrompt = true } label: { Label("Unlock PC…", systemImage: "lock.open.fill") }
-                            .buttonStyle(MacHoverButtonStyle(tint: .yellow))
-                            .disabled(!canStream || sunshine.desktopApp == nil)
-                            .help("Enter the Windows password; Orbit then opens the stream and signs in (nothing is saved)")
-                    }
-                    if sunshine.isBusy {
-                        Button { Task { await sunshine.quitRunningApp() } } label: { Label("Quit Session", systemImage: "stop.fill") }
-                            .buttonStyle(MacHoverButtonStyle(tint: .orange))
-                            .help("Ask Sunshine to end the running app and its stream")
-                    }
-                    Spacer(minLength: 0)
-                    Button { Task { await sunshine.refresh() } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(MacIconButtonStyle(size: 26))
-                        .disabled(sunshine.isRefreshing)
-                        .help("Refresh Sunshine status")
-                        .accessibilityLabel("Refresh Sunshine status")
-                    Button { confirmForgetPairing = true } label: { Image(systemName: "link.badge.minus") }
-                        .buttonStyle(MacIconButtonStyle(size: 26))
-                        .help("Forget the Sunshine pairing")
-                        .accessibilityLabel("Forget the Sunshine pairing")
-                } else {
-                    let automatic = pairingAutomation?.canSubmitPIN == true
-                    Button { showsPairing = true } label: {
-                        Label(automatic ? "Pair automatically" : "Pair with Sunshine", systemImage: automatic ? "wand.and.stars" : "link")
-                    }
-                    .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: sunshine.reachable))
-                    .disabled(!sunshine.reachable)
-                    .help(sunshine.reachable ? "Pair Orbit with Sunshine once; afterwards Stream connects straight away" : "Sunshine did not answer on the PC")
-                    streamSettingsButton
-                    Spacer(minLength: 0)
-                    if let url = sunshineWebURL {
-                        Button { NSWorkspace.shared.open(url) } label: { Label("Sunshine Web UI", systemImage: "globe") }
-                            .buttonStyle(MacHoverButtonStyle())
-                            .help("Open \(url.absoluteString)")
-                    }
                 }
             }
-            Text(usesMoonlightApp ? (moonlightInstalled == true ? "Streams open in the Moonlight app with its own settings; pair Moonlight with the PC once." : "The Moonlight app is not installed on this Mac.") : settingsSummary)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            libraryContent
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 20, tint: heroTint, elevated: true)
+        .opacity(isOnline ? 1 : 0.55)
     }
 
-    private var unpairedState: some View {
-        VStack(spacing: 0) {
-            MacEmptyState(
-                icon: "desktopcomputer",
-                title: "No PC paired",
-                message: "Pair your Windows PC, or import the one you already paired on your iPhone, to browse the apps Sunshine publishes for streaming.",
-                tint: theme.accent,
-                actionTitle: "Pair or import a PC",
-                action: { vm.selectedSection = .pcs }
-            )
-            Button("Try Demo Mode") { vm.setDemoMode(true) }
-                .buttonStyle(MacHoverButtonStyle())
-                .padding(.bottom, 24)
+    private var libraryTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Library").font(.orbitSection).foregroundStyle(palette.text1)
+            Text("\(allGames.count) \(allGames.count == 1 ? "game" : "games") · \(sort.title)\(usesSunshineList ? " · Sunshine apps" : "")")
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
         }
-        .frame(maxWidth: .infinity)
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
     }
 
-    private var offlineMessage: String {
-        var text = "Connect to your PC to load the apps Sunshine publishes. Send a Wake-on-LAN packet or retry the connection."
-        if let error = vm.connectionError, !error.isEmpty { text += "\n\(error)" }
-        return text
-    }
-
-    /// Wake-on-LAN and reconnect outcomes only reach `statusBanner`; show them here
-    /// unless the banner just repeats the offline message already in the card.
-    private var offlineBanner: String? {
-        let banner = vm.statusBanner.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !banner.isEmpty, !banner.hasPrefix("\(pcName) is offline") else { return nil }
-        return banner
-    }
-
-    private var offlineState: some View {
-        VStack(spacing: 0) {
-            MacEmptyState(
-                icon: "wifi.slash",
-                title: "\(pcName) is offline",
-                message: offlineMessage,
-                tint: .orange,
-                actionTitle: vm.isWaking ? "Waking…" : "Power On",
-                action: { Task { await vm.wakePC() } }
-            )
-            .disabled(vm.isWaking)
-            HStack(spacing: 10) {
-                Button { Task { await vm.refreshMetrics() } } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                    .buttonStyle(MacHoverButtonStyle())
-                Button { vm.selectedSection = .pcs } label: { Label("My PCs", systemImage: "desktopcomputer") }
-                    .buttonStyle(MacHoverButtonStyle())
+    private var libraryControls: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.text2)
+                TextField("Search \(allGames.count) games", text: $search)
+                    .textFieldStyle(.plain)
+                    .onExitCommand { search = "" }
             }
-            if let banner = offlineBanner {
-                Text(banner)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 480)
-                    .padding(.top, 12)
-                    .padding(.horizontal, 20)
+            .padding(.horizontal, 10)
+            .frame(width: 220, height: 28)
+            .background(palette.surface2, in: Capsule())
+            Menu {
+                Picker("Sort by", selection: $sortRaw) {
+                    ForEach(OrbitGameSort.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Sort")
+            if library.isLoading || vm.isLoadingGames { ProgressView().controlSize(.small) }
         }
-        .padding(.bottom, 24)
-        .frame(maxWidth: .infinity)
-        .macGlass(cornerRadius: 22, tint: .orange, elevated: true)
-    }
-
-    private var loadingCard: some View {
-        HStack(spacing: 12) {
-            ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Reading the Sunshine app list…").font(.subheadline.weight(.semibold))
-                Text("Orbit asks the agent on \(pcName) for the applications Sunshine publishes.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 16, tint: theme.accent)
-    }
-
-    private var emptyState: some View {
-        MacEmptyState(
-            icon: "square.grid.2x2",
-            title: "No apps published",
-            message: "Sunshine on \(pcName) has not published any applications yet, so there is nothing to launch. Add apps in the Sunshine Web UI, then refresh.",
-            tint: theme.accent,
-            actionTitle: "Refresh",
-            action: { Task { await refresh() } }
-        )
-        .macGlass(cornerRadius: 22, tint: theme.accent)
-    }
-
-    private var addAppsNotice: some View {
-        MacNotice(
-            title: "How to add apps",
-            message: "On the PC, open the Sunshine Web UI (default https://localhost:47990), choose Applications → Add, give the app a name and its command or executable, then Save. Orbit lists it after the next refresh.",
-            icon: "plus.app",
-            tint: theme.accent
-        )
-    }
-
-    private var filteredEmpty: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.secondary)
-            Text("No apps match “\(search)”").font(.subheadline.weight(.semibold))
-            Text("\(vm.games.count) app\(vm.games.count == 1 ? " is" : "s are") published on \(pcName). Clear the search to see them all.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Clear Search") { search = "" }
-                .buttonStyle(MacHoverButtonStyle())
-                .padding(.top, 2)
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity)
-        .macGlass(cornerRadius: 18)
-    }
-
-    private var grid: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-            ForEach(filteredGames) { game in
-                let app = sunshine.app(titled: game.title)
-                MacLibraryTile(
-                    game: game,
-                    symbol: MacLibraryIcon.symbol(for: game),
-                    accent: theme.isFlat ? theme.accent : MacLibraryIcon.accent(for: game, fallback: theme.accent),
-                    artwork: app.flatMap { sunshine.artwork[$0.id] },
-                    isRunning: app != nil && app?.id == sunshine.info?.currentGame,
-                    isLaunching: launchingID == game.id,
-                    isBusy: launchingID != nil,
-                    onLaunch: { launch(game) },
-                    onStream: canStream ? (usesMoonlightApp ? { vm.streamInMoonlight(appTitle: game.title) } : app.map { app in { startStream(app) } }) : nil,
-                    onSettings: usesMoonlightApp ? nil : { showsStreamSettings = true }
-                )
-                .onAppear { if let app { sunshine.loadArtwork(for: app) } }
-            }
-        }
-        .animation(.snappy(duration: 0.25), value: filteredGames)
-    }
-
-    // MARK: - Now Playing
-
-    private var gameTint: Color { theme.isFlat ? theme.accent : .mint }
-    private var nowPlayingGradient: LinearGradient {
-        LinearGradient(colors: [gameTint.opacity(theme.isFlat ? 0.08 : 0.16), gameTint.opacity(0.03), .clear], startPoint: .leading, endPoint: .trailing)
-    }
-
-    private func nowPlaying(_ title: String) -> some View {
-        HStack(spacing: 14) {
-            MacIconBadge(systemName: "gamecontroller.fill", tint: gameTint, size: 46, filled: true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("NOW PLAYING")
-                    .font(.system(.caption2, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(gameTint)
-                Text(title)
-                    .font(.system(.title3, weight: .bold))
-                    .lineLimit(1)
-                nowPlayingDetails
-            }
-            Spacer(minLength: 8)
-            if fpsHistory.count >= 3 {
-                MacSparkline(values: fpsHistory, tint: gameTint, lineWidth: 1.6)
-                    .frame(width: 150, height: 34)
-                    .opacity(0.7)
-            }
-            fpsReadout
-            Button { confirmStop = true } label: { Label("Stop Game", systemImage: "stop.fill") }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-                .help("Ask the PC to end the running game")
-            Button {
-                if !usesMoonlightApp, canStream, let app = sunshine.app(titled: title) { startStream(app) } else { vm.streamInMoonlight(appTitle: title) }
-            } label: { Label("Stream", systemImage: usesMoonlightApp ? "arrow.up.forward.app" : "play.rectangle.fill") }
-                .buttonStyle(MacHoverButtonStyle(tint: gameTint, prominent: true))
-                .disabled(!canStream)
-                .help(usesMoonlightApp ? "Open this app's stream in the Moonlight app" : "Watch and control this app from this Mac")
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(nowPlayingGradient))
-        .macGlass(cornerRadius: 20, tint: gameTint, elevated: true)
     }
 
     @ViewBuilder
-    private var nowPlayingDetails: some View {
-        HStack(spacing: 8) {
-            if let process = vm.metrics.activeGameProcess, !process.isEmpty {
-                MacStatChip(label: "Process", value: process, icon: "terminal")
-            }
-            if let fps = vm.metrics.fps, fps > 0 {
-                MacStatChip(label: "Frametime", value: "\(MacFormat.decimal(1000 / fps, digits: 1)) ms", icon: "timer")
-                if let source = vm.metrics.fpsSource, !source.isEmpty {
-                    MacStatChip(label: "Source", value: source)
+    private var libraryContent: some View {
+        if allGames.isEmpty {
+            if library.isLoading || vm.isLoadingGames {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading the games on \(pcName)…").font(.orbitSubhead).foregroundStyle(palette.text2)
                 }
-            } else if let reason = vm.metrics.fpsUnavailableReason, !reason.isEmpty {
-                Text(reason).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .padding(.vertical, 20)
+            } else if let error = library.error {
+                MacNotice(title: "Couldn't read the library", message: error, icon: "exclamationmark.triangle", tint: .orange)
+            } else if isOnline {
+                OrbitEmptyState(icon: "square.grid.2x2", title: "No games yet",
+                                message: usesSunshineList
+                                    ? "Sunshine on \(pcName) publishes no apps. Add them in its web UI, or update Orbit PC Companion to list every launcher's games."
+                                    : "Orbit didn't find games from Steam, Epic, Xbox, GOG, EA, Ubisoft or Battle.net on \(pcName).",
+                                actionTitle: "Refresh") { Task { await refresh(rescan: library.support == .supported) } }
             }
+        } else if shownGames.isEmpty {
+            OrbitEmptyState(icon: "magnifyingglass", title: "No matches",
+                            message: search.isEmpty ? "No games from this launcher." : "No game matches “\(search)”.",
+                            actionTitle: "Show all") { search = ""; filterRaw = "all" }
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 176), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) {
+                ForEach(shownGames) { game in
+                    MacGameCoverCard(game: game, covers: covers, icons: vm.appIcons, sunshineArt: sunshineArt(for: game)) { detail = game }
+                        .contextMenu { contextItems(game) }
+                        .onAppear { loadSunshineArt(for: game) }
+                }
+            }
+            .animation(OrbitMotion.state, value: shownGames.map(\.id))
         }
     }
 
-    private var fpsReadout: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(fpsText)
-                .font(.system(size: 32, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(gameTint)
-                .contentTransition(.numericText())
-                .shadow(color: reduceGlow ? .clear : gameTint.opacity(0.45), radius: 10)
-            Text("FPS").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+    @ViewBuilder
+    private func contextItems(_ game: OrbitLibraryGame) -> some View {
+        Button("Stream") { streamGame(game) }
+        if game.canLaunch, !game.isRunning { Button("Launch on PC") { launchOnPC(game) } }
+        if game.isRunning { Button("Quit on PC", role: .destructive) { detail = game } }
+        Button("Copy Name") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(game.title, forType: .string)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(fpsText) frames per second")
     }
 
-    private func launchStatusRow(_ status: String) -> some View {
-        let failed = Self.launchWarningPrefixes.contains { status.hasPrefix($0) }
-        return HStack(spacing: 10) {
-            Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(failed ? Color.orange : Color.mint)
-            Text(status).font(.caption.weight(.medium)).lineLimit(2)
-            Spacer(minLength: 8)
-            Button { launchStatus = nil } label: { Image(systemName: "xmark") }
-                .buttonStyle(MacIconButtonStyle(size: 22))
-                .help("Dismiss")
-                .accessibilityLabel("Dismiss launch status")
+    @ViewBuilder
+    private var toast: some View {
+        if let note {
+            Text(note)
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text1)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .orbitGlass(in: Capsule())
+                .padding(.bottom, 20)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: failed ? .orange : .mint)
     }
 
-    // MARK: - Footer
+    // MARK: - Art
 
-    private var footerMessage: String {
+    private func sunshineApp(for game: OrbitLibraryGame) -> MoonlightApp? {
+        guard let name = game.sunshineApp else { return nil }
+        return sunshine.app(titled: name)
+    }
+
+    private func sunshineArt(for game: OrbitLibraryGame) -> NSImage? {
+        guard let app = sunshineApp(for: game) else { return nil }
+        return MacSunshineArtCache.image(sunshine.artwork[app.id], key: "\(vm.selectedPCID)-\(app.id)")
+    }
+
+    private func loadSunshineArt(for game: OrbitLibraryGame) {
+        guard !OrbitGameCoverStore.hasCoverSource(game), let app = sunshineApp(for: game) else { return }
+        sunshine.loadArtwork(for: app)
+    }
+
+    // MARK: - Loading
+
+    /// Loads the library when the PC or the connection changes, then keeps "Running" current while Play is open.
+    private func libraryLoop() async {
+        if vm.isDemoMode {
+            library.showDemo()
+            covers.configure(scope: "demo", makeClient: nil)
+            return
+        }
+        library.select(pcID: vm.selectedPCID)
+        covers.configure(scope: vm.selectedPCID, makeClient: vm.currentPC == nil ? nil : { [vm] in try vm.client() })
+        guard vm.metrics.isOnline, vm.currentPC != nil else { return }
+        vm.prepareAppIcons()
+        await library.refresh { try vm.client() }
+        if library.support == .olderAgent { await vm.refreshGames() }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled, library.support == .supported else { continue }
+            await library.refresh({ try vm.client() }, maxAge: 25)
+        }
+    }
+
+    private func refresh(rescan: Bool) async {
+        guard !vm.isDemoMode, vm.metrics.isOnline else { return }
+        await library.refresh({ try vm.client() }, rescan: rescan && library.support == .supported)
+        await vm.refreshGames()
+        await sunshine.refresh()
+    }
+
+    // MARK: - Actions
+
+    private func show(_ message: String) {
+        noteTask?.cancel()
+        withAnimation(OrbitMotion.state) { note = message }
+        noteTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(OrbitMotion.state) { note = nil }
+        }
+    }
+
+    /// The PC page asked for a game: wait for Sunshine and the library, then stream it (the desktop if it's unknown).
+    private func streamPending(_ key: String) async {
+        await syncSunshine()
+        if !vm.isDemoMode, library.games.isEmpty, vm.metrics.isOnline { await library.refresh { try vm.client() } }
+        if let game = allGames.first(where: { $0.id == key || $0.title.caseInsensitiveCompare(key) == .orderedSame }) {
+            streamGame(game)
+        } else if vm.isDemoMode {
+            show("Demo mode: connect your PC to stream \(key).")
+        } else if let app = sunshine.app(titled: key), canStream, !usesMoonlightApp {
+            startStream(app)
+        } else {
+            streamDesktop()
+        }
+    }
+
+    /// ⇧⌘S and "Stream desktop": stream the desktop, or start pairing when that is still missing.
+    private func streamDesktop() {
+        if vm.isDemoMode { show("Demo mode: connect your PC to stream its desktop."); return }
+        guard vm.metrics.isOnline else { show("\(pcName) is asleep. Wake it, then stream again."); return }
         if usesMoonlightApp {
-            return "Stream buttons open the Moonlight app (`Moonlight stream <pc> \"<app>\"`). Pair Moonlight with \(pcName) once inside Moonlight."
+            if moonlightInstalled == true { vm.streamInMoonlight(appTitle: sunshine.desktopApp?.title ?? "Desktop") } else { open(Self.moonlightSite) }
+            return
         }
-        if sunshine.isPaired {
-            return "Press Stream on an app, or Stream Desktop above, to play \(pcName) in its own window (⇧⌘S). Click the video to capture the mouse and keyboard; ⌃⌥⇧Z releases them and ⌃⌥⇧Q ends the stream."
+        if canStream, let app = sunshine.desktopApp {
+            startStream(app)
+        } else if !sunshine.isPaired {
+            if sunshine.reachable { showsPairing = true } else { show("Sunshine didn't answer on \(pcName). Is it running?") }
+        } else if sunshine.desktopApp == nil {
+            show("Sunshine publishes no apps yet. Add Desktop in its web UI, then refresh.")
         }
-        return "Pair with Sunshine once (PIN) and Orbit streams \(pcName) here with full mouse, keyboard and controller input."
     }
 
-    private var footer: some View {
-        HStack(alignment: .center, spacing: 14) {
-            MacIconBadge(systemName: "play.tv", tint: theme.accent, size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Streaming").font(.subheadline.weight(.semibold))
-                Text(footerMessage).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+    /// A Sunshine app streams itself; any other game streams the desktop and asks the PC to open it.
+    private func streamGame(_ game: OrbitLibraryGame) {
+        if vm.isDemoMode {
+            library.markRunningDemo(game.id)
+            show("Demo mode: connect your PC to stream \(game.title).")
+            return
+        }
+        guard vm.metrics.isOnline else { show("\(pcName) is asleep. Wake it to stream."); return }
+        if usesMoonlightApp {
+            guard moonlightInstalled == true else { open(Self.moonlightSite); return }
+            vm.streamInMoonlight(appTitle: game.sunshineApp ?? sunshine.desktopApp?.title ?? "Desktop")
+            if game.sunshineApp == nil, !usesSunshineList, game.canLaunch, !game.isRunning { openLater(game) }
+            return
+        }
+        guard sunshine.isPaired, sunshine.reachable else {
+            if sunshine.reachable { showsPairing = true } else { show("Sunshine didn't answer on \(pcName). Is it running?") }
+            return
+        }
+        if let app = sunshineApp(for: game) {
+            startStream(app)
+            return
+        }
+        guard let desktop = sunshine.desktopApp else { show("Sunshine publishes no apps yet. Add Desktop in its web UI."); return }
+        startStream(desktop)
+        guard !usesSunshineList, game.canLaunch, !game.isRunning else { return }
+        openLater(game)
+    }
+
+    /// Gives Sunshine a moment to bring the desktop up, then opens the game on it.
+    private func openLater(_ game: OrbitLibraryGame) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            do { try await library.launch(game) { try vm.client() } }
+            catch { show("Couldn't open \(game.title): \(error.localizedDescription)") }
+        }
+    }
+
+    private func launchOnPC(_ game: OrbitLibraryGame) {
+        if vm.isDemoMode {
+            library.markRunningDemo(game.id)
+            show("Demo mode: \(game.title) would start on the PC.")
+            return
+        }
+        if usesSunshineList {
+            if let app = vm.games.first(where: { $0.title == (game.sunshineApp ?? game.title) }) {
+                Task { await vm.launchGame(app); show(vm.statusBanner) }
             }
-            Spacer(minLength: 8)
-            if let url = sunshineWebURL {
-                Button { NSWorkspace.shared.open(url) } label: { Label("Sunshine Web UI", systemImage: "globe") }
-                    .buttonStyle(MacHoverButtonStyle())
-                    .help("Open \(url.absoluteString) — Sunshine's default Web UI port is 47990")
-            }
-            if usesMoonlightApp {
-                Button {
-                    vm.openMoonlight()
-                    moonlightInstalled = Self.detectMoonlight()
-                } label: {
-                    Label(moonlightInstalled == true ? "Moonlight App" : "Get Moonlight", systemImage: "arrow.up.forward.app")
-                }
-                .buttonStyle(MacHoverButtonStyle())
-                .keyboardShortcut("m", modifiers: [.command, .option])
-                .help("Open the Moonlight app, or its download page if it is not installed (⌥⌘M)")
+            return
+        }
+        Task { @MainActor in
+            do {
+                try await library.launch(game) { try vm.client() }
+                show("Starting \(game.title) on \(pcName)…")
+                try? await Task.sleep(for: .seconds(6))
+                await library.refresh { try vm.client() }
+            } catch {
+                show(error.localizedDescription)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18, tint: theme.accent)
     }
 
-    // MARK: - Streaming
-
-    private var streamBackend: MacStreamBackend {
-        get { MacStreamBackend(rawValue: streamBackendRaw) ?? .orbit }
-        nonmutating set { streamBackendRaw = newValue.rawValue }
-    }
-    private var usesMoonlightApp: Bool { streamBackend == .moonlight }
-    /// Built-in streaming needs the Sunshine pairing; the Moonlight app only needs the PC online.
-    private var canStream: Bool {
-        guard vm.metrics.isOnline, !vm.isDemoMode else { return false }
-        return usesMoonlightApp ? moonlightInstalled == true : (sunshine.isPaired && sunshine.reachable)
-    }
-
-    private var backendPicker: some View {
-        Picker("Stream with", selection: Binding(get: { streamBackend }, set: { streamBackend = $0 })) {
-            ForEach(MacStreamBackend.allCases) { backend in Text(backend.title).tag(backend) }
+    /// Quit on PC: Sunshine's own session when that is what runs, else the PC's close-active-game action.
+    private func quit(_ game: OrbitLibraryGame) {
+        library.markStopped(game.id)
+        if vm.isDemoMode {
+            Task { await vm.sendAction("kill_game") }
+            show("Demo mode: \(game.title) would quit on the PC.")
+            return
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 190)
-        .help("Built-in streaming inside Orbit, or hand the session to the separate Moonlight app")
+        if let running = sunshine.runningAppTitle, let app = game.sunshineApp, running.caseInsensitiveCompare(app) == .orderedSame {
+            Task { await sunshine.quitRunningApp() }
+        } else {
+            Task { await vm.sendAction("kill_game") }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            await library.refresh { try vm.client() }
+        }
     }
 
     /// The agent on the PC can type the pairing PIN and start Sunshine (agent 4.3+).
@@ -695,55 +601,6 @@ struct MacLibraryView: View {
         guard vm.metrics.isOnline, !vm.isDemoMode else { return nil }
         return MoonlightPairingAutomation(canSubmitPIN: vm.sunshineInfo?.canSubmitPin ?? false, canStartSunshine: vm.sunshineInfo?.canStart ?? false,
                                           sunshineRunning: vm.sunshineInfo?.running ?? true, client: { try vm.client() })
-    }
-
-    private var streamDesktopButton: some View {
-        Button {
-            if usesMoonlightApp { vm.streamInMoonlight(appTitle: sunshine.desktopApp?.title ?? "Desktop") }
-            else if let app = sunshine.desktopApp { startStream(app) }
-        } label: {
-            Label(sunshine.isBusy ? "Resume Stream" : "Stream Desktop", systemImage: usesMoonlightApp ? "arrow.up.forward.app" : "play.rectangle.fill")
-        }
-        .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-        .disabled(!canStream || (!usesMoonlightApp && sunshine.desktopApp == nil))
-        .help(usesMoonlightApp ? "Open the desktop stream in the Moonlight app (⇧⌘S)" : (sunshine.desktopApp == nil ? "Sunshine publishes no apps yet" : "Stream the PC desktop in a window (⇧⌘S)"))
-    }
-
-    @ViewBuilder
-    private var streamSettingsButton: some View {
-        if usesMoonlightApp {
-            Button { vm.openMoonlight() } label: { Label("Moonlight Settings", systemImage: "arrow.up.forward.app") }
-                .buttonStyle(MacHoverButtonStyle())
-                .help("Resolution, bitrate and codec are set inside the Moonlight app")
-        } else {
-            Button { showsStreamSettings = true } label: { Label("Stream Settings", systemImage: "slider.horizontal.3") }
-                .buttonStyle(MacHoverButtonStyle())
-                .help("Resolution, frame rate, bitrate, codec, HDR, audio, input and network")
-        }
-    }
-
-    /// ⇧⌘S and the hero button: stream the desktop, or start pairing when that is still missing.
-    private func streamDesktop() {
-        if vm.isDemoMode { launchStatus = "Demo mode: pair a real PC in My PCs to stream it here."; return }
-        guard vm.metrics.isOnline else { launchStatus = "\(pcName) is offline. Power it on, then press Stream Desktop again."; return }
-        if usesMoonlightApp { vm.streamInMoonlight(appTitle: sunshine.desktopApp?.title ?? "Desktop"); return }
-        if canStream, let app = sunshine.desktopApp {
-            startStream(app)
-        } else if !sunshine.isPaired {
-            if sunshine.reachable { showsPairing = true } else { launchStatus = "Sunshine did not answer on \(pcName). Is it running?" }
-        } else if sunshine.desktopApp == nil {
-            launchStatus = "Sunshine publishes no apps yet. Add Desktop in its web UI, then refresh."
-        }
-    }
-
-    private var settingsSummary: String {
-        let settings = streamSettings.settings
-        let size = settings.pixelSize(hostSupportsHEVC: sunshine.hostSupportsHEVC)
-        var parts = [size.shortTitle, "\(settings.frameRate) fps", "\(settings.bitrateKbps(for: size) / 1000) Mbps"]
-        parts.append(settings.codec == .h264 || !MoonlightDeviceCapabilities.supportsHEVC ? "H.264" : "HEVC")
-        if settings.requestsHDR { parts.append("HDR") }
-        parts.append(settings.audio.title)
-        return parts.joined(separator: " · ")
     }
 
     private func startStream(_ app: MoonlightApp, signIn: MoonlightSignInSecret? = nil) {
@@ -760,43 +617,6 @@ struct MacLibraryView: View {
         begin()
     }
 
-    // MARK: - Actions
-
-    @MainActor
-    private func initialLoad() async {
-        moonlightInstalled = Self.detectMoonlight()
-        await refresh()
-    }
-
-    @MainActor
-    private func refresh() async {
-        guard !vm.isDemoMode, vm.currentPC != nil, vm.metrics.isOnline else { return }
-        loadError = nil
-        await vm.refreshGames()
-        if vm.statusBanner.hasPrefix(Self.refreshFailurePrefix) { loadError = vm.statusBanner }
-    }
-
-    /// Launches through the view model, which also opens Moonlight when the
-    /// `mac.autoOpenMoonlight` preference is on, and surfaces the outcome.
-    /// `launchGame` returns `Void`, so the result is read back from `statusBanner`
-    /// right after the await (same actor, no suspension in between). If the user
-    /// switched PCs meanwhile the banner belongs to the new PC and is ignored.
-    private func launch(_ game: MacSunshineGame) {
-        guard launchingID == nil else { return }
-        let pcID = vm.selectedPCID
-        let demo = vm.isDemoMode
-        launchingID = game.id
-        launchStatus = nil
-        Task { @MainActor in
-            await vm.launchGame(game)
-            // Always release the busy flag, even when the outcome is discarded
-            // below, so the tiles never stay disabled after a PC/demo switch.
-            if launchingID == game.id { launchingID = nil }
-            guard vm.selectedPCID == pcID, vm.isDemoMode == demo else { return }
-            launchStatus = vm.statusBanner
-        }
-    }
-
     private func open(_ string: String) {
         if let url = URL(string: string) { NSWorkspace.shared.open(url) }
     }
@@ -806,165 +626,6 @@ struct MacLibraryView: View {
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.moonlight-stream.Moonlight") != nil
     }
 }
-
-// MARK: - Tile
-
-/// Tall glass card for one Sunshine app. Launch appears on hover, keyboard focus or while launching.
-private struct MacLibraryTile: View {
-    let game: MacSunshineGame
-    let symbol: String
-    let accent: Color
-    var artwork: Data? = nil
-    var isRunning = false
-    let isLaunching: Bool
-    let isBusy: Bool
-    let onLaunch: () -> Void
-    var onStream: (() -> Void)? = nil
-    var onSettings: (() -> Void)? = nil
-    @State private var hovered = false
-    @FocusState private var launchFocused: Bool
-
-    private var showsLaunch: Bool { hovered || launchFocused || isLaunching }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                if artwork != nil {
-                    MoonlightArtwork(data: artwork)
-                        .frame(width: 56, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                } else {
-                    MacIconBadge(systemName: symbol, tint: accent, size: 56, filled: showsLaunch)
-                }
-                Spacer(minLength: 0)
-                if isRunning {
-                    MacStatusPill(text: "Running", tint: accent, pulsing: true)
-                }
-                if game.isFavorite {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.yellow)
-                        .help("Marked as a favourite")
-                        .accessibilityLabel("Favourite")
-                }
-            }
-            titleBlock
-            Spacer(minLength: 0)
-            launchArea
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 196, alignment: .topLeading)
-        .macGlass(cornerRadius: 18, tint: accent, hovered: hovered)
-        .macHoverLift()
-        .onHover { hovered = $0 }
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .onTapGesture(count: 2) { if let onStream { onStream() } else if !isBusy { onLaunch() } }
-        .contextMenu { contextItems }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(game.title)
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(game.title)
-                .font(.system(.headline, weight: .bold))
-                .foregroundStyle(.white.opacity(0.95))
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading)
-            if !game.genre.isEmpty {
-                Text(game.genre)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            if let cmd = game.cmd, !cmd.isEmpty {
-                Text(cmd)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(cmd)
-            }
-        }
-    }
-
-    private var launchArea: some View {
-        ZStack(alignment: .leading) {
-            Text(onStream != nil ? "Double-click to stream" : "Double-click to launch")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .opacity(showsLaunch ? 0 : 1)
-                .accessibilityHidden(true)
-            Button(action: { if let onStream { onStream() } else { onLaunch() } }) {
-                HStack(spacing: 6) {
-                    if isLaunching {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: onStream != nil ? "play.rectangle.fill" : "play.fill")
-                    }
-                    Text(isLaunching ? "Launching…" : (onStream != nil ? "Stream" : "Launch"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: accent, prominent: true))
-            .focused($launchFocused)
-            .disabled(isBusy && !isLaunching)
-            .opacity(showsLaunch ? 1 : 0)
-            .help("Launch \(game.title) through Sunshine")
-            .accessibilityLabel("Launch \(game.title)")
-        }
-        .frame(height: 34)
-        .animation(.easeOut(duration: 0.15), value: showsLaunch)
-    }
-
-    @ViewBuilder
-    private var contextItems: some View {
-        Button { onLaunch() } label: { Label("Launch", systemImage: "play.fill") }
-            .disabled(isBusy)
-        if let onStream {
-            Button { onStream() } label: { Label("Stream", systemImage: "play.rectangle.fill") }
-        }
-        if let onSettings {
-            Button { onSettings() } label: { Label("Stream Settings…", systemImage: "slider.horizontal.3") }
-        }
-        Button { copy(game.title) } label: { Label("Copy Name", systemImage: "doc.on.doc") }
-        if let cmd = game.cmd, !cmd.isEmpty {
-            Button { copy(cmd) } label: { Label("Copy Command", systemImage: "terminal") }
-        }
-    }
-
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-}
-
-// MARK: - Icon & accent resolution
-
-/// Picks a glyph for an app: the symbol the agent reports when it is a real SF
-/// Symbol, otherwise an honest name-based fallback.
-private enum MacLibraryIcon {
-    static func symbol(for game: MacSunshineGame) -> String {
-        let provided = game.iconSymbol.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !provided.isEmpty, NSImage(systemSymbolName: provided, accessibilityDescription: nil) != nil {
-            return provided
-        }
-        let name = game.title.lowercased()
-        if name.contains("desktop") { return "display" }
-        if name.contains("big picture") || name.contains("playnite") || name.contains("launcher") { return "play.rectangle.fill" }
-        return "gamecontroller.fill"
-    }
-
-    static func accent(for game: MacSunshineGame, fallback: Color) -> Color {
-        let hex = game.accentHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        guard hex.count == 6, hex.allSatisfy(\.isHexDigit) else { return fallback }
-        return Color(hex: hex)
-    }
-}
-
 
 // MARK: - Stream window
 

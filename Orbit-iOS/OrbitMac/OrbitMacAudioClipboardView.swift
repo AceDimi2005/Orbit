@@ -400,7 +400,7 @@ struct MacAudioView: View {
             message: "Pair a PC, or import the one you already paired on your iPhone, to control its audio from this Mac.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC",
-            action: { vm.selectedSection = .pcs }
+            action: { vm.showSettings(.pcs) }
         )
         .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
     }
@@ -647,12 +647,7 @@ struct MacClipboardView: View {
     }
 
     private var demoNotice: some View {
-        MacNotice(
-            title: "Demo mode",
-            message: "Pull and Push need a paired PC. The editor and the Mac clipboard buttons still work.",
-            icon: "sparkles",
-            tint: .orange
-        )
+        MacDemoLine(message: "Demo · Pull and Push need your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
     }
 
     // MARK: Editor
@@ -827,7 +822,7 @@ struct MacClipboardView: View {
             message: "Pair a PC, or import the one you already paired on your iPhone, to share text between the clipboards.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC",
-            action: { vm.selectedSection = .pcs }
+            action: { vm.showSettings(.pcs) }
         )
         .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
     }

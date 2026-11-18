@@ -105,7 +105,6 @@ struct MacSessionsView: View {
     private var pageLayout: some View {
         VStack(alignment: .leading, spacing: 16) {
             if vm.isDemoMode { demoNotice }
-            MacThisMonthCard()
             recordingCard
             if let error = vm.historyError {
                 MacNotice(title: "Session history problem", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
@@ -127,23 +126,13 @@ struct MacSessionsView: View {
             message: "Recordings are captured and stored by the PC Companion. Pair a PC, or import the one from your iPhone, to record and browse sessions.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC",
-            action: { vm.selectedSection = .pcs }
+            action: { vm.showSettings(.pcs) }
         )
         .padding(.top, 40)
     }
 
     private var demoNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo mode · recordings need a paired PC")
-                .font(.caption.weight(.semibold))
-            Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.selectedSection = .pcs }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: .orange)
+        MacDemoLine(message: "Demo · recordings need your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
     }
 
     @ViewBuilder
@@ -171,7 +160,7 @@ struct MacSessionsView: View {
                     message: "Demo mode simulates live telemetry only. Pair a PC to record sessions and chart FPS, loads, temperatures and power over time.",
                     tint: .orange,
                     actionTitle: "Pair a PC",
-                    action: { vm.setDemoMode(false); vm.selectedSection = .pcs }
+                    action: { vm.setDemoMode(false); vm.showSettings(.pcs) }
                 )
             }
         } else if vm.isLoadingHistory {
@@ -548,7 +537,7 @@ struct MacSessionsView: View {
 
     private func chart(_ points: [MacSessionsChartPoint], hovered: MacSessionsChartPoint?) -> some View {
         let metric = selectedMetric
-        let areaFill = LinearGradient(colors: [metric.color.opacity(0.34), metric.color.opacity(0.02)], startPoint: .top, endPoint: .bottom)
+        let areaFill = metric.color.opacity(0.16)
         let strokeStyle = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
         return Chart {
             ForEach(points) { point in
@@ -638,9 +627,8 @@ struct MacSessionsView: View {
         if let stat = session.statistics[selectedMetric.rawValue] {
             HStack(spacing: 8) {
                 Text("Reported by the PC")
-                    .font(.system(.caption2, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 MacStatChip(label: "Avg", value: selectedMetric.formatted(stat.average))
                 MacStatChip(label: "Peak", value: selectedMetric.formatted(stat.peak))
                 MacStatChip(label: "Readings", value: "\(stat.count)")

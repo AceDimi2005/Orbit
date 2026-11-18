@@ -179,10 +179,9 @@ struct MacPreviewView: View {
             optionRow("Start automatically", "Begin streaming when this page or the preview window opens and the PC is online.", isOn: $autoStart)
             optionRow("Keep the window on top", "The detached preview floats above other apps and follows you across Spaces.", isOn: $alwaysOnTop)
             Divider().overlay(.white.opacity(0.1))
-            Text("SHORTCUTS")
-                .font(.system(.caption2, weight: .bold))
-                .tracking(1)
-                .foregroundStyle(.white.opacity(0.5))
+            Text("Shortcuts")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
             ForEach(Self.shortcuts) { shortcut in
                 HStack(spacing: 10) {
                     Text(shortcut.keys)
@@ -361,7 +360,7 @@ fileprivate struct MacPreviewCanvas: View {
                           message: "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit Agent on Windows.",
                           tint: theme.accent, actionTitle: "Open My PCs") { goToPCs() }
         } else if vm.isDemoMode {
-            MacEmptyState(icon: "sparkles", title: "Demo mode",
+            MacEmptyState(icon: "eye", title: "Demo mode",
                           message: "The desktop preview streams real frames from a paired PC, so there is nothing to simulate here.",
                           tint: .orange, actionTitle: "Pair a PC") {
                 vm.setDemoMode(false)
@@ -619,7 +618,7 @@ fileprivate struct MacPreviewCanvas: View {
     }
 
     private func goToPCs() {
-        vm.selectedSection = .pcs
+        vm.showSettings(.pcs)
         if isWindowed { openWindow(id: "main") }
     }
 
@@ -679,21 +678,19 @@ fileprivate struct MacPreviewPlayButton: View {
     var tint: Color
     var action: () -> Void
     @State private var hovered = false
-    @AppStorage("mac.reduceGlow") private var reduceGlow = false
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [tint, tint.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().strokeBorder(.white.opacity(0.28), lineWidth: 1)
+                Circle().fill(palette.primaryFill)
                 Image(systemName: "play.fill")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.85))
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(palette.onPrimary)
                     .offset(x: 3)
             }
-            .frame(width: 84, height: 84)
-            .shadow(color: reduceGlow ? .clear : tint.opacity(hovered ? 0.6 : 0.35), radius: hovered ? 26 : 16, y: 6)
-            .scaleEffect(hovered ? 1.06 : 1)
+            .frame(width: 72, height: 72)
+            .opacity(hovered ? 0.9 : 1)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)

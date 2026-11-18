@@ -196,7 +196,7 @@ struct MacThisMonthCard: View {
             Button {
                 showsSummary = true
             } label: {
-                Label("Monthly Summary", systemImage: "sparkles")
+                Label("Monthly summary", systemImage: "calendar")
             }
             .buttonStyle(MacHoverButtonStyle(tint: .orange, prominent: model.hasSummaryFeature))
             .disabled(!model.hasSummaryFeature)
@@ -444,6 +444,8 @@ struct MacMonthlySummarySheet: View {
     @Environment(\.macTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let initial: OrbitMonthSummary?
+    /// Shown as the Insights › Monthly summary page: no Done button, the page's own size.
+    var embedded = false
     @State private var summary: OrbitMonthSummary?
     @State private var error: String?
     @State private var isLoading = false
@@ -462,7 +464,7 @@ struct MacMonthlySummarySheet: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
-        .frame(minWidth: 780, idealWidth: 880, minHeight: 600, idealHeight: 720)
+        .frame(minWidth: embedded ? nil : 780, idealWidth: embedded ? nil : 880, minHeight: embedded ? nil : 600, idealHeight: embedded ? nil : 720)
         .background(MacAmbientBackground(isOnline: true))
         .task {
             guard !loadedInitial else { return }
@@ -485,9 +487,8 @@ struct MacMonthlySummarySheet: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            MacIconBadge(systemName: "sparkles", tint: .orange, size: 36, filled: true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Monthly Summary").font(.title2.weight(.bold))
+                Text("Monthly summary").font(.orbitTitle)
                 Text(vm.isDemoMode ? "Demo mode · sample months" : vm.selectedPCName).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -507,9 +508,11 @@ struct MacMonthlySummarySheet: View {
                 .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
                 .help("Share a picture of this month")
             }
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .buttonStyle(MacHoverButtonStyle(tint: .white))
+            if !embedded {
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .buttonStyle(MacHoverButtonStyle(tint: .white))
+            }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
@@ -543,7 +546,7 @@ struct MacMonthlySummarySheet: View {
             if summary.hasPlay {
                 filled(summary)
             } else {
-                MacEmptyState(icon: summary.available.isEmpty ? "sparkles" : "gamecontroller",
+                MacEmptyState(icon: summary.available.isEmpty ? "calendar" : "gamecontroller",
                               title: summary.available.isEmpty ? "Your first summary is on its way" : "No games recorded in \(summary.monthID?.name() ?? "this month")",
                               message: summary.available.isEmpty
                                 ? "Play a game while Orbit PC Companion runs on \(vm.selectedPCName). Orbit counts play time, frame rates and temperatures, and your month appears here."
@@ -586,11 +589,13 @@ struct MacMonthlySummarySheet: View {
     private func hero(_ summary: OrbitMonthSummary) -> some View {
         HStack(alignment: .center, spacing: 22) {
             VStack(alignment: .leading, spacing: 4) {
-                Text((summary.monthID?.title() ?? summary.month).uppercased())
-                    .font(.caption.weight(.heavy)).tracking(1.2).foregroundStyle(theme.accent)
+                Text(summary.monthID?.title() ?? summary.month)
+                    .font(.orbitSubheadStrong).foregroundStyle(.secondary)
                 Text(OrbitEnergyFormat.duration(summary.playSeconds))
-                    .font(.system(size: 46, weight: .heavy, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [.white, theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .accessibilityLabel(OrbitEnergyFormat.spokenDuration(summary.playSeconds))
                 Text("of play").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             }
@@ -607,12 +612,11 @@ struct MacMonthlySummarySheet: View {
 
     private func heroStat(_ value: String, _ label: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: icon).foregroundStyle(theme.accent).accessibilityHidden(true)
-            Text(value).font(.title2.weight(.bold)).monospacedDigit()
+            Text(value).font(.system(.title2, design: .rounded).weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .padding(12)
-        .frame(width: 110, alignment: .leading)
+        .frame(minWidth: 110, alignment: .leading)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }

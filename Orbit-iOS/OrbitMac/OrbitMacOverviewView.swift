@@ -1,512 +1,686 @@
+import MoonlightCore
 import SwiftUI
 
-/// Windows' 30-second warning after Shut Down or Restart, counting down, with Cancel while it runs.
-/// `compact` is the menu bar popover's version.
-struct MacPowerCountdownBanner: View {
-    @EnvironmentObject var vm: OrbitMacViewModel
-    var compact = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+// The PC page (§5.1 adapted to the Mac): header with the status line · three rings and a verdict · the stream-launch
+// card · volume · Lock / Preview / Power · Readings tiles. Offline it becomes one Wake block; without a PC, one
+// "Pair your PC" empty state. The iPhone's PC and Insights lists are the sidebar's "PC" and "Insights" sections here.
 
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let countdown = vm.powerCountdown.visible(at: context.date) {
-                let running = countdown.isRunning(at: context.date)
-                HStack(alignment: .center, spacing: compact ? 10 : 12) {
-                    MacIconBadge(systemName: countdown.symbol, tint: .orange, size: compact ? 26 : 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(countdown.summary(at: context.date))
-                            .font((compact ? Font.callout : Font.subheadline).weight(.semibold).monospacedDigit())
-                            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
-                        Text(vm.powerCancelError ?? countdown.detail(at: context.date))
-                            .font(.caption)
-                            .foregroundStyle(vm.powerCancelError == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(countdown.spokenSummary(at: context.date))
-                    Spacer(minLength: 8)
-                    if running {
-                        Button {
-                            Task { await vm.cancelPowerCountdown() }
-                        } label: {
-                            if vm.isCancellingPower {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Text("Cancel")
-                            }
-                        }
-                        .buttonStyle(MacHoverButtonStyle(tint: .orange, prominent: true))
-                        .disabled(vm.isCancellingPower)
-                        .help(countdown.cancelTitle)
-                        .accessibilityLabel(countdown.cancelTitle)
-                    }
-                }
-                .padding(compact ? 10 : 13)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .macGlass(cornerRadius: compact ? 12 : 16, tint: .orange)
-            }
-        }
-    }
-}
-
-/// Dashboard: hero card, live metric grid with sparklines, quick controls and specs.
 struct MacOverviewView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
-    @Environment(\.macTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Binding var pendingPower: MacPowerConfirmation?
     @State private var showsCustomizer = false
-    @AppStorage("mac.reduceGlow") private var reduceGlow = false
+    @Environment(\.orbitPalette) private var palette
 
-    private var columns: [GridItem] { [GridItem(.adaptive(minimum: 215, maximum: 320), spacing: 12)] }
+    private var isLive: Bool { vm.metrics.isOnline || vm.isDemoMode }
 
     var body: some View {
-        MacPage {
-            ScrollViewReader { proxy in
-                VStack(alignment: .leading, spacing: 16) {
-                    if vm.isDemoMode { demoNotice }
-                    heroCard
-                    if vm.metrics.isOnline || vm.isDemoMode {
-                        if vm.powerCountdown.visible() != nil { MacPowerCountdownBanner().id(OrbitPowerCountdown.scrollID) }
-                        if let game = vm.metrics.activeGame, !game.isEmpty { activeGameCard(game) }
-                        if vm.metrics.telemetryAvailable == false && !vm.isDemoMode {
-                            MacNotice(title: "Syncing sensors…", message: "Collecting the first readings from your PC. Cards appear as soon as the agent reports them.", icon: "waveform.path.ecg", tint: theme.accent)
-                        } else {
-                            metricsHeader
-                            LazyVGrid(columns: columns, spacing: 12) {
-                                ForEach(vm.dashboardMetrics) { metric in
-                                    metricCard(metric)
-                                }
-                            }
-                            .animation(.snappy(duration: 0.3), value: vm.dashboardMetrics)
+        MacPage(maxWidth: 1100) {
+            VStack(alignment: .leading, spacing: 28) {
+                header
+                if vm.currentPC == nil && !vm.isDemoMode {
+                    unpairedState
+                } else if !isLive {
+                    offlineState
+                    if vm.lastUpdated != nil { readings }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 24) {
+                            leftColumn.frame(minWidth: 380, maxWidth: .infinity)
+                            rightColumn.frame(minWidth: 340, maxWidth: .infinity)
                         }
-                        HStack(alignment: .top, spacing: 14) {
-                            quickControls.frame(maxWidth: .infinity)
-                            specsCard.frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: 24) {
+                            leftColumn
+                            rightColumn
                         }
-                    } else {
-                        offlineCard
-                        specsCard
                     }
-                }
-                // Restart and Shut Down sit below the readings: bring the countdown with Cancel into view.
-                .onChange(of: vm.powerCountdown.countdown) { old, new in
-                    guard old == nil, new != nil else { return }
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
-                        proxy.scrollTo(OrbitPowerCountdown.scrollID, anchor: .top)
-                    }
+                    readings
                 }
             }
         }
-        .sheet(isPresented: $showsCustomizer) { MacDashboardCustomizer().environmentObject(vm) }
+        .sheet(isPresented: $showsCustomizer) { MacDashboardCustomizer().environmentObject(vm).macAppearance() }
     }
 
-    // MARK: Hero
+    // MARK: Header
 
-    private var statusTint: Color {
-        if vm.isDemoMode { return .orange }
-        return vm.metrics.isOnline ? .mint : (vm.currentPC == nil ? .secondary : .orange)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(vm.isConfigured ? vm.selectedPCName : "No PC paired")
+                .font(.orbitDisplay)
+                .foregroundStyle(palette.text1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if vm.isDemoMode {
+                MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) }
+            } else if vm.currentPC != nil {
+                OrbitStatusPill(statusKind, text: statusLine)
+                    .help(vm.usingSecondaryAddress ? "Connected through the PC's secondary IP" : "")
+            }
+        }
     }
-    private var statusText: String {
-        if vm.isDemoMode { return "Demo" }
+
+    private var statusKind: OrbitStatusKind {
+        if vm.isWaking { return .waking }
+        if vm.metrics.isOnline, vm.metrics.sessionLocked == true { return .locked }
+        return vm.metrics.isOnline ? .online : .offline
+    }
+
+    /// "Online · 3 ms · up 4 h 12 min" (with "via secondary IP" when the LAN address doesn't answer).
+    private var statusLine: String {
         if vm.isWaking { return "Waking…" }
-        if vm.currentPC == nil { return "Not paired" }
-        if vm.metrics.isOnline, vm.metrics.sessionLocked == true { return "Locked" }
-        return vm.metrics.isOnline ? "Online" : "Offline"
-    }
-
-    private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {
-                ZStack {
-                    MacRing(progress: vm.metrics.hasTelemetry ? vm.metrics.cpuUsage / 100 : nil, lineWidth: 6, tint: theme.accent)
-                        .frame(width: 72, height: 72)
-                    Image(systemName: "desktopcomputer")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(vm.metrics.isOnline || vm.isDemoMode ? AnyShapeStyle(theme.heroGradient) : AnyShapeStyle(Color.secondary))
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        Text(vm.isConfigured ? vm.selectedPCName : "No PC paired")
-                            .font(.system(size: 26, weight: .bold))
-                            .lineLimit(1)
-                        MacStatusPill(text: statusText, tint: statusTint, pulsing: vm.metrics.isOnline && !vm.isDemoMode)
-                    }
-                    Text([vm.metrics.cpuName, vm.metrics.gpuName].filter { !$0.isEmpty && $0 != "Processor" && $0 != "Graphics" }.joined(separator: " · "))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    MacChipFlow(spacing: 8, lineSpacing: 6) {
-                        if vm.metrics.isOnline && !vm.isDemoMode {
-                            MacStatChip(label: "Ping", value: vm.pingMs >= 1000 ? String(format: "%.1f s", Double(vm.pingMs) / 1000) : "\(vm.pingMs) ms")
-                            // "Remote": the LAN address did not answer, so Orbit uses the PC's secondary address (still encrypted).
-                            MacStatChip(label: "Link", value: vm.usingSecondaryAddress ? "Remote" : (vm.currentPC?.isSecure == true ? "Encrypted" : "—"),
-                                        icon: vm.usingSecondaryAddress ? "point.3.connected.trianglepath.dotted" : "lock.fill")
-                                .help(vm.usingSecondaryAddress ? "Connected through the secondary IP \(vm.currentPC.map { vm.connectionHost(for: $0) } ?? "")" : "Certificate-pinned connection")
-                        }
-                        if vm.metrics.hasTelemetry {
-                            MacStatChip(label: "Up", value: vm.metrics.formattedUptime)
-                        }
-                        if let version = vm.metrics.agentVersion {
-                            // A beta build of the companion reads "4.6.0 β1" (OrbitCompanionVersion).
-                            MacStatChip(label: "Agent", value: OrbitCompanionVersion.compact(version) ?? version)
-                                .help(OrbitCompanionVersion.isPrerelease(version)
-                                      ? "Beta build \(OrbitCompanionVersion.display(version) ?? version) of the PC Companion" : "PC Companion \(version)")
-                        }
-                        if let source = vm.metrics.sensorSource, !source.isEmpty {
-                            MacStatChip(label: "Sensors", value: source)
-                        }
-                        if let fps = vm.peaks.fps {
-                            MacStatChip(label: "Peak", value: "\(Int(fps.rounded())) FPS")
-                        }
-                    }
-                    .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                VStack(spacing: 8) {
-                    Button {
-                        Task { await vm.wakePC() }
-                    } label: {
-                        Label(vm.isWaking ? "Waking…" : "Power On", systemImage: "power")
-                    }
-                    .buttonStyle(MacHoverButtonStyle(tint: .mint, prominent: !vm.metrics.isOnline))
-                    .disabled(vm.isWaking || vm.currentPC == nil || vm.metrics.isOnline)
-                    Button {
-                        showsCustomizer = true
-                    } label: {
-                        Label("Customize", systemImage: "slider.horizontal.3")
-                    }
-                    .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-                }
-                .frame(width: 150)
-            }
-            if !vm.statusBanner.isEmpty {
-                Text(vm.statusBanner)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+        guard vm.metrics.isOnline else {
+            if let last = vm.lastUpdated { return "Offline · last seen \(last.formatted(date: .omitted, time: .shortened))" }
+            return "Offline"
         }
-        .padding(18)
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        var parts = [vm.metrics.sessionLocked == true ? "Locked" : "Online"]
+        parts.append(vm.pingMs >= 1000 ? String(format: "%.1f s", Double(vm.pingMs) / 1000) : "\(vm.pingMs) ms")
+        if vm.metrics.hasTelemetry { parts.append("up \(vm.metrics.formattedUptime)") }
+        if vm.usingSecondaryAddress { parts.append("via secondary IP") }
+        return parts.joined(separator: " · ")
     }
 
-    private var demoNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.orange)
-            Text("Demo mode · simulated data")
-                .font(.caption.weight(.semibold))
-            Spacer()
-            Button("Pair a PC") { vm.setDemoMode(false); vm.selectedSection = .pcs }
-                .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 14, tint: .orange)
-    }
+    // MARK: Columns
 
-    private var metricsHeader: some View {
-        MacSectionHeader("Live telemetry", subtitle: vm.lastUpdated.map { "Updated \($0.formatted(date: .omitted, time: .standard)) · \(vm.dashboardMetrics.count) cards" }, icon: "waveform.path.ecg") {
-            Button {
-                showsCustomizer = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
+    private var leftColumn: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if vm.metrics.telemetryAvailable == false && !vm.isDemoMode {
+                MacNotice(title: "Collecting the first readings", message: "Rings and readings appear as soon as \(vm.selectedPCName) reports them.", icon: "waveform.path.ecg")
             }
-            .buttonStyle(MacIconButtonStyle(size: 26))
-            .help("Choose cards")
+            OrbitRingCluster(items: ringItems) { item in
+                vm.selectedSection = item.id == "memory" ? .processes : .sessions
+            }
+            Text(MacPCVerdict.text(vm: vm))
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentTransition(.opacity)
+                .animation(OrbitMotion.state, value: MacPCVerdict.text(vm: vm))
         }
     }
 
-    // MARK: Cards
+    private var rightColumn: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            MacStreamLaunchCard()
+            MacVolumeCard()
+            quickRow
+        }
+    }
+
+    private var quickRow: some View {
+        HStack(spacing: 0) {
+            OrbitLargeIconButton(title: "Lock", systemImage: "lock") { Task { await vm.sendAction("lock") } }
+                .frame(maxWidth: .infinity)
+                .help("Lock the PC (⇧⌘L)")
+            OrbitLargeIconButton(title: "Preview", systemImage: "eye", isActive: vm.isStreaming) { vm.selectedSection = .preview }
+                .frame(maxWidth: .infinity)
+                .help("Watch the PC's screen")
+            OrbitLargeIconButton(title: "Power", systemImage: "power") { vm.showPower() }
+                .frame(maxWidth: .infinity)
+                .help("Sleep, restart or shut down")
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: Rings
+
+    private var ringItems: [OrbitRingItem] {
+        let m = vm.metrics
+        let live = m.hasTelemetry
+        func percent(_ fraction: Double?) -> String? { live ? fraction.map { "\(Int(($0 * 100).rounded()))" } : nil }
+        let cpu = m.cpuUsage / 100
+        let gpu = m.gpuUsage.map { $0 / 100 }
+        let memory = m.ramTotalGB > 0 ? m.ramUsedGB / m.ramTotalGB : nil
+        func item(_ id: String, _ label: String, _ fraction: Double?, _ caption: String?) -> OrbitRingItem {
+            let value = percent(fraction)
+            return OrbitRingItem(id: id, value: value ?? "—", unit: value == nil ? nil : "%", label: label,
+                                 caption: live ? caption : nil, progress: live ? fraction : nil)
+        }
+        return [
+            item("cpu", "CPU", cpu, m.cpuTemp.map { "\(Int($0.rounded()))°" }
+                ?? m.cpuClockMHz.map { "\(MacFormat.decimal($0 / 1000, digits: 2)) GHz" }),
+            item("gpu", "GPU", gpu, m.gpuTemp.map { "\(Int($0.rounded()))°" }),
+            item("memory", "Memory", memory, m.ramTotalGB > 0 ? "\(MacFormat.decimal(m.ramUsedGB)) of \(Int(m.ramTotalGB.rounded())) GB" : nil)
+        ]
+    }
+
+    // MARK: Readings
+
+    private var readings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OrbitSectionHeader("Readings", topPadding: 0) {
+                Button("Edit") { showsCustomizer = true }
+                    .buttonStyle(OrbitTextButtonStyle())
+            }
+            if !isLive, let last = vm.lastUpdated {
+                Text("Last seen \(last.formatted(date: .omitted, time: .shortened))")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text3)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 360), spacing: 12)], spacing: 12) {
+                ForEach(MacReadingTile.tiles(for: vm.dashboardMetrics)) { tile in
+                    tileView(tile)
+                }
+            }
+            .opacity(isLive ? 1 : 0.6)
+        }
+    }
 
     @ViewBuilder
-    private func metricCard(_ metric: MacMetric) -> some View {
+    private func tileView(_ tile: MacReadingTile) -> some View {
         let m = vm.metrics
-        let series = vm.history.values(for: metric)
+        let series = vm.history.values(for: tile.metrics[0])
+        switch tile {
+        case .temperatures:
+            MacMetricCard(title: "Temperatures", subtitle: "CPU · GPU",
+                          valueText: [m.cpuTemp, m.gpuTemp].map { $0.map { "\(Int($0.rounded()))°" } ?? "—" }.joined(separator: " · "),
+                          progress: nil, icon: "", accent: .clear,
+                          detail: "CPU · GPU" + (vm.peaks.gpuTemp.map { " · peak \(Int($0))°" } ?? ""), history: series)
+        case .powerDraw:
+            MacMetricCard(title: "Power draw", subtitle: "CPU · GPU",
+                          valueText: MacFormat.whole(m.totalPowerWatts, unit: "W"), progress: nil, icon: "", accent: .clear,
+                          detail: [m.cpuPowerWatts.map { "CPU \(Int($0)) W" }, m.gpuPowerWatts.map { "GPU \(Int($0)) W" }].compactMap { $0 }.joined(separator: " · "),
+                          history: vm.history.values(for: .gpuPower))
+        case .fans:
+            MacMetricCard(title: "Fans", subtitle: "CPU · GPU",
+                          valueText: MacFormat.whole(m.cpuFanRPM, unit: "RPM"), progress: nil, icon: "", accent: .clear,
+                          detail: m.gpuFanPercent.map { "CPU · GPU \(Int($0))%" } ?? "CPU", history: series)
+        case .single(let metric):
+            singleTile(metric, history: series)
+        }
+    }
+
+    @ViewBuilder
+    private func singleTile(_ metric: MacMetric, history series: [Double]) -> some View {
+        let m = vm.metrics
         switch metric {
-        case .cpuLoad:
-            MacMetricCard(title: metric.title, subtitle: m.cpuName, valueText: MacFormat.percent(m.cpuUsage), progress: m.cpuUsage / 100, icon: metric.symbol, accent: metric.accent,
-                          detail: join([m.cpuTemp.map { "\(Int($0))°C" }, m.cpuClockMHz.map { "\(MacFormat.decimal($0 / 1000, digits: 2)) GHz" }, m.cpuPowerWatts.map { "\(Int($0)) W" }]),
-                          history: series, showsRing: true)
-        case .gpuLoad:
-            MacMetricCard(title: metric.title, subtitle: m.gpuName, valueText: MacFormat.percent(m.gpuUsage), progress: m.gpuUsage.map { $0 / 100 }, icon: metric.symbol, accent: metric.accent,
-                          detail: join([m.gpuTemp.map { "\(Int($0))°C" }, m.gpuPowerWatts.map { "\(Int($0)) W" }, m.gpuFanPercent.map { "Fan \(Int($0))%" }]),
-                          history: series, showsRing: true)
-        case .memory:
-            MacMetricCard(title: metric.title, subtitle: "System RAM", valueText: m.ramTotalGB > 0 ? "\(MacFormat.decimal(m.ramUsedGB)) GB" : "—",
-                          progress: m.ramTotalGB > 0 ? m.ramUsedGB / m.ramTotalGB : nil, icon: metric.symbol, accent: metric.accent,
-                          detail: m.ramTotalGB > 0 ? "of \(MacFormat.decimal(m.ramTotalGB, digits: 0)) GB · \(MacFormat.percent(m.ramUsagePercent))" : nil,
-                          history: series, showsRing: true)
         case .vram:
             MacMetricCard(title: metric.title, subtitle: m.gpuName, valueText: m.vramUsedGB.map { "\(MacFormat.decimal($0)) GB" } ?? "—",
-                          progress: m.vramUsagePercent.map { $0 / 100 }, icon: metric.symbol, accent: metric.accent,
-                          detail: m.vramTotalGB.flatMap { total in m.vramUsedGB != nil ? "of \(MacFormat.decimal(total)) GB · \(MacFormat.percent(m.vramUsagePercent))" : nil },
-                          history: series, showsRing: true)
+                          progress: m.vramUsagePercent.map { $0 / 100 }, icon: "", accent: .clear,
+                          detail: m.vramTotalGB.map { "of \(MacFormat.decimal($0)) GB" })
         case .storage:
-            MacMetricCard(title: metric.title, subtitle: vm.specs?.disks.first?.name ?? "System drive", valueText: m.ssdTotalTB > 0 ? "\(MacFormat.decimal(m.ssdUsedTB, digits: 2)) TB" : "—",
-                          progress: m.ssdUsagePercent.map { $0 / 100 }, icon: metric.symbol, accent: metric.accent,
-                          detail: m.ssdTotalTB > 0 ? "of \(MacFormat.decimal(m.ssdTotalTB, digits: 2)) TB · \(MacFormat.decimal(max(0, m.ssdTotalTB - m.ssdUsedTB), digits: 2)) TB free" : nil,
-                          showsRing: true)
-        case .cpuPower:
-            MacMetricCard(title: metric.title, subtitle: m.cpuName, valueText: MacFormat.whole(m.cpuPowerWatts, unit: "W"), progress: m.cpuPowerWatts.map { min(1, max(0.04, $0 / 200)) },
-                          icon: metric.symbol, accent: metric.accent, detail: m.cpuPowerWatts == nil ? nil : "Package power", history: series)
-        case .gpuPower:
-            MacMetricCard(title: metric.title, subtitle: m.gpuName, valueText: MacFormat.whole(m.gpuPowerWatts, unit: "W"), progress: m.gpuPowerWatts.map { min(1, max(0.04, $0 / 400)) },
-                          icon: metric.symbol, accent: metric.accent, detail: m.gpuPowerWatts == nil ? nil : "Board power", history: series)
-        case .cpuTemperature:
-            MacMetricCard(title: metric.title, subtitle: m.cpuName, valueText: MacFormat.whole(m.cpuTemp, unit: "°C"), progress: m.cpuTemp.map { min(1, max(0.05, ($0 - 25) / 70)) },
-                          icon: metric.symbol, accent: metric.accent, detail: m.cpuTemp == nil ? nil : join([m.sensorSource, vm.peaks.cpuTemp.map { "Peak \(Int($0))°C" }]), history: series)
-        case .gpuTemperature:
-            MacMetricCard(title: metric.title, subtitle: m.gpuName, valueText: MacFormat.whole(m.gpuTemp, unit: "°C"), progress: m.gpuTemp.map { min(1, max(0.05, ($0 - 25) / 70)) },
-                          icon: metric.symbol, accent: metric.accent, detail: m.gpuTemp == nil ? nil : join([m.gpuSource, vm.peaks.gpuTemp.map { "Peak \(Int($0))°C" }]), history: series)
+            MacMetricCard(title: metric.title, subtitle: vm.specs?.disks.first?.name ?? "System drive",
+                          valueText: m.ssdTotalTB > 0 ? "\(MacFormat.decimal(max(0, m.ssdTotalTB - m.ssdUsedTB), digits: 2)) TB" : "—",
+                          progress: m.ssdUsagePercent.map { $0 / 100 }, icon: "", accent: .clear,
+                          detail: m.ssdTotalTB > 0 ? "free of \(MacFormat.decimal(m.ssdTotalTB, digits: 2)) TB" : nil)
         case .coolantTemperature:
-            MacMetricCard(title: metric.title, subtitle: m.coolerName, valueText: MacFormat.whole(m.liquidTemp, unit: "°C"), progress: m.liquidTemp.map { min(1, max(0.05, ($0 - 20) / 30)) },
-                          icon: metric.symbol, accent: metric.accent, detail: m.liquidTemp == nil ? nil : "Coolant loop", history: series)
+            MacMetricCard(title: metric.title, subtitle: m.coolerName, valueText: MacFormat.whole(m.liquidTemp, unit: "°C"), progress: nil,
+                          icon: "", accent: .clear, detail: m.coolerName, history: series)
         case .cpuClock:
             MacMetricCard(title: metric.title, subtitle: m.cpuName, valueText: m.cpuClockMHz.map { "\(MacFormat.decimal($0 / 1000, digits: 2)) GHz" } ?? "—",
-                          progress: m.cpuClockMHz.map { min(1, max(0.1, $0 / 5800)) }, icon: metric.symbol, accent: metric.accent, detail: m.cpuClockSource, history: series)
+                          progress: nil, icon: "", accent: .clear, detail: m.cpuClockSource, history: series)
         case .network:
-            MacMetricCard(title: metric.title, subtitle: m.networkInterface ?? "Network", valueText: MacFormat.transferRate(m.networkDownloadMBps), progress: nil,
-                          icon: metric.symbol, accent: metric.accent, detail: m.networkUploadMBps.map { "↑ \(MacFormat.transferRate($0))" }, history: series)
+            MacMetricCard(title: metric.title, subtitle: m.networkInterface ?? "Network",
+                          valueText: "↓ \(MacFormat.transferRate(m.networkDownloadMBps))", progress: nil, icon: "", accent: .clear,
+                          detail: [m.networkUploadMBps.map { "↑ \(MacFormat.transferRate($0))" }, m.networkInterface].compactMap { $0 }.joined(separator: " · "),
+                          history: series)
         case .diskActivity:
             MacMetricCard(title: metric.title, subtitle: "Disk throughput", valueText: MacFormat.transferRate(m.diskReadMBps), progress: nil,
-                          icon: metric.symbol, accent: metric.accent, detail: m.diskWriteMBps.map { "Write \(MacFormat.transferRate($0))" }, history: series)
+                          icon: "", accent: .clear, detail: m.diskWriteMBps.map { "Write \(MacFormat.transferRate($0))" }, history: series)
         case .uptime:
-            MacMetricCard(title: metric.title, subtitle: "Active session", valueText: m.formattedUptime, progress: nil, icon: metric.symbol, accent: metric.accent,
-                          detail: vm.lastUpdated.map { "Updated \($0.formatted(date: .omitted, time: .shortened))" })
+            MacMetricCard(title: metric.title, subtitle: "Since Windows started", valueText: m.formattedUptime, progress: nil, icon: "", accent: .clear,
+                          detail: "Since Windows started")
         case .fps:
-            MacMetricCard(title: metric.title, subtitle: m.activeGame ?? "No active game", valueText: m.fps.flatMap { $0 > 0 ? "\(Int($0.rounded())) FPS" : nil } ?? "—",
-                          progress: m.fps.flatMap { $0 > 0 ? min(1, max(0.05, $0 / 165)) : nil }, icon: metric.symbol, accent: metric.accent,
-                          detail: m.fps.flatMap { $0 > 0 ? join(["\(MacFormat.decimal(1000 / $0, digits: 1)) ms", m.fpsSource]) : m.fpsSource }, history: series)
-        case .cpuFan:
-            MacMetricCard(title: metric.title, subtitle: "CPU cooler", valueText: MacFormat.whole(m.cpuFanRPM, unit: "RPM"), progress: m.cpuFanRPM.map { min(1, max(0.05, $0 / 2400)) },
-                          icon: metric.symbol, accent: metric.accent, history: series)
-        case .gpuFan:
-            MacMetricCard(title: metric.title, subtitle: m.gpuName, valueText: MacFormat.whole(m.gpuFanPercent, unit: "%"), progress: m.gpuFanPercent.map { min(1, max(0, $0 / 100)) },
-                          icon: metric.symbol, accent: metric.accent, history: series)
+            MacMetricCard(title: metric.title, subtitle: m.activeGame ?? "No game running",
+                          valueText: m.fps.flatMap { $0 > 0 ? "\(Int($0.rounded())) fps" : nil } ?? "—", progress: nil, icon: "", accent: .clear,
+                          detail: m.fps.flatMap { $0 > 0 ? "\(MacFormat.decimal(1000 / $0, digits: 1)) ms · \(m.activeGame ?? "")" : nil } ?? (m.activeGame ?? "No game running"),
+                          history: series)
+        default:
+            // CPU, GPU and memory load are the rings; power, temperatures and fans come in pairs.
+            EmptyView()
         }
     }
 
-    private func join(_ parts: [String?]) -> String? {
-        let values = parts.compactMap { $0 }.filter { !$0.isEmpty }
-        return values.isEmpty ? nil : values.joined(separator: " · ")
-    }
+    // MARK: Offline and unpaired
 
-    private func activeGameCard(_ title: String) -> some View {
-        HStack(spacing: 12) {
-            MacIconBadge(systemName: "gamecontroller.fill", tint: .mint, size: 40, filled: true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("PLAYING NOW")
-                    .font(.system(.caption2, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(.mint)
-                Text(title).font(.headline.weight(.bold)).lineLimit(1)
-                if let fps = vm.metrics.fps, fps > 0 {
-                    Text("\(MacFormat.decimal(1000 / fps, digits: 1)) ms frametime\(vm.metrics.fpsSource.map { " · \($0)" } ?? "")")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if vm.history.values(for: .fps).count >= 3 {
-                MacSparkline(values: vm.history.values(for: .fps), tint: .mint, lineWidth: 1.6)
-                    .frame(width: 160, height: 34)
-                    .opacity(0.7)
-            }
-            if let fps = vm.metrics.fps, fps > 0 {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(Int(fps.rounded()))")
-                        .font(.system(size: 34, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(.mint)
-                        .contentTransition(.numericText())
-                        .shadow(color: reduceGlow ? .clear : .mint.opacity(0.45), radius: 10)
-                    Text("FPS").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                }
-            } else {
-                Text("FPS —").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            Button {
-                Task { await vm.sendAction("kill_game") }
-            } label: {
-                Label("Quit Game", systemImage: "xmark.circle")
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: .orange))
-        }
-        .padding(15)
-        .macGlass(cornerRadius: 18, tint: .mint)
-    }
-
-    private var quickControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Quick controls", icon: "bolt.fill")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
-                MacActionTile(title: "Lock", icon: "lock.fill", tint: theme.accent) { Task { await vm.sendAction("lock") } }
-                MacActionTile(title: "Sleep", icon: "moon.fill", tint: .indigo) { pendingPower = .sleep }
-                MacActionTile(title: "Restart", icon: "arrow.clockwise", tint: .orange) { pendingPower = .restart }
-                MacActionTile(title: "Shut Down", icon: "power", tint: Color(red: 1.0, green: 0.45, blue: 0.48)) { pendingPower = .shutdown }
-                MacActionTile(title: "Desktop", icon: "menubar.dock.rectangle", tint: theme.accent) { Task { await vm.sendAction("show_desktop") } }
-                MacActionTile(title: "Screenshot", icon: "camera.viewfinder", tint: .mint) { Task { await vm.sendAction("screenshot") } }
-                MacActionTile(title: "Preview", icon: "display", tint: theme.accent) { vm.selectedSection = .preview }
-                MacActionTile(title: vm.metrics.isMuted ? "Unmute" : "Mute", icon: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", tint: vm.metrics.isMuted ? .orange : theme.accent, isActive: vm.metrics.isMuted) { Task { await vm.sendAction("mute") } }
-            }
-        }
-        .padding(16)
-        .macGlass(cornerRadius: 18)
-        .disabled(!vm.metrics.isOnline && !vm.isDemoMode)
-    }
-
-    private var specsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Hardware", icon: "cpu") {
-                if vm.isLoadingSpecs {
-                    ProgressView().controlSize(.small)
-                } else if vm.metrics.isOnline && !vm.isDemoMode {
-                    Button { Task { await vm.fetchSpecs() } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(MacIconButtonStyle(size: 26))
-                        .help("Refresh specifications")
-                }
-            }
-            if let specs = vm.specs {
-                VStack(alignment: .leading, spacing: 8) {
-                    specRow("System", [specs.osName, specs.osVersion].compactMap { $0 }.joined(separator: " "), icon: "pc")
-                    specRow("Processor", join([specs.cpu.name, specs.cpu.physicalCores.map { "\($0)C/\(specs.cpu.logicalCores ?? $0)T" }]), icon: "cpu")
-                    specRow("Graphics", join([specs.gpus.first?.name, specs.gpus.first?.vramGB.map { "\(MacFormat.decimal($0)) GB" }]), icon: "square.stack.3d.up")
-                    specRow("Memory", join([specs.memory.totalGB.map { "\(MacFormat.decimal($0, digits: 0)) GB" }, specs.memory.modules.first?.speedMHz.map { "\(Int($0)) MHz" }, specs.memory.modules.isEmpty ? nil : "\(specs.memory.modules.count) modules"]), icon: "memorychip")
-                    specRow("Motherboard", join([specs.motherboard.manufacturer, specs.motherboard.model]), icon: "circle.grid.cross")
-                    specRow("Storage", specs.disks.compactMap(\.name).prefix(2).joined(separator: ", "), icon: "internaldrive")
-                    if let cooler = specs.coolerName, !cooler.isEmpty { specRow("Cooling", cooler, icon: "fanblades") }
-                }
-            } else if vm.specsError != nil {
-                Text(vm.specsError ?? "").font(.caption).foregroundStyle(.orange)
-            } else {
-                Text(vm.metrics.isOnline ? "Reading hardware…" : "Connect to your PC to read hardware specifications.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
-    }
-
-    private func specRow(_ label: String, _ value: String?, icon: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon).font(.caption.weight(.bold)).foregroundStyle(theme.accent).frame(width: 16)
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
-            Text(value.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.9))
-                .lineLimit(2)
-                .textSelection(.enabled)
-        }
-    }
-
-    private var offlineCard: some View {
-        VStack(spacing: 18) {
+    private var offlineState: some View {
+        VStack(spacing: 0) {
             ZStack {
-                Circle().fill(theme.accent.opacity(0.10)).frame(width: 104, height: 104)
-                Circle().strokeBorder(theme.heroGradient, lineWidth: 1.5).frame(width: 104, height: 104)
+                Circle().stroke(palette.track, lineWidth: 10).frame(width: 150, height: 150)
                 if vm.isWaking {
                     ProgressView().controlSize(.large)
                 } else {
                     Image(systemName: "power")
-                        .font(.system(size: 38, weight: .medium))
-                        .foregroundStyle(theme.heroGradient)
-                        .shadow(color: reduceGlow ? .clear : theme.accent.opacity(0.6), radius: 14)
+                        .font(.system(size: 38, weight: .regular))
+                        .foregroundStyle(palette.text3)
                 }
             }
-            VStack(spacing: 6) {
-                Text(vm.isWaking ? "Waking PC…" : (vm.currentPC == nil ? "Pair your PC" : "\(vm.currentPC?.name ?? "PC") is offline"))
-                    .font(.title2.weight(.bold))
-                Text(vm.currentPC == nil
-                     ? "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit Agent on Windows."
-                     : (vm.currentPC?.macAddress.isEmpty == true
-                        ? "Connect once while the PC is on so Orbit can save its MAC address for Wake-on-LAN."
-                        : "Send a Wake-on-LAN packet or retry the connection."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+            Text(vm.isWaking ? "Waking \(vm.selectedPCName)…" : "\(vm.selectedPCName) is asleep")
+                .font(.orbitTitle)
+                .foregroundStyle(palette.text1)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 20)
+            Text(offlineMessage)
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 420)
+                .padding(.top, 6)
+            Button {
+                Task { await vm.wakePC() }
+            } label: {
+                Label(vm.isWaking ? "Waking…" : "Wake PC", systemImage: "power")
+            }
+            .buttonStyle(OrbitPrimaryButtonStyle(size: .compact, fullWidth: false))
+            .disabled(vm.isWaking || vm.currentPC?.macAddress.isEmpty == true)
+            .padding(.top, 20)
+            Button("Retry connection") { Task { await vm.refreshMetrics() } }
+                .buttonStyle(OrbitTextButtonStyle())
+            if let error = vm.connectionError {
+                Text(error)
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text3)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 440)
-                if let error = vm.connectionError, vm.currentPC != nil {
-                    Text(error).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 480)
-                }
-            }
-            HStack(spacing: 10) {
-                if vm.currentPC == nil {
-                    Button { vm.selectedSection = .pcs } label: { Label("Pair or import a PC", systemImage: "dot.radiowaves.left.and.right") }
-                        .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-                    Button("Try Demo Mode") { vm.setDemoMode(true) }
-                        .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-                } else {
-                    Button { Task { await vm.wakePC() } } label: { Label("Power On", systemImage: "power") }
-                        .buttonStyle(MacHoverButtonStyle(tint: .mint, prominent: true))
-                        .disabled(vm.isWaking || vm.currentPC?.macAddress.isEmpty == true)
-                    Button { Task { await vm.refreshMetrics() } } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                        .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-                    Button { vm.selectedSection = .pcs } label: { Label("My PCs", systemImage: "desktopcomputer") }
-                        .buttonStyle(MacHoverButtonStyle())
-                }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 460)
+                    .padding(.top, 4)
             }
         }
-        .padding(28)
         .frame(maxWidth: .infinity)
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        .padding(.vertical, 12)
+    }
+
+    private var offlineMessage: String {
+        if vm.currentPC?.macAddress.isEmpty == true {
+            return "Connect once while the PC is on so Orbit can save its MAC address for waking."
+        }
+        return "Wake it over your network."
+    }
+
+    private var unpairedState: some View {
+        VStack(spacing: 0) {
+            OrbitEmptyState(icon: "desktopcomputer", title: "Pair your PC",
+                            message: "Install Orbit PC Companion on Windows, then pair with its 6-digit code or import the PC from your iPhone.",
+                            actionTitle: "Find my PC", actionIsPrimary: true) { vm.showSettings(.pcs) }
+            HStack(spacing: 16) {
+                Button("Get the PC Companion") {
+                    if let url = URL(string: "https://github.com/AceDimi2005/Orbit/raw/main/Orbit-Windows-Agent.zip") { NSWorkspace.shared.open(url) }
+                }
+                Button("Try demo mode") { vm.setDemoMode(true) }
+            }
+            .buttonStyle(OrbitTextButtonStyle())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 40)
     }
 }
 
-/// Sheet to pick and reorder the dashboard cards.
-struct MacDashboardCustomizer: View {
+// MARK: - Readings tiles
+
+/// A Readings tile: pairs (Temperatures, Power draw, Fans) or one reading. CPU, GPU and memory load are the rings.
+enum MacReadingTile: Identifiable, Hashable {
+    case temperatures, powerDraw, fans
+    case single(MacMetric)
+
+    var id: String {
+        switch self {
+        case .temperatures: "temperatures"
+        case .powerDraw: "powerDraw"
+        case .fans: "fans"
+        case .single(let metric): metric.rawValue
+        }
+    }
+
+    var metrics: [MacMetric] {
+        switch self {
+        case .temperatures: [.cpuTemperature, .gpuTemperature]
+        case .powerDraw: [.cpuPower, .gpuPower]
+        case .fans: [.cpuFan, .gpuFan]
+        case .single(let metric): [metric]
+        }
+    }
+
+    static let ringMetrics: Set<MacMetric> = [.cpuLoad, .gpuLoad, .memory]
+
+    /// The chosen cards in their order, with each pair shown once where its first half is.
+    static func tiles(for chosen: [MacMetric]) -> [MacReadingTile] {
+        var result: [MacReadingTile] = []
+        for metric in chosen where !ringMetrics.contains(metric) {
+            let tile: MacReadingTile
+            switch metric {
+            case .cpuTemperature, .gpuTemperature: tile = .temperatures
+            case .cpuPower, .gpuPower: tile = .powerDraw
+            case .cpuFan, .gpuFan: tile = .fans
+            default: tile = .single(metric)
+            }
+            if !result.contains(tile) { result.append(tile) }
+        }
+        return result
+    }
+}
+
+// MARK: - Verdict
+
+/// One line, at most two, built from simple rules: what is working hard (or hot), what is playing, or that all is calm.
+enum MacPCVerdict {
+    @MainActor
+    static func text(vm: OrbitMacViewModel) -> String {
+        let m = vm.metrics
+        guard m.hasTelemetry else { return "Collecting the first readings from \(vm.selectedPCName)…" }
+        var sentences: [String] = []
+        let loads: [(String, Double?, Double?)] = [
+            ("GPU", m.gpuUsage.map { $0 / 100 }, m.gpuTemp),
+            ("CPU", m.cpuUsage / 100, m.cpuTemp),
+            ("Memory", m.ramTotalGB > 0 ? m.ramUsedGB / m.ramTotalGB : nil, nil),
+        ]
+        if let busy = loads.filter({ ($0.1 ?? 0) >= 0.85 }).max(by: { ($0.1 ?? 0) < ($1.1 ?? 0) }) {
+            if busy.0 == "Memory" {
+                sentences.append("Memory is almost full — \(MacFormat.percent((busy.1 ?? 0) * 100)).")
+            } else if let temperature = busy.2 {
+                sentences.append("\(busy.0) is working hard — \(Int(temperature.rounded())) °C.")
+            } else {
+                sentences.append("\(busy.0) is working hard.")
+            }
+        } else if let hot = [("GPU", m.gpuTemp), ("CPU", m.cpuTemp)].filter({ ($0.1 ?? 0) >= 85 }).max(by: { ($0.1 ?? 0) < ($1.1 ?? 0) }),
+                  let temperature = hot.1 {
+            sentences.append("\(hot.0) is hot — \(Int(temperature.rounded())) °C.")
+        }
+        if let game = m.activeGame, !game.isEmpty {
+            if let fps = m.fps, fps > 0 {
+                sentences.append("\(game) at \(Int(fps.rounded())) fps.")
+            } else {
+                sentences.append("Playing \(game).")
+            }
+        }
+        if sentences.isEmpty {
+            let busiest = max(m.cpuUsage, m.gpuUsage ?? 0)
+            let hottest = [m.cpuTemp, m.gpuTemp].compactMap { $0 }.max()
+            if busiest < 15 {
+                sentences.append(hottest.map { $0 < 70 } ?? true ? "Idle and running cool." : "Idle, but warm — \(Int((hottest ?? 0).rounded())) °C.")
+            } else if let hottest, hottest >= 75 {
+                sentences.append("Busy and warm — \(Int(hottest.rounded())) °C.")
+            } else {
+                sentences.append("Running cool.")
+            }
+        }
+        return sentences.joined(separator: " ")
+    }
+}
+
+// MARK: - Stream-launch card
+
+/// The PC page's one prominent action (§3.9): stream what runs on the PC, the last game, or the desktop. Streaming
+/// itself happens on the Play page, which this card hands the request to (`pendingStreamAction`).
+struct MacStreamLaunchCard: View {
     @EnvironmentObject var vm: OrbitMacViewModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.macTheme) private var theme
-    @State private var draft: [MacMetric] = []
+    @StateObject private var library = OrbitGameLibraryController()
+    @StateObject private var covers = OrbitGameCoverStore()
+    @ObservedObject private var stream = MoonlightStreamController.shared
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.orbitPalette) private var palette
+    @State private var confirmsQuit = false
+
+    private enum Mode: Equatable {
+        case playing(String, OrbitLibraryGame?)
+        case recent(String, Date, OrbitLibraryGame?)
+        case desktop
+    }
+
+    private var games: [OrbitLibraryGame] { MacPlayLibrary.libraryGames(library.games, sunshineRunningTitle: nil) }
+
+    private var mode: Mode {
+        if let active = vm.metrics.activeGame, !active.isEmpty {
+            let match = games.first { $0.title.caseInsensitiveCompare(active) == .orderedSame }
+            return .playing(match?.title ?? active, match)
+        }
+        if let running = games.first(where: \.isRunning) { return .playing(running.title, running) }
+        if let last = games.filter({ $0.lastPlayed != nil }).max(by: { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }),
+           let date = last.lastPlayed {
+            return .recent(last.title, date, last)
+        }
+        return .desktop
+    }
+
+    private var isReturning: Bool { stream.session?.isActive == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Customize Overview").font(.title3.weight(.bold))
-                Spacer()
-                Button("Balanced") { draft = MacMetric.defaultDashboard }.buttonStyle(MacHoverButtonStyle())
-                Button("Gaming") { draft = [.fps, .gpuLoad, .vram, .cpuLoad, .gpuPower, .cpuPower, .gpuTemperature, .cpuTemperature] }.buttonStyle(MacHoverButtonStyle())
-                Button("Everything") { draft = MacMetric.allCases }.buttonStyle(MacHoverButtonStyle())
+            HStack(alignment: .top, spacing: 12) {
+                thumbnail
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.orbitHeadline)
+                        .foregroundStyle(palette.text1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(subtitle)
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    statLine.padding(.top, 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if case .playing = mode { menu }
             }
-            Text("Drag to reorder. Cards for sensors your PC does not report show “—” instead of estimated values.")
-                .font(.caption).foregroundStyle(.secondary)
+            Button { primary() } label: {
+                Label(primaryTitle, systemImage: isReturning ? "arrow.up.forward.app" : "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(OrbitPrimaryButtonStyle(size: .compact))
+            .help("Streams in Orbit's own window (⇧⌘S for the desktop)")
+            if case .recent = mode, !isReturning {
+                Button("Stream desktop") { handOff(.desktop) }
+                    .buttonStyle(OrbitTextButtonStyle())
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, -8)
+            }
+        }
+        .padding(16)
+        .orbitCard()
+        .animation(OrbitMotion.state, value: mode)
+        .task(id: "\(vm.selectedPCID)|\(vm.isDemoMode)|\(vm.metrics.isOnline)") { await loadLibrary() }
+        .confirmationDialog("Quit \(vm.metrics.activeGame ?? "the game")?", isPresented: $confirmsQuit, titleVisibility: .visible) {
+            Button("Quit Game", role: .destructive) {
+                Task { await vm.sendAction("kill_game") }
+                library.markStopped()
+            }
+            Button("Keep Playing", role: .cancel) {}
+        } message: {
+            Text("\(vm.selectedPCName) closes the game. Unsaved progress may be lost.")
+        }
+    }
+
+    private var title: String {
+        switch mode {
+        case .playing(let title, _), .recent(let title, _, _): title
+        case .desktop: "Desktop"
+        }
+    }
+
+    private var subtitle: String {
+        switch mode {
+        case .playing(_, let game): game.map { "Running on PC · \($0.source.title)" } ?? "Running on PC"
+        case .recent(_, let date, _): OrbitGameFormat.played(date).map { "Last \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "Played recently"
+        case .desktop: "Everything on \(vm.selectedPCName)'s screen"
+        }
+    }
+
+    @ViewBuilder
+    private var statLine: some View {
+        if case .playing = mode, let fps = vm.metrics.fps, fps > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(verbatim: "\(Int(fps.rounded()))")
+                    .orbitNumberFont(.inline)
+                    .foregroundStyle(palette.text1)
+                    .contentTransition(.numericText())
+                Text("fps · \(MacFormat.decimal(1000 / fps, digits: 1)) ms")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Group {
+            switch mode {
+            case .playing(_, let game?), .recent(_, _, let game?):
+                MacGameArtwork(game: game, covers: covers, icons: vm.appIcons)
+            case .playing(let title, nil), .recent(let title, _, nil):
+                MacGameArtwork(game: OrbitLibraryGame(id: "title:\(title)", source: .sunshine, title: title), covers: covers, icons: vm.appIcons)
+            case .desktop:
+                Rectangle().fill(palette.surface2)
+                    .overlay { Image(systemName: "display").font(.system(size: 22, weight: .regular)).foregroundStyle(palette.text2) }
+            }
+        }
+        .frame(width: 56, height: 75)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(palette.hairline, lineWidth: 1))
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("Open Play") { vm.selectedSection = .library }
+            Divider()
+            Button("Quit Game…", role: .destructive) { confirmsQuit = true }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(palette.text1)
+                .frame(width: 30, height: 30)
+                .background(palette.surface3, in: Circle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More")
+    }
+
+    private var primaryTitle: String {
+        if isReturning { return "Return to stream" }
+        switch mode {
+        case .playing(let title, _), .recent(let title, _, _): return "Stream \(title)"
+        case .desktop: return "Stream desktop"
+        }
+    }
+
+    private func primary() {
+        if isReturning { openWindow(id: "stream"); return }
+        switch mode {
+        case .playing(let title, let game), .recent(let title, _, let game):
+            handOff(.game(game?.id ?? title))
+        case .desktop:
+            handOff(.desktop)
+        }
+    }
+
+    private func handOff(_ action: MacStreamAction) {
+        vm.selectedSection = .library
+        vm.pendingStreamAction = action
+    }
+
+    private func loadLibrary() async {
+        if vm.isDemoMode {
+            library.showDemo()
+            covers.configure(scope: "demo", makeClient: nil)
+            return
+        }
+        library.select(pcID: vm.selectedPCID)
+        covers.configure(scope: vm.selectedPCID, makeClient: vm.currentPC == nil ? nil : { [vm] in try vm.client() })
+        guard vm.metrics.isOnline, vm.currentPC != nil else { return }
+        await library.refresh { try vm.client() }
+    }
+}
+
+// MARK: - Volume card
+
+/// PC volume: the mute button and a slider in the accent, with the value on the right.
+struct MacVolumeCard: View {
+    @EnvironmentObject var vm: OrbitMacViewModel
+    @Environment(\.orbitPalette) private var palette
+
+    private var available: Bool { vm.metrics.volumeAvailable != false }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                Task { await vm.sendAction("mute") }
+            } label: {
+                Image(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            }
+            .buttonStyle(OrbitIconButtonStyle(diameter: 36, isActive: vm.metrics.isMuted))
+            .help(vm.metrics.isMuted ? "Unmute PC (⇧⌘M)" : "Mute PC (⇧⌘M)")
+            .accessibilityLabel(vm.metrics.isMuted ? "Unmute" : "Mute")
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("PC volume").font(.orbitSubheadStrong).foregroundStyle(palette.text1)
+                    Spacer()
+                    Text(verbatim: !available ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume)) %"))
+                        .orbitNumberFont(.row)
+                        .foregroundStyle(palette.text2)
+                        .contentTransition(.numericText())
+                }
+                Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
+                    vm.isDraggingVolume = editing
+                }
+                .controlSize(.small)
+                .labelsHidden()
+                .accessibilityLabel("PC volume")
+            }
+        }
+        .disabled(!available)
+        .padding(16)
+        .orbitCard()
+    }
+}
+
+// MARK: - Readings editor
+
+/// Choose and order the Readings tiles, with presets. The rings stay CPU, GPU and memory.
+struct MacDashboardCustomizer: View {
+    @EnvironmentObject var vm: OrbitMacViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.orbitPalette) private var palette
+    @State private var draft: [MacMetric] = []
+
+    private static let choices: [MacMetric] = MacMetric.allCases.filter { !MacReadingTile.ringMetrics.contains($0) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Readings").font(.orbitTitle).foregroundStyle(palette.text1)
+                Spacer()
+                Menu("Presets") {
+                    Button("Balanced") { draft = MacMetric.defaultDashboard }
+                    Button("Gaming") { draft = [.fps, .vram, .gpuPower, .cpuPower, .gpuTemperature, .cpuTemperature, .network] }
+                    Button("Cooling") { draft = [.cpuTemperature, .gpuTemperature, .coolantTemperature, .cpuFan, .gpuFan] }
+                    Button("All") { draft = MacMetric.allCases }
+                }
+                .fixedSize()
+            }
+            Text("Temperatures, power and fans show CPU and GPU together in one tile. Readings your PC doesn't report show “—”.")
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
             List {
-                ForEach(MacMetric.allCases) { metric in
-                    let visible = draft.contains(metric)
-                    HStack(spacing: 12) {
-                        MacIconBadge(systemName: metric.symbol, tint: metric.accent, size: 26).opacity(visible ? 1 : 0.5)
-                        Text(metric.title).foregroundStyle(visible ? .white : .secondary)
-                        Spacer()
-                        Toggle("", isOn: Binding(get: { visible }, set: { on in
-                            if on { if !draft.contains(metric) { draft.append(metric) } } else { draft.removeAll { $0 == metric } }
-                        }))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                    }
+                ForEach(Self.choices) { metric in
+                    Toggle(metric.title, isOn: Binding(get: { draft.contains(metric) }, set: { on in
+                        if on { if !draft.contains(metric) { draft.append(metric) } } else { draft.removeAll { $0 == metric } }
+                    }))
+                    .toggleStyle(.switch)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .frame(minHeight: 360)
+            .frame(minHeight: 320)
             HStack {
-                Text("\(draft.count) cards").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(MacHoverButtonStyle())
-                Button("Done") { vm.dashboardMetrics = orderedDraft; dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { vm.dashboardMetrics = orderedDraft; dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
-        .frame(width: 460, height: 560)
-        .background(MacAmbientBackground())
+        .frame(width: 440, height: 560)
         .onAppear { draft = vm.dashboardMetrics }
     }
 
-    /// Keeps the existing order for cards that were already on the dashboard.
+    /// Keeps the existing order; the rings' metrics stay so other Macs and older versions keep their cards.
     private var orderedDraft: [MacMetric] {
-        let existing = vm.dashboardMetrics.filter { draft.contains($0) }
+        let rings = vm.dashboardMetrics.filter { MacReadingTile.ringMetrics.contains($0) }
+        let existing = vm.dashboardMetrics.filter { draft.contains($0) && !rings.contains($0) }
         let added = draft.filter { !vm.dashboardMetrics.contains($0) }
-        return existing + added
+        return rings + existing + added
     }
 }

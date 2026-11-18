@@ -612,7 +612,7 @@ struct MacDeckView: View {
     private var content: some View {
         if vm.currentPC == nil && !vm.isDemoMode {
             MacEmptyState(icon: "desktopcomputer", title: "Pair a PC first", message: "Buttons live on your Windows PC. Pair it in My PCs or import it from your iPhone.", tint: theme.accent, actionTitle: "Open My PCs") {
-                vm.selectedSection = .pcs
+                vm.showSettings(.pcs)
             }
             .macGlass(cornerRadius: 18)
         } else if !vm.deckIsAvailable {
@@ -818,10 +818,9 @@ struct MacMenuBarDeckRow: View {
             if vm.deckIsAvailable && !first.isEmpty {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
-                        Text("BUTTONS")
-                            .font(.system(.caption2, weight: .bold))
-                            .tracking(1)
-                            .foregroundStyle(.white.opacity(0.55))
+                        Text("Buttons")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
                         Spacer()
                         Button("All Buttons") { openSection() }
                             .buttonStyle(.plain)

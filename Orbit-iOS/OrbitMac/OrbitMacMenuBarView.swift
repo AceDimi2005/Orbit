@@ -1,217 +1,225 @@
 import SwiftUI
 
-/// Menu bar popover: at-a-glance telemetry, volume and power without opening the window.
+/// Menu bar popover (§6.2): the PC and its status, Windows' countdown with Cancel, three 22 pt rings, volume, and
+/// Lock / Preview / Power (Power opens the same panel as the window's toolbar, inline). Buttons follow.
+///
+/// Careful: `MenuBarExtra(isInserted:)` once hung the app in an update loop with `@AppStorage` (see OrbitMacApp).
+/// This view only reads settings; menu bar preferences are written through the view model's guarded properties.
 struct MacMenuBarView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
-    @Environment(\.macTheme) private var theme
     @Environment(\.openWindow) private var openWindow
-    /// Restart or Shut Down waiting for a second click here; a modal alert would close the panel.
-    @State private var confirming: MacPowerConfirmation?
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.orbitPalette) private var palette
+    @State private var showsPower = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             header
-            if vm.metrics.isOnline && vm.powerCountdown.visible() != nil {
+            if vm.powerCountdown.countdown != nil {
                 MacPowerCountdownBanner(compact: true)
             }
-            if vm.metrics.hasTelemetry {
-                HStack(spacing: 10) {
-                    gauge("CPU", value: vm.metrics.cpuUsage, detail: vm.metrics.cpuTemp.map { "\(Int($0))°C" }, tint: MacMetric.cpuLoad.accent)
-                    gauge("GPU", value: vm.metrics.gpuUsage, detail: vm.metrics.gpuTemp.map { "\(Int($0))°C" }, tint: MacMetric.gpuLoad.accent)
-                    gauge("RAM", value: vm.metrics.ramUsagePercent, detail: vm.metrics.ramTotalGB > 0 ? "\(MacFormat.decimal(vm.metrics.ramUsedGB)) GB" : nil, tint: MacMetric.memory.accent)
-                    gauge("VRAM", value: vm.metrics.vramUsagePercent, detail: vm.metrics.vramUsedGB.map { "\(MacFormat.decimal($0)) GB" }, tint: MacMetric.vram.accent)
+            if showsPower {
+                MacPowerPanel(showsTitle: false) { showsPower = false }
+                    .transition(.opacity)
+            } else {
+                if vm.metrics.isOnline || vm.isDemoMode {
+                    readings
+                    MacMenuBarVolumeRow()
+                } else if vm.currentPC != nil {
+                    Text(vm.isWaking ? "Waking \(vm.selectedPCName)…" : "\(vm.selectedPCName) is offline.")
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
                 }
-                HStack(spacing: 8) {
-                    MacStatChip(label: "Power", value: MacFormat.whole(vm.metrics.totalPowerWatts, unit: "W"))
-                    MacStatChip(label: "FPS", value: vm.metrics.fps.flatMap { $0 > 0 ? "\(Int($0.rounded()))" : nil } ?? "—")
-                    MacStatChip(label: "Net", value: MacFormat.transferRate(vm.metrics.networkDownloadMBps))
-                    Spacer()
-                }
-                if let game = vm.metrics.activeGame, !game.isEmpty {
-                    Label(game, systemImage: "gamecontroller.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.mint)
-                        .lineLimit(1)
-                }
-                volumeRow
-            } else if vm.metrics.isOnline {
-                Text("Collecting the first readings…").font(.caption).foregroundStyle(.secondary)
-            }
-            Divider().overlay(.white.opacity(0.1))
-            HStack(spacing: 8) {
-                if vm.metrics.isOnline {
-                    menuButton("Lock", icon: "lock.fill", tint: theme.accent) { Task { await vm.sendAction("lock") } }
-                    menuButton("Sleep", icon: "moon.fill", tint: .indigo) { Task { await vm.sendAction("sleep") } }
-                    menuButton("Screenshot", icon: "camera.viewfinder", tint: .mint) { Task { await vm.sendAction("screenshot") } }
-                } else {
-                    menuButton(vm.isWaking ? "Waking…" : "Power On", icon: "power", tint: .mint) { Task { await vm.wakePC() } }
-                        .disabled(vm.isWaking || vm.currentPC == nil)
-                }
-                Spacer()
-                Button {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                } label: {
-                    Label("Open Orbit", systemImage: "macwindow")
-                }
-                .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-            }
-            if vm.metrics.isOnline && !vm.isDemoMode {
-                powerRow
+                quickRow
             }
             MacMenuBarDeckRow(deck: vm.deck)
-            HStack {
-                if !vm.savedPCs.isEmpty {
-                    Menu {
-                        ForEach(vm.savedPCs) { pc in
-                            Button(pc.name) { vm.selectPC(pc) }
-                        }
-                    } label: {
-                        Label("Switch PC", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                }
-                Spacer()
-                Button("Quit Orbit") { NSApp.terminate(nil) }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .keyboardShortcut("q")
-            }
+            Divider()
+            footer
         }
-        .padding(14)
+        .padding(16)
         .frame(width: 340)
-        .background(MacAmbientBackground(isOnline: vm.metrics.isOnline))
+        .background(palette.bg0)
+        .animation(OrbitMotion.state, value: showsPower)
         .macDeckAutoRefresh(vm)
+        .onChange(of: vm.settingsRequest) { _, _ in
+            openSettings()
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                MacRing(progress: vm.metrics.hasTelemetry ? vm.metrics.cpuUsage / 100 : nil, lineWidth: 4, tint: theme.accent)
-                    .frame(width: 40, height: 40)
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(vm.metrics.isOnline || vm.isDemoMode ? AnyShapeStyle(theme.heroGradient) : AnyShapeStyle(Color.secondary))
-            }
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(vm.isConfigured ? vm.selectedPCName : "No PC paired")
-                    .font(.system(.subheadline, weight: .bold))
+                    .font(.orbitHeadline)
+                    .foregroundStyle(palette.text1)
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    MacStatusPill(text: vm.isDemoMode ? "Demo" : (vm.metrics.isOnline ? "Online" : (vm.currentPC == nil ? "Not paired" : "Offline")),
-                                  tint: vm.isDemoMode ? .orange : (vm.metrics.isOnline ? .mint : (vm.currentPC == nil ? .secondary : .orange)),
-                                  pulsing: vm.metrics.isOnline && !vm.isDemoMode)
-                    if vm.metrics.isOnline && !vm.isDemoMode {
-                        Text("\(vm.pingMs) ms").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                    }
-                    if vm.metrics.hasTelemetry {
-                        Text("up \(vm.metrics.formattedUptime)").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
+                OrbitStatusPill(statusKind, text: statusText)
             }
             Spacer()
-            Button {
-                Task { await vm.refreshMetrics() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+            if showsPower {
+                Button("Done") { showsPower = false }
+                    .buttonStyle(OrbitTextButtonStyle())
+            } else {
+                Button { Task { await vm.refreshMetrics() } } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(OrbitIconButtonStyle(diameter: 28))
+                    .help("Refresh")
+                    .accessibilityLabel("Refresh")
             }
-            .buttonStyle(MacIconButtonStyle(size: 26))
-            .help("Refresh")
         }
     }
 
-    private func gauge(_ title: String, value: Double?, detail: String?, tint: Color) -> some View {
-        VStack(spacing: 5) {
-            ZStack {
-                MacRing(progress: value.map { $0 / 100 }, lineWidth: 4.5, tint: tint)
-                    .frame(width: 54, height: 54)
-                VStack(spacing: -1) {
-                    Text(value.map { "\(Int($0.rounded()))" } ?? "—")
-                        .font(.system(size: 15, weight: .bold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text(title)
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(tint)
+    private var statusKind: OrbitStatusKind {
+        if vm.isDemoMode { return .demo }
+        if vm.isWaking { return .waking }
+        if vm.metrics.isOnline, vm.metrics.sessionLocked == true { return .locked }
+        return vm.metrics.isOnline ? .online : .offline
+    }
+
+    private var statusText: String {
+        if vm.isDemoMode { return "Demo · sample data" }
+        if vm.isWaking { return "Waking…" }
+        if vm.currentPC == nil { return "Not paired" }
+        guard vm.metrics.isOnline else { return "Offline" }
+        var parts = [vm.metrics.sessionLocked == true ? "Locked" : "Online", "\(vm.pingMs) ms"]
+        if vm.metrics.hasTelemetry { parts.append("up \(vm.metrics.formattedUptime)") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Rings
+
+    @ViewBuilder
+    private var readings: some View {
+        let m = vm.metrics
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
+                miniRing("CPU", m.hasTelemetry ? m.cpuUsage / 100 : nil)
+                miniRing("GPU", m.hasTelemetry ? m.gpuUsage.map { $0 / 100 } : nil)
+                miniRing("Memory", m.hasTelemetry && m.ramTotalGB > 0 ? m.ramUsedGB / m.ramTotalGB : nil)
+            }
+            if let game = m.activeGame, !game.isEmpty {
+                Text(m.fps.flatMap { $0 > 0 ? "\(game) · \(Int($0.rounded())) fps" : nil } ?? "Playing \(game)")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func miniRing(_ title: String, _ fraction: Double?) -> some View {
+        HStack(spacing: 8) {
+            OrbitRing(progress: fraction, tint: palette.loadTint(fraction), lineWidth: 3)
+                .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.orbitCaption).foregroundStyle(palette.text2)
+                Text(verbatim: fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
+                    .orbitNumberFont(.row)
+                    .foregroundStyle(palette.valueColor(fraction))
+                    .contentTransition(.numericText())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) \(fraction.map { "\(Int(($0 * 100).rounded())) percent" } ?? "unavailable")")
+    }
+
+    // MARK: Quick row
+
+    private var quickRow: some View {
+        HStack(spacing: 0) {
+            if vm.metrics.isOnline || vm.isDemoMode {
+                quickButton("Lock", "lock") { Task { await vm.sendAction("lock") } }
+            } else {
+                quickButton(vm.isWaking ? "Waking…" : "Wake", "power") { Task { await vm.wakePC() } }
+                    .disabled(vm.isWaking || vm.currentPC == nil)
+            }
+            quickButton("Preview", "eye") {
+                vm.selectedSection = .preview
+                openMain()
+            }
+            quickButton("Power", "power") { showsPower = true }
+                .disabled(!vm.isConfigured)
+        }
+    }
+
+    private func quickButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.text1)
+                    .frame(width: 40, height: 40)
+                    .background(palette.surface2, in: Circle())
+                Text(title).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(OrbitPlainPressStyle())
+        .help(title)
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            Button("Open Orbit") { openMain() }
+                .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+            if vm.savedPCs.count > 1 {
+                Menu("Switch PC") {
+                    ForEach(vm.savedPCs) { pc in
+                        Button {
+                            vm.selectPC(pc)
+                        } label: {
+                            if pc.id == vm.selectedPCID { Label(pc.name, systemImage: "checkmark") } else { Text(pc.name) }
+                        }
+                    }
                 }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
-            Text(detail ?? "—")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            Spacer()
+            SettingsLink { Image(systemName: "gearshape") }
+                .buttonStyle(OrbitIconButtonStyle(diameter: 28))
+                .help("Settings (⌘,)")
+            Button("Quit") { NSApp.terminate(nil) }
+                .buttonStyle(.plain)
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
+                .keyboardShortcut("q")
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .macGlass(cornerRadius: 12, tint: tint)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title) \(value.map { "\(Int($0.rounded())) percent" } ?? "unavailable")")
     }
 
-    private var volumeRow: some View {
+    private func openMain() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// The PC's volume in the menu bar: mute and a slider.
+private struct MacMenuBarVolumeRow: View {
+    @EnvironmentObject var vm: OrbitMacViewModel
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
         HStack(spacing: 10) {
             Button {
                 Task { await vm.sendAction("mute") }
             } label: {
                 Image(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
-            .buttonStyle(MacIconButtonStyle(tint: vm.metrics.isMuted ? .orange : .white, size: 26))
+            .buttonStyle(OrbitIconButtonStyle(diameter: 28, isActive: vm.metrics.isMuted))
+            .accessibilityLabel(vm.metrics.isMuted ? "Unmute" : "Mute")
             Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
                 vm.isDraggingVolume = editing
             }
-            .tint(vm.metrics.isMuted ? .orange : theme.accent)
-            Text(vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume))%"))
-                .font(.caption.monospacedDigit().weight(.semibold))
-                .foregroundStyle(vm.metrics.isMuted ? .orange : .white)
-                .frame(width: 44, alignment: .trailing)
+            .controlSize(.small)
+            .accessibilityLabel("PC volume")
+            Text(verbatim: vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume)) %"))
+                .font(.orbitFootnote.monospacedDigit().weight(.semibold))
+                .foregroundStyle(palette.text2)
+                .frame(width: 48, alignment: .trailing)
         }
         .disabled(vm.metrics.volumeAvailable == false)
-    }
-
-    /// Restart and Shut Down, confirmed in place.
-    @ViewBuilder
-    private var powerRow: some View {
-        if let action = confirming {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(action.title)
-                    .font(.caption.weight(.semibold))
-                Text(action.message)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button("Cancel") { confirming = nil }
-                        .buttonStyle(MacHoverButtonStyle())
-                        .keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button(action.button) {
-                        confirming = nil
-                        Task { await vm.sendAction(action.rawValue) }
-                    }
-                    .buttonStyle(MacHoverButtonStyle(tint: .orange, prominent: true))
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .macGlass(cornerRadius: 12, tint: .orange)
-            .onDisappear { confirming = nil }  // closing the panel cancels the question
-        } else {
-            HStack(spacing: 8) {
-                menuButton("Restart…", icon: "arrow.clockwise", tint: .orange) { confirming = .restart }
-                menuButton("Shut Down…", icon: "power", tint: .orange) { confirming = .shutdown }
-                Spacer()
-            }
-        }
-    }
-
-    private func menuButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.semibold))
-        }
-        .buttonStyle(MacHoverButtonStyle(tint: tint))
-        .help(title)
     }
 }
