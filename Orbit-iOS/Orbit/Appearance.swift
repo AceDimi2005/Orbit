@@ -711,16 +711,17 @@ private struct OrbitLiveActivityPreview: View {
     var showTimestamp: Bool
     @Environment(\.orbitPalette) private var palette
 
-    /// The island's number for the chosen reading ("Automatic": the FPS, since the example runs a game).
-    private var islandValue: String {
+    /// The island's number for the chosen reading ("Automatic": the FPS, since the example runs a game), and its
+    /// small unit (% and ° stay with the number).
+    private var islandValue: (value: String, unit: String) {
         switch primaryMetric {
-        case "cpu": "26%"
-        case "gpu": "88%"
-        case "ram": "58%"
-        case "cpuPower": "78"
-        case "gpuPower": "286"
-        case "vram": "9.4"
-        default: "115"
+        case "cpu": ("26%", "")
+        case "gpu": ("88%", "")
+        case "ram": ("58%", "")
+        case "cpuPower": ("78", "W")
+        case "gpuPower": ("286", "W")
+        case "vram": ("9.4", "GB")
+        default: ("115", "fps")
         }
     }
 
@@ -728,12 +729,11 @@ private struct OrbitLiveActivityPreview: View {
         VStack(spacing: 16) {
             // Compact Dynamic Island: the CPU ring on the left, the number on the right.
             HStack(spacing: 0) {
-                OrbitRing(progress: 0.26, lineWidth: 2.5)
-                    .frame(width: 16, height: 16)
+                OrbitRing(progress: 0.26, lineWidth: 3)
+                    .frame(width: 18, height: 18)
                 Spacer(minLength: 80)
-                Text(verbatim: islandValue)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(palette.text1)
+                Text("\(Text(verbatim: islandValue.value).font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(palette.text1))\(Text(verbatim: islandValue.unit.isEmpty ? "" : " " + islandValue.unit).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(palette.text2))")
+                    .lineLimit(1)
             }
             .padding(.horizontal, 14)
             .frame(width: 210, height: 36)
@@ -767,7 +767,7 @@ private struct OrbitLiveActivityPreview: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         ring("CPU", value: "26", progress: 0.26)
                         ring("GPU", value: "88", progress: 0.88)
                         ring("RAM", value: "58", progress: 0.58)
@@ -778,11 +778,11 @@ private struct OrbitLiveActivityPreview: View {
                         HStack(spacing: 12) {
                             bar("CPU", value: "47°", progress: 0.31)
                             bar("GPU", value: "68°", progress: 0.66)
-                            ForEach(["moon", "power", "xmark"], id: \.self) { glyph in
+                            ForEach(["moon.fill", "power", "xmark"], id: \.self) { glyph in
                                 Image(systemName: glyph)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(palette.text1)
-                                    .frame(width: 30, height: 30)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(glyph == "power" ? palette.danger : palette.text1)
+                                    .frame(width: 32, height: 32)
                                     .background(palette.surface2, in: Circle())
                             }
                         }
@@ -802,11 +802,11 @@ private struct OrbitLiveActivityPreview: View {
 
     private func ring(_ label: String, value: String, progress: Double) -> some View {
         VStack(spacing: 4) {
-            OrbitRing(progress: progress, tint: palette.loadTint(progress), lineWidth: 5)
-                .frame(width: 40, height: 40)
+            OrbitRing(progress: progress, tint: palette.loadTint(progress), lineWidth: 4)
+                .frame(width: 44, height: 44)
                 .overlay {
                     Text(verbatim: value)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(palette.text1)
                 }
             Text(verbatim: label)

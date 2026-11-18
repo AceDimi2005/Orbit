@@ -35,7 +35,7 @@ private struct OrbitDeckEntry: TimelineEntry {
         let buttons = OrbitDeckSamples.demoDeck.buttons.enumerated().map {
             OrbitDeckButtonEntity(button: $0.element, index: $0.offset, pcID: "", pcName: "Your PC")
         }
-        return OrbitDeckEntry(date: date, state: .ready, pcID: nil, pcName: "Your PC", buttons: buttons, isPro: true, isPreview: true)
+        return OrbitDeckEntry(date: date, state: .ready, pcID: nil, pcName: "Gaming PC", buttons: buttons, isPro: true, isPreview: true)
     }
 }
 
@@ -67,6 +67,9 @@ private struct OrbitDeckProvider: AppIntentTimelineProvider {
     }
 
     private func load(_ configuration: Intent, date: Date = Date()) -> Entry {
+        #if DEBUG
+        if OrbitWidgetConnectionStore.debugWidgetDemo != nil { return .sample(date: date) }
+        #endif
         let connections = OrbitWidgetConnectionStore.connections()
         let connection = configuration.pc.flatMap { pc in connections.first { $0.id == pc.id } } ?? OrbitWidgetConnectionStore.defaultConnection()
         guard let connection else {
@@ -81,10 +84,8 @@ private struct OrbitDeckProvider: AppIntentTimelineProvider {
 struct OrbitDeckWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: OrbitDeckSurfaces.widgetKind, intent: OrbitDeckWidgetIntent.self, provider: OrbitDeckProvider()) { entry in
-            let palette = OrbitWidgetStyle.palette()
             OrbitDeckWidgetView(entry: entry)
-                .environment(\.orbitPalette, palette)
-                .containerBackground(for: .widget) { palette.bg0 }
+                .orbitWidgetAppearance()
         }
         .configurationDisplayName("Buttons")
         .description("Run your Orbit buttons on the PC: Discord mute, clips, OBS, media and more.")
@@ -97,32 +98,53 @@ private struct OrbitDeckWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.orbitPalette) private var palette
 
-    private var slots: Int { family == .systemMedium ? 8 : 4 }
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 8), count: family == .systemMedium ? 4 : 2)
-    }
+    private var isMedium: Bool { family == .systemMedium }
+    private var slots: Int { isMedium ? 8 : 4 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
             switch entry.state {
             case .ready:
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(Array(entry.buttons.prefix(slots)), id: \.id) { button in
-                        tile(button)
-                    }
-                    if entry.buttons.count < slots {
-                        Link(destination: OrbitDeckSurfaces.deckURL(pcID: entry.pcID)) { addTile }
-                    }
-                }
-                .frame(maxHeight: .infinity)
+                grid
             case .noPC:
-                message("Pair your PC in Orbit to use buttons here.", symbol: "desktopcomputer")
+                OrbitWidgetEmptyState(systemImage: "desktopcomputer", title: String(localized: "Pair your PC in Orbit"),
+                                      message: String(localized: "Your buttons show up here."))
             case .noButtons:
-                message("Open Buttons in Orbit to make your first button.", symbol: "square.grid.2x2")
+                OrbitWidgetEmptyState(systemImage: "square.grid.2x2", title: String(localized: "No buttons yet"),
+                                      message: String(localized: "Make one in Orbit › Remote › Buttons."))
             }
         }
         .widgetURL(OrbitDeckSurfaces.deckURL(pcID: entry.pcID))
+    }
+
+    /// Two rows that share the height: 2 × 2 tiles (small) or 4 × 2 (medium), then a "+" where a slot is free.
+    private var grid: some View {
+        let shown = Array(entry.buttons.prefix(slots))
+        let columns = isMedium ? 4 : 2
+        let cells: [OrbitDeckButtonEntity?] = shown.map { $0 } + (shown.count < slots ? [nil] : [])
+        let rows = stride(from: 0, to: cells.count, by: columns).map { Array(cells[$0..<min($0 + columns, cells.count)]) }
+        return VStack(spacing: 8) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 8) {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                        if let button = cell {
+                            tile(button)
+                        } else {
+                            Link(destination: OrbitDeckSurfaces.deckURL(pcID: entry.pcID)) { addTile }
+                        }
+                    }
+                    // Keep a short row's tiles the same width as a full row's.
+                    ForEach(0..<(columns - row.count), id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+            if rows.count < 2 {
+                Color.clear.frame(maxHeight: .infinity)
+            }
+        }
+        .frame(maxHeight: .infinity)
     }
 
     /// The PC name; for half a minute after a tap, the result of that tap instead.
@@ -131,15 +153,17 @@ private struct OrbitDeckWidgetView: View {
         if let feedback = entry.feedback {
             HStack(spacing: 5) {
                 Image(systemName: entry.feedbackIsSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(entry.feedbackIsSuccess ? palette.positive : palette.warning)
-                Text(feedback)
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(entry.feedbackIsSuccess ? palette.positive : palette.warning)
+                    .widgetAccentable()
+                Text(feedback)
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(palette.text1)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
+            .accessibilityElement(children: .combine)
         } else {
             OrbitWidgetHeader(title: entry.pcName)
         }
@@ -161,37 +185,16 @@ private struct OrbitDeckWidgetView: View {
         }
     }
 
-    /// A solid `surface2` tile: the button's glyph in the colour its owner chose, the title in `caption2`.
+    /// A `surface2` tile: the button's glyph in the colour its owner chose (the tint on tinted Home Screens), the
+    /// title under it. A lock marks a button beyond the free six; a shield one that Orbit asks about first.
     private func tileLabel(_ button: OrbitDeckButtonEntity, locked: Bool) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: button.symbol)
-                .font(.system(size: family == .systemMedium ? 17 : 19, weight: .semibold))
-                .foregroundStyle(locked ? palette.text2 : OrbitDeckColor.color(button.color))
-                .frame(height: 22)
-            Text(button.title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(locked ? palette.text2 : palette.text1)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 4)
-        .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            if locked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(palette.text2)
-                    .padding(5)
-            } else if button.needsConfirmation {
-                Image(systemName: "exclamationmark.shield.fill")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(palette.warning)
-                    .padding(5)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(locked ? "\(button.title), needs Orbit Pro" : button.title)
+        OrbitWidgetTileLabel(title: button.title, systemImage: button.symbol,
+                             glyphColor: OrbitDeckColor.color(button.color), locked: locked,
+                             badge: locked ? "lock.fill" : (button.needsConfirmation ? "exclamationmark.shield.fill" : nil),
+                             badgeColor: locked ? palette.text2 : palette.warning,
+                             titleLines: isMedium ? 1 : 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(locked ? "\(button.title), needs Orbit Pro" : (button.needsConfirmation ? "\(button.title), asks first" : button.title))
     }
 
     private var addTile: some View {
@@ -199,23 +202,10 @@ private struct OrbitDeckWidgetView: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(palette.text2)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.separator, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(palette.separator, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityLabel("Add a button in Orbit")
-    }
-
-    private func message(_ text: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Spacer(minLength: 0)
-            Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(palette.text3)
-            Text(text)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.text1)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -257,3 +247,38 @@ struct OrbitDeckControlProvider: AppIntentControlValueProvider {
         return Value(button: fresh, title: fresh.title, symbol: fresh.symbol)
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+private extension OrbitDeckEntry {
+    static func previewState(_ state: State, buttons: Int = 6, isPro: Bool = true, feedback: String? = nil) -> OrbitDeckEntry {
+        var entry = OrbitDeckEntry.sample()
+        entry.state = state
+        entry.buttons = Array(entry.buttons.prefix(buttons))
+        entry.isPro = isPro
+        entry.isPreview = false
+        entry.feedback = feedback
+        return entry
+    }
+}
+
+#Preview("Buttons · small", as: .systemSmall) {
+    OrbitDeckWidget()
+} timeline: {
+    OrbitDeckEntry.sample()
+    OrbitDeckEntry.previewState(.ready, buttons: 3)
+    OrbitDeckEntry.previewState(.ready, feedback: "Discord muted")
+    OrbitDeckEntry.previewState(.noButtons, buttons: 0)
+    OrbitDeckEntry.previewState(.noPC, buttons: 0)
+}
+
+#Preview("Buttons · medium", as: .systemMedium) {
+    OrbitDeckWidget()
+} timeline: {
+    OrbitDeckEntry.sample()
+    OrbitDeckEntry.previewState(.ready, buttons: 8, isPro: false)
+    OrbitDeckEntry.previewState(.ready, buttons: 5)
+    OrbitDeckEntry.previewState(.noButtons, buttons: 0)
+}
+#endif

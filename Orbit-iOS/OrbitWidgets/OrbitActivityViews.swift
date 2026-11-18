@@ -20,6 +20,7 @@ struct OrbitMonitorActivity: Widget {
             let look = OrbitActivityLook(context)
             OrbitActivityLockScreen(context: context)
                 .environment(\.orbitPalette, look.palette)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .activityBackgroundTint(look.palette.bg0)
                 .activitySystemActionForegroundColor(look.palette.text1)
                 .widgetURL(OrbitActivityLook.dashboardURL)
@@ -27,29 +28,37 @@ struct OrbitMonitorActivity: Widget {
             let look = OrbitActivityLook(context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    OrbitIslandLeading(look: look).environment(\.orbitPalette, look.palette)
+                    OrbitIslandLeading(look: look).orbitIsland(look)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    OrbitIslandTrailing(look: look).environment(\.orbitPalette, look.palette)
+                    OrbitIslandTrailing(look: look).orbitIsland(look)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    OrbitIslandBottom(look: look).environment(\.orbitPalette, look.palette)
+                    OrbitIslandBottom(look: look).orbitIsland(look)
                 }
             } compactLeading: {
-                OrbitIslandRing(look: look, diameter: 16)
-                    .environment(\.orbitPalette, look.palette)
+                OrbitIslandRing(look: look, diameter: 18)
+                    .orbitIsland(look, maxTextSize: .large)
                     .padding(.leading, 2)
             } compactTrailing: {
                 OrbitIslandCompactValue(look: look)
-                    .environment(\.orbitPalette, look.palette)
+                    .orbitIsland(look, maxTextSize: .large)
             } minimal: {
                 OrbitIslandRing(look: look, diameter: 20)
-                    .environment(\.orbitPalette, look.palette)
+                    .orbitIsland(look, maxTextSize: .large)
             }
             .widgetURL(OrbitActivityLook.dashboardURL)
             .keylineTint(look.countdown != nil ? look.palette.warning : look.palette.accent)
         }
         .orbitSmartStackFamilies()
+    }
+}
+
+private extension View {
+    /// The activity's palette and a Dynamic Type limit for the island's fixed regions.
+    func orbitIsland(_ look: OrbitActivityLook, maxTextSize: DynamicTypeSize = .xLarge) -> some View {
+        environment(\.orbitPalette, look.palette)
+            .dynamicTypeSize(...maxTextSize)
     }
 }
 
@@ -92,11 +101,20 @@ struct OrbitActivityLook {
         case ringsAndBars
     }
 
-    let context: ActivityViewContext<OrbitActivityAttributes>
-    init(_ context: ActivityViewContext<OrbitActivityAttributes>) { self.context = context }
+    let state: OrbitActivityAttributes.ContentState
+    let pcName: String
+    /// ActivityKit's stale flag: the app hasn't pushed a reading within three update intervals.
+    let isStale: Bool
 
-    var state: OrbitActivityAttributes.ContentState { context.state }
-    var pcName: String { context.attributes.pcName }
+    init(_ context: ActivityViewContext<OrbitActivityAttributes>) {
+        self.init(state: context.state, pcName: context.attributes.pcName, isStale: context.isStale)
+    }
+
+    init(state: OrbitActivityAttributes.ContentState, pcName: String, isStale: Bool = false) {
+        self.state = state
+        self.pcName = pcName
+        self.isStale = isStale
+    }
     /// The accent chosen in Settings › Live Activity, on the app's background. Always dark: the Dynamic Island is black.
     var palette: OrbitPalette { OrbitSharedAppearance.palette(theme: state.accent ?? "noir") }
 
@@ -121,7 +139,7 @@ struct OrbitActivityLook {
     /// The PC answered and its sensors report, even if the reading is a little old.
     var hasReadings: Bool { state.isConnected && state.telemetryAvailable != false }
     /// The app pushed this reading recently (within three update intervals).
-    var isLive: Bool { hasReadings && state.isPaused != true && !context.isStale }
+    var isLive: Bool { hasReadings && state.isPaused != true && !isStale }
 
     var status: Status {
         if !state.isConnected { return .offline }
@@ -326,6 +344,8 @@ struct OrbitActivityBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, detailed ? 12 : 14)
+        // Rings + bars fills the Lock Screen's 160 pt at the default text size, so its text grows less.
+        .dynamicTypeSize(...(detailed ? DynamicTypeSize.large : DynamicTypeSize.xLarge))
     }
 }
 
@@ -360,19 +380,20 @@ private struct OrbitActivityHeader: View {
     }
 }
 
-/// Three 40 pt rings on the left; the game and its FPS (or the CPU temperature) on the right.
+/// Three 44 pt rings on the left; the game and its FPS (or the CPU temperature) on the right.
 private struct OrbitActivityRingsRow: View {
     let look: OrbitActivityLook
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ForEach(look.metrics, id: \.self) { metric in
                     let reading = look.reading(metric)
                     VStack(spacing: 4) {
-                        OrbitWidgetRing(progress: look.progress(metric), value: reading.value,
-                                        unit: reading.unit == "%" ? "" : reading.unit, diameter: 40, isLoad: look.isLoad(metric))
+                        // The ring is too small for a unit: the label under it says what the number is.
+                        OrbitWidgetRing(progress: look.progress(metric), value: reading.value, unit: "", tint: look.tint(metric))
+                            .frame(width: 44, height: 44)
                         Text(look.title(metric))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(palette.text2)
@@ -406,20 +427,10 @@ private struct OrbitActivityHero: View {
                 .foregroundStyle(look.game != nil && subtitle == look.game ? palette.text1 : palette.text2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(verbatim: reading.value)
-                    .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(look.isLoad(metric) ? palette.valueColor(look.progress(metric)) : palette.text1)
-                    .contentTransition(.numericText())
-                if !reading.unit.isEmpty {
-                    Text(verbatim: reading.unit)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.text2)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .opacity(look.isLive ? 1 : 0.55)
+            OrbitWidgetNumber(value: reading.value, unit: reading.unit, size: size,
+                              color: look.isLoad(metric) ? palette.valueColor(look.progress(metric)) : palette.text1,
+                              unitScale: 0.47)
+                .opacity(look.isLive ? 1 : 0.55)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(subtitle), \(look.formatted(metric))")
@@ -467,7 +478,7 @@ private struct OrbitActivityDetailRow: View {
             HStack(spacing: 8) {
                 OrbitPowerPill(action: .sleep, compact: true, pcID: look.state.pcID, showsTitle: false)
                 OrbitPowerPill(action: .shutdown, compact: true, pcID: look.state.pcID, showsTitle: false)
-                OrbitActivityEndButton(diameter: 30)
+                OrbitActivityEndButton(diameter: 32)
             }
         }
     }
@@ -530,14 +541,14 @@ private struct OrbitActivityCountdownRow: View {
         HStack(spacing: 12) {
             if !compact {
                 OrbitCountdownRing(countdown: countdown)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(countdown.lead)
                     .font(.footnote)
                     .foregroundStyle(palette.text2)
                     .lineLimit(1)
-                Text(timerInterval: countdown.range, countsDown: true)
+                Text(timerInterval: countdown.range, countsDown: true, showsHours: false)
                     .font(.system(size: compact ? 24 : 32, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(palette.warning)
                     .lineLimit(1)
@@ -572,14 +583,17 @@ private struct OrbitActivityCancelButton: View {
     let countdown: OrbitActivityCountdown
     @Environment(\.orbitPalette) private var palette
 
+    var fullWidth = false
+
     var body: some View {
         Button(intent: OrbitCancelPowerCountdownIntent(pcID: look.state.pcID)) {
-            Text("Cancel")
+            Text(fullWidth ? (countdown.action == "restart" ? "Cancel restart" : "Cancel shutdown") : "Cancel")
                 .font(.headline)
                 .foregroundStyle(palette.onPrimary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .padding(.horizontal, 20)
-                .frame(minHeight: 40)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
                 .background(palette.primaryFill, in: Capsule())
                 .contentShape(Capsule())
         }
@@ -621,7 +635,7 @@ private struct OrbitActivityOfflineRow: View {
             .layoutPriority(1)
             Spacer(minLength: 6)
             OrbitPowerPill(action: .wake, compact: compact, pcID: look.state.pcID)
-            OrbitActivityEndButton(diameter: compact ? 30 : 36)
+            OrbitActivityEndButton(diameter: compact ? 32 : 36)
         }
     }
 }
@@ -643,7 +657,7 @@ private struct OrbitIslandRing: View {
                     .font(.system(size: diameter * 0.7, weight: .semibold))
                     .foregroundStyle(palette.text3)
             } else {
-                OrbitRing(progress: look.progress(look.ringMetric), tint: look.tint(look.ringMetric), lineWidth: diameter >= 20 ? 3 : 2.5)
+                OrbitWidgetRingTrack(progress: look.progress(look.ringMetric), tint: look.tint(look.ringMetric), lineWidth: 3)
                     .opacity(look.isLive ? 1 : 0.55)
             }
         }
@@ -661,23 +675,33 @@ private struct OrbitIslandCompactValue: View {
     var body: some View {
         Group {
             if let countdown = look.countdown {
-                Text(timerInterval: countdown.range, countsDown: true)
+                Text(timerInterval: countdown.range, countsDown: true, showsHours: false)
                     .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(palette.warning)
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 44)
+                    .frame(maxWidth: 40)
             } else if look.status == .offline {
                 Text("Off")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(palette.text3)
             } else {
                 let reading = look.reading(look.primary)
-                Text(verbatim: reading.unit == "°" || reading.unit == "%" ? reading.value + reading.unit : reading.value)
+                let inline = reading.unit == "°" || reading.unit == "%"
+                let number = Text(verbatim: inline ? reading.value + reading.unit : reading.value)
                     .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(palette.text1)
-                    .contentTransition(.numericText())
-                    .opacity(look.isLive ? 1 : 0.55)
-                    .accessibilityLabel(look.formatted(look.primary))
+                ViewThatFits(in: .horizontal) {
+                    if inline || reading.unit.isEmpty {
+                        number
+                    } else {
+                        Text("\(number)\(Text(verbatim: " " + reading.unit).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(palette.text2))")
+                    }
+                    number
+                }
+                .contentTransition(.numericText())
+                .opacity(look.isLive ? 1 : 0.55)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(look.formatted(look.primary))
             }
         }
         .lineLimit(1)
@@ -703,7 +727,7 @@ private struct OrbitIslandLeading: View {
                     .frame(width: 7, height: 7)
                 Group {
                     if let countdown = look.countdown {
-                        Text(countdown.shortTitle)
+                        Text(countdown.shortTitle).foregroundStyle(palette.warning)
                     } else if let text = look.statusText {
                         text
                     } else {
@@ -728,24 +752,16 @@ private struct OrbitIslandTrailing: View {
     var body: some View {
         Group {
             if let countdown = look.countdown {
-                Text(timerInterval: countdown.range, countsDown: true)
+                Text(timerInterval: countdown.range, countsDown: true, showsHours: false)
                     .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(palette.warning)
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 90, alignment: .trailing)
+                    .frame(maxWidth: 80, alignment: .trailing)
             } else if look.status != .offline {
                 let metric = look.primary
                 let reading = look.reading(metric)
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(verbatim: reading.value)
-                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(palette.text1)
-                        .contentTransition(.numericText())
-                    Text(verbatim: reading.unit)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(palette.text2)
-                }
-                .opacity(look.isLive ? 1 : 0.55)
+                OrbitWidgetNumber(value: reading.value, unit: reading.unit, size: 28, unitScale: 0.43)
+                    .opacity(look.isLive ? 1 : 0.55)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(look.caption(metric)) \(look.formatted(metric))")
             }
@@ -765,15 +781,15 @@ private struct OrbitIslandBottom: View {
     var body: some View {
         VStack(spacing: 10) {
             if let countdown = look.countdown {
-                HStack(spacing: 12) {
-                    Text("\(countdown.lead) \(Text(timerInterval: countdown.range, countsDown: true).foregroundColor(palette.warning))")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(palette.text1)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 8)
-                    OrbitActivityCancelButton(look: look, countdown: countdown)
+                ProgressView(timerInterval: countdown.range, countsDown: true) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
                 }
+                .progressViewStyle(.linear)
+                .tint(palette.warning)
+                .accessibilityHidden(true)
+                OrbitActivityCancelButton(look: look, countdown: countdown, fullWidth: true)
             } else if look.status == .offline {
                 OrbitActivityOfflineRow(look: look, compact: true)
             } else {
@@ -783,14 +799,9 @@ private struct OrbitIslandBottom: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    OrbitPowerPill(action: .sleep, compact: true, pcID: look.state.pcID)
-                    OrbitPowerPill(action: .shutdown, compact: true, pcID: look.state.pcID)
-                    Spacer(minLength: 4)
-                    Link(destination: OrbitActivityLook.dashboardURL) {
-                        OrbitWidgetIconCircle(systemImage: "arrow.up.forward.app", diameter: 30)
-                    }
-                    .accessibilityLabel("Open Orbit")
-                    OrbitActivityEndButton(diameter: 30)
+                    OrbitPowerPill(action: .sleep, compact: true, pcID: look.state.pcID, fullWidth: true)
+                    OrbitPowerPill(action: .shutdown, compact: true, pcID: look.state.pcID, fullWidth: true)
+                    OrbitActivityEndButton(diameter: 32)
                 }
             }
         }
@@ -822,7 +833,7 @@ private struct OrbitActivitySmartStack: View {
                     Text(countdown.shortTitle)
                         .font(.caption)
                         .foregroundStyle(palette.text2)
-                    Text(timerInterval: countdown.range, countsDown: true)
+                    Text(timerInterval: countdown.range, countsDown: true, showsHours: false)
                         .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(palette.warning)
                 }
@@ -865,15 +876,17 @@ private struct OrbitActivitySmartStack: View {
 
 #if DEBUG
 extension OrbitActivityAttributes.ContentState {
-    /// Sample content for the previews: a game running, or Windows counting down.
-    static func preview(style: String = "standard", countdown: Bool = false, offline: Bool = false) -> Self {
-        var state = Self(cpuUsage: 26, gpuUsage: 88, ramUsage: 58, fps: 115, gameName: "Cyberpunk 2077",
+    /// Sample content for the previews (and the harness renders): a game running, Windows counting down, the PC
+    /// away, a paused (old) reading, sensors not reporting yet, or the Gaming / Power ring sets.
+    static func preview(style: String = "standard", countdown: Bool = false, restart: Bool = false, offline: Bool = false,
+                        paused: Bool = false, waiting: Bool = false, focus: String = "overview", game: Bool = true) -> Self {
+        var state = Self(cpuUsage: 26, gpuUsage: 88, ramUsage: 58, fps: game ? 115 : nil, gameName: game ? "Cyberpunk 2077" : nil,
                          isConnected: !offline, lastUpdated: Date(), vramUsedGB: 9.4, vramTotalGB: 16,
-                         cpuPowerWatts: 78, gpuPowerWatts: 286, focus: "overview", telemetryAvailable: true,
+                         cpuPowerWatts: 78, gpuPowerWatts: 286, focus: focus, telemetryAvailable: !waiting,
                          style: style, primaryMetric: "automatic", accent: "noir", showGame: true, showTimestamp: true,
-                         updateInterval: 5, isPaused: false, cpuTemp: 47, gpuTemp: 68)
-        if countdown {
-            state.powerCountdownAction = "shutdown"
+                         updateInterval: 5, isPaused: paused, cpuTemp: 47, gpuTemp: 68)
+        if countdown || restart {
+            state.powerCountdownAction = restart ? "restart" : "shutdown"
             state.powerCountdownStarted = Date().addingTimeInterval(-6)
             state.powerCountdownEnds = Date().addingTimeInterval(24)
         }
@@ -881,13 +894,19 @@ extension OrbitActivityAttributes.ContentState {
     }
 }
 
-#Preview("Lock Screen · Rings", as: .content, using: OrbitActivityAttributes(pcName: "Gaming PC")) {
+#Preview("Lock Screen", as: .content, using: OrbitActivityAttributes(pcName: "Gaming PC")) {
     OrbitMonitorActivity()
 } contentStates: {
     OrbitActivityAttributes.ContentState.preview(style: "standard")
+    OrbitActivityAttributes.ContentState.preview(style: "standard", game: false)
+    OrbitActivityAttributes.ContentState.preview(style: "standard", focus: "gaming")
+    OrbitActivityAttributes.ContentState.preview(style: "standard", focus: "power")
     OrbitActivityAttributes.ContentState.preview(style: "minimal")
     OrbitActivityAttributes.ContentState.preview(style: "detailed")
+    OrbitActivityAttributes.ContentState.preview(paused: true)
+    OrbitActivityAttributes.ContentState.preview(waiting: true)
     OrbitActivityAttributes.ContentState.preview(countdown: true)
+    OrbitActivityAttributes.ContentState.preview(restart: true)
     OrbitActivityAttributes.ContentState.preview(offline: true)
 }
 
@@ -895,7 +914,10 @@ extension OrbitActivityAttributes.ContentState {
     OrbitMonitorActivity()
 } contentStates: {
     OrbitActivityAttributes.ContentState.preview()
+    OrbitActivityAttributes.ContentState.preview(game: false)
+    OrbitActivityAttributes.ContentState.preview(paused: true)
     OrbitActivityAttributes.ContentState.preview(countdown: true)
+    OrbitActivityAttributes.ContentState.preview(offline: true)
 }
 
 #Preview("Island · minimal", as: .dynamicIsland(.minimal), using: OrbitActivityAttributes(pcName: "Gaming PC")) {
@@ -903,13 +925,17 @@ extension OrbitActivityAttributes.ContentState {
 } contentStates: {
     OrbitActivityAttributes.ContentState.preview()
     OrbitActivityAttributes.ContentState.preview(countdown: true)
+    OrbitActivityAttributes.ContentState.preview(offline: true)
 }
 
 #Preview("Island · expanded", as: .dynamicIsland(.expanded), using: OrbitActivityAttributes(pcName: "Gaming PC")) {
     OrbitMonitorActivity()
 } contentStates: {
     OrbitActivityAttributes.ContentState.preview()
+    OrbitActivityAttributes.ContentState.preview(game: false)
+    OrbitActivityAttributes.ContentState.preview(paused: true)
     OrbitActivityAttributes.ContentState.preview(countdown: true)
+    OrbitActivityAttributes.ContentState.preview(restart: true)
     OrbitActivityAttributes.ContentState.preview(offline: true)
 }
 #endif
