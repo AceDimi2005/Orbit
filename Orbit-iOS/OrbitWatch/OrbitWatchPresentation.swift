@@ -15,8 +15,8 @@ import WatchKit
 
 @MainActor
 final class WatchPresentationStore: ObservableObject {
-    /// Tab tag of the Present page in `OrbitWatchRootView` (`orbitwatch://present` opens it).
-    static let tab = 5
+    /// Tab tag of the Slides page in `OrbitWatchRootView` (`orbitwatch://present` opens it).
+    static let tab = WatchPage.slides
     static let reminderChoices = [1, 2, 3, 5, 10, 15, 20, 30]
     static let maxQueued = 3
     /// A tap still waiting after this long is dropped with the ones after it, as on iPhone. A slide change takes
@@ -150,7 +150,24 @@ final class WatchPresentationStore: ObservableObject {
         updateReminders()
     }
 
-    func apply(_ new: OrbitPresentationState, pcID: String, route: String) {
+    /// A slide show runs, or a deck is open in PowerPoint's editor ready to start: the Slides page shows.
+    /// A slide show seen only in reads that stopped answering doesn't count.
+    var isPresenting: Bool {
+        guard let state, staleReason == nil else { return false }
+        return state.running || state.isReadyInEditor
+    }
+
+    /// The Watch's own demo (`ORBIT_WATCH_DEMO`): the pretend deck, already presenting.
+    func startDemo() {
+        cancelQueue()
+        isDemo = true
+        demo = OrbitPresentationDemo()
+        _ = try? demo.perform(.start, now: Date())
+        demoTick()
+    }
+
+    /// `haptic`: a tap on the wrist when the slide changes (only while the Slides page is on screen).
+    func apply(_ new: OrbitPresentationState, pcID: String, route: String, haptic: Bool = true) {
         if pcID != self.pcID {
             // Another PC: forget the old one's slide show, and don't send it the taps still waiting.
             if !self.pcID.isEmpty { cancelQueue() }
@@ -165,7 +182,7 @@ final class WatchPresentationStore: ObservableObject {
         if self.route != route { self.route = route }
         let now = Date()
         updateTimer { $0.sync(with: new, now: now) }
-        if let old, new.isShowingSlide, !old.isShowingSlide || old.slide != new.slide {
+        if haptic, let old, new.isShowingSlide, !old.isShowingSlide || old.slide != new.slide {
             WKInterfaceDevice.current().play(.click)
         }
         updateReminders()
@@ -202,8 +219,8 @@ final class WatchPresentationStore: ObservableObject {
 
     // MARK: Demo
 
-    func demoTick() {
-        apply(demo.state(at: Date()), pcID: "demo", route: "Demo")
+    func demoTick(haptic: Bool = true) {
+        apply(demo.state(at: Date()), pcID: "demo", route: "Demo", haptic: haptic)
     }
 
     func performDemo(_ action: OrbitPresentationAction, slide: Int?) {
@@ -485,10 +502,11 @@ private struct WatchPresentationError: LocalizedError {
 }
 
 extension OrbitWatchViewModel {
-    /// One read of the slide show (iPhone first, then the PC directly).
-    func refreshPresentation() async {
+    /// One read of the slide show (iPhone first, then the PC directly). `quiet`: a look from another page, with no
+    /// tap on the wrist when the slide changed.
+    func refreshPresentation(quiet: Bool = false) async {
         let store = presentation
-        if store.isDemo { store.demoTick(); return }
+        if store.isDemo { store.demoTick(haptic: !quiet); return }
         guard !selectedPCID.isEmpty || hasDirectCredentials else { store.readFailed(.needsPhone); return }
         let destination = target
         var phoneError: Error?
@@ -497,7 +515,7 @@ extension OrbitWatchViewModel {
                 let reply = try await relayPresentation("state", slide: nil, to: destination)
                 guard target == destination else { return }
                 if let state = reply.state {
-                    store.apply(state, pcID: destination.id, route: "Via iPhone")
+                    store.apply(state, pcID: destination.id, route: "Via iPhone", haptic: !quiet)
                     return
                 }
             } catch let error as WatchPresentationRelayFailure {
@@ -524,7 +542,7 @@ extension OrbitWatchViewModel {
             let data = try await client(for: destination).presentationState()
             let state = try JSONDecoder().decode(OrbitPresentationState.self, from: data)
             guard target == destination else { return }
-            store.apply(state, pcID: destination.id, route: "Direct to PC")
+            store.apply(state, pcID: destination.id, route: "Direct to PC", haptic: !quiet)
         } catch OrbitWatchHTTPError.presentationUnavailable {
             guard target == destination else { return }
             store.readFailed(.unsupported)
@@ -687,6 +705,7 @@ struct WatchPresentPage: View {
     @State private var lastDetent = 0
     @State private var showsMore = false
     @FocusState private var crownFocused: Bool
+    @Environment(\.orbitPalette) private var palette
 
     private var isOnScreen: Bool { vm.selectedTab == WatchPresentationStore.tab && scenePhase == .active }
 
@@ -702,8 +721,9 @@ struct WatchPresentPage: View {
                 }
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 4)
         .padding(.bottom, 2)
+        .watchPageBackground()
         .focusable(true)
         .focusEffectDisabled()
         .focused($crownFocused)
@@ -743,16 +763,14 @@ struct WatchPresentPage: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "rectangle.inset.filled.and.person.filled")
-                .font(.footnote)
-                .foregroundStyle(OrbitWatchPalette.accent)
-                .accessibilityHidden(true)
-            Text("Present")
-                .font(.headline.weight(.bold))
+            Text("Slides")
+                .font(.headline)
+                .foregroundStyle(palette.text1)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 2)
             elapsed
         }
-        .padding(.top, 2)
+        .frame(minHeight: 28)
     }
 
     @ViewBuilder
@@ -765,7 +783,7 @@ struct WatchPresentPage: View {
             }
         }
         .font(.footnote.weight(.semibold).monospacedDigit())
-        .foregroundStyle(store.timer.isRunning ? OrbitWatchPalette.accent : .secondary)
+        .foregroundStyle(store.timer.isRunning ? palette.accentText : palette.text2)
         .lineLimit(1)
         .accessibilityLabel("Elapsed time")
     }
@@ -785,17 +803,18 @@ struct WatchPresentPage: View {
                 bigTitle(state, startsShow: startsShow)
                 Text(bigCaption(state, startsShow: startsShow))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.text2)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : 2)
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(OrbitWatchPalette.accent.opacity(enabled ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(palette.surface1.opacity(enabled ? 1 : 0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(OrbitWatchPalette.accent.opacity(store.pending > 0 ? 0.6 : 0.2), lineWidth: 1)
+                // The accent edge says a tap is still on its way to the PC.
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(store.pending > 0 ? palette.accent.opacity(0.7) : .clear, lineWidth: 1)
             }
             .contentShape(Rectangle())
         }
@@ -824,14 +843,14 @@ struct WatchPresentPage: View {
         if let message = blockingMessage {
             Image(systemName: message.symbol)
                 .font(.title3)
-                .foregroundStyle(OrbitWatchPalette.amber)
+                .foregroundStyle(palette.warning)
         } else if let state, state.isShowingSlide, state.showState == .running || state.showState == .paused {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text("\(state.slide)")
                     .font(.system(size: 44, weight: .bold, design: .rounded))
                 Text("/\(state.slides)")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.text2)
             }
             .monospacedDigit()
             .lineLimit(1)
@@ -844,7 +863,7 @@ struct WatchPresentPage: View {
         } else {
             Image(systemName: startsShow ? "play.fill" : "chevron.forward")
                 .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(OrbitWatchPalette.accent)
+                .foregroundStyle(palette.text1)
         }
     }
 
@@ -880,8 +899,10 @@ struct WatchPresentPage: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(palette.text1)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(palette.surface2, in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -1006,6 +1027,7 @@ private struct WatchPresentMoreSheet: View {
     @ObservedObject var store: WatchPresentationStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsEnd = false
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         NavigationStack {
@@ -1023,7 +1045,7 @@ private struct WatchPresentMoreSheet: View {
                 WatchActionButton(title: "Start from current slide", symbol: "play.circle") { run(.startCurrent) }
                 WatchActionButton(title: store.state?.showState == .black ? "Show the slide" : "Black screen", symbol: "rectangle.fill") { run(.black) }
                 WatchActionButton(title: store.state?.showState == .white ? "Show the slide" : "White screen", symbol: "rectangle") { run(.white) }
-                WatchActionButton(title: "End slide show", symbol: "stop.fill", tint: OrbitWatchPalette.amber) {
+                WatchActionButton(title: "End slide show", symbol: "stop.fill", destructive: true) {
                     WKInterfaceDevice.current().play(.click)
                     confirmsEnd = true
                 }
@@ -1032,7 +1054,7 @@ private struct WatchPresentMoreSheet: View {
                 if let note = timerNote {
                     Text(note)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 4)
                 }
@@ -1057,14 +1079,14 @@ private struct WatchPresentMoreSheet: View {
                     .pickerStyle(.navigationLink)
                     Text(reminderFooter)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 WatchSectionLabel(title: "How it works")
                 Text(howItWorks)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 4)
@@ -1098,7 +1120,7 @@ private struct WatchPresentMoreSheet: View {
     }
 
     private var howItWorks: String {
-        if store.isDemo { return "Demo mode on iPhone: a pretend deck, nothing reaches a PC." }
+        if store.isDemo { return vm.isWatchDemo ? "Demo: a pretend deck, nothing reaches a PC." : "Demo mode on iPhone: a pretend deck, nothing reaches a PC." }
         var text = store.state?.controlExplanation.detail ?? "Tap for the next slide, turn the Crown to go forward or back."
         if !store.route.isEmpty { text += " Route: \(store.route)." }
         return text

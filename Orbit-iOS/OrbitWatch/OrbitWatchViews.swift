@@ -1,150 +1,200 @@
 import SwiftUI
 import WatchKit
 
-/// Noir palette: black, one accent; amber and coral are reserved for warnings.
-enum OrbitWatchPalette {
-    static let accent = Color(red: 0.36, green: 0.86, blue: 1.0)
-    static let purple = accent
-    static let mint = accent
-    static let amber = Color(red: 1.0, green: 0.78, blue: 0.36)
-    static let coral = Color(red: 1.0, green: 0.45, blue: 0.48)
-    static let cardBackground = Color.white.opacity(0.09)
-}
-
-/// Asks for the Windows password and hands it to the iPhone, which types it through the stream.
-struct WatchUnlockSheet: View {
-    @ObservedObject var vm: OrbitWatchViewModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var password = ""
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Sign in to \(vm.pcName)")
-                    .font(.headline)
-                SecureField("Windows password", text: $password)
-                Text("Typed on the PC's sign-in screen through your iPhone and the encrypted stream. Not saved anywhere.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                WatchActionButton(title: vm.isUnlocking ? "Signing in…" : "Unlock", symbol: "lock.open.fill", tint: OrbitWatchPalette.mint, prominent: true, enabled: !password.isEmpty && !vm.isUnlocking) {
-                    let typed = password
-                    password = ""
-                    Task {
-                        await vm.unlockPC(password: typed)
-                        dismiss()
-                    }
-                }
-            }
-            .padding(.horizontal, 4)
-        }
-        .navigationTitle("Unlock PC")
-    }
-}
+// The Watch app (premium redesign §6.4): pages PC · Mouse · Media · Buttons, plus Slides while a slide show runs.
+// Horizontal paging stays, so the Digital Crown keeps scrolling each page and setting the volume.
+// Black, with the theme accent as the page tint (`containerBackground(… for: .tabView)`); buttons are `surface2`
+// capsules, destructive text is `danger`, and colours come from the shared design system (`OrbitDesignSystem.swift`).
 
 struct OrbitWatchRootView: View {
     @ObservedObject var vm: OrbitWatchViewModel
+    @ObservedObject private var presentation: WatchPresentationStore
+
+    init(vm: OrbitWatchViewModel) {
+        self.vm = vm
+        presentation = vm.presentation
+    }
+
+    private var palette: OrbitPalette {
+        OrbitPalette(accent: .forTheme(vm.themeName), background: .black, isDark: true)
+    }
+
+    /// Slides is a page only while a slide show runs (or a deck waits in PowerPoint's editor), and while it is open.
+    private var showsSlides: Bool {
+        presentation.isPresenting || vm.selectedTab == WatchPage.slides
+    }
 
     var body: some View {
         TabView(selection: $vm.selectedTab) {
-            WatchCockpitPage(vm: vm).tag(0)
-            WatchPowerDeckPage(vm: vm).tag(1)
-            WatchDeckPage(vm: vm, deck: vm.deck).tag(WatchDeckStore.tab)
-            WatchPresentPage(vm: vm, store: vm.presentation).tag(WatchPresentationStore.tab)
-            WatchMotionCursorPage(vm: vm).tag(2)
-            WatchMediaAndGamesPage(vm: vm).tag(3)
+            WatchPCPage(vm: vm).tag(WatchPage.pc)
+            WatchMousePage(vm: vm).tag(WatchPage.mouse)
+            WatchMediaPage(vm: vm).tag(WatchPage.media)
+            WatchDeckPage(vm: vm, deck: vm.deck).tag(WatchPage.buttons)
+            if showsSlides {
+                WatchPresentPage(vm: vm, store: presentation).tag(WatchPage.slides)
+            }
         }
         // Horizontal paging leaves the Digital Crown available to scroll each page.
         .tabViewStyle(.page(indexDisplayMode: .automatic))
         .background(Color.black)
+        .environment(\.orbitPalette, palette)
+        .tint(palette.accent)
         .onChange(of: vm.selectedTab) { _, newTab in
-            if newTab != 2 { vm.stopMotionCursor() }
+            if newTab != WatchPage.mouse { vm.stopMotionCursor() }
         }
     }
 }
 
 // MARK: - Shared watch components
 
-struct WatchPageHeading: View {
+extension View {
+    /// Black page tinted with the theme accent, like every Watch page.
+    func watchPageBackground() -> some View {
+        modifier(WatchPageBackground())
+    }
+}
+
+private struct WatchPageBackground: ViewModifier {
+    @Environment(\.orbitPalette) private var palette
+
+    func body(content: Content) -> some View {
+        content.containerBackground(palette.accent.opacity(0.18).gradient, for: .tabView)
+    }
+}
+
+enum WatchButtonKind {
+    /// `surface2` capsule with a `text1` label: every ordinary button.
+    case secondary
+    /// White capsule with a black label: the one main action on a page (Cancel in the countdown, Wake PC).
+    case primary
+    /// `danger` capsule with a white label: only the confirm step of Shut down / Restart.
+    case destructive
+}
+
+/// The Watch's capsule button: at least 44 pt tall, press feedback on touch-down, 35 % when disabled.
+struct WatchCapsuleButtonStyle: ButtonStyle {
+    var kind: WatchButtonKind = .secondary
+    var alignment: Alignment = .center
+    @Environment(\.orbitPalette) private var palette
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: alignment)
+            .background(fill, in: Capsule())
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed && !reduceMotion ? OrbitMotion.pressScale : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? OrbitMotion.pressOpacity : 1) : OrbitMotion.disabledOpacity)
+            .animation(reduceMotion ? nil : OrbitMotion.quick, value: configuration.isPressed)
+    }
+
+    private var fill: Color {
+        switch kind {
+        case .secondary: palette.surface2
+        case .primary: palette.primaryFill
+        case .destructive: palette.danger
+        }
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .secondary: palette.text1
+        case .primary: palette.onPrimary
+        case .destructive: .white
+        }
+    }
+}
+
+/// A capsule with a leading glyph and a title that may wrap to two lines.
+struct WatchActionButton: View {
     let title: String
     let symbol: String
-    var tint: Color = OrbitWatchPalette.accent
+    /// The glyph's colour; nil is `text2`. Only state uses colour (an active mode, a held button).
+    var tint: Color? = nil
+    var prominent = false
+    var destructive = false
+    var enabled = true
+    var action: () -> Void
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: symbol)
-                .font(.headline)
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.headline.weight(.bold))
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-        .padding(.top, 2)
-    }
-}
-
-struct WatchConnectionLine: View {
-    @ObservedObject var vm: OrbitWatchViewModel
-    var compact = false
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            VStack(alignment: .leading, spacing: 3) {
-                if !compact {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(vm.isTelemetryFresh ? OrbitWatchPalette.mint : OrbitWatchPalette.amber)
-                            .frame(width: 5, height: 5)
-                            .accessibilityHidden(true)
-                        Text(vm.pcName)
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                }
-                HStack(spacing: 4) {
-                    if compact {
-                        Circle()
-                            .fill(vm.isTelemetryFresh ? OrbitWatchPalette.mint : OrbitWatchPalette.amber)
-                            .frame(width: 5, height: 5)
-                            .accessibilityHidden(true)
-                    }
-                    Text(freshness(at: context.date))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    if vm.isTelemetryFresh && vm.pingMs > 0 {
-                        Text("· \(vm.pingMs) ms")
-                            .font(.caption2)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(glyphColor)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .foregroundStyle(titleColor)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .combine)
         }
+        .buttonStyle(WatchCapsuleButtonStyle(kind: prominent ? .primary : .secondary, alignment: .leading))
+        .disabled(!enabled)
+        .accessibilityLabel(title)
     }
 
-    private func freshness(at date: Date) -> String {
-        guard let updated = vm.lastTelemetryAt else {
-            return vm.hasDirectCredentials ? "Waiting for PC" : "Sync with iPhone"
-        }
-        let elapsed = max(0, Int(date.timeIntervalSince(updated)))
-        if vm.isTelemetryFresh { return "Live" }
-        if elapsed < 60 { return "Updated \(elapsed)s ago" }
-        if elapsed < 3600 { return "Updated \(elapsed / 60)m ago" }
-        return "Updated \(elapsed / 3600)h ago"
+    private var glyphColor: Color {
+        if prominent { return palette.onPrimary }
+        if destructive { return palette.danger }
+        return tint ?? palette.text2
+    }
+
+    private var titleColor: Color {
+        if prominent { return palette.onPrimary }
+        return destructive ? palette.danger : palette.text1
     }
 }
 
+/// The page title, top left (the system clock sits top right).
+struct WatchPageTitle: View {
+    let title: String
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(palette.text1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A group title on a scrolling page: sentence case, no icon.
+struct WatchSectionLabel: View {
+    let title: String
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(palette.text2)
+            .padding(.top, 8)
+            .padding(.leading, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The last thing an action said ("Lock sent", "Couldn't cancel: …").
 struct WatchFeedback: View {
     let message: String
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         Text(message)
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(palette.text3)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .fixedSize(horizontal: false, vertical: true)
@@ -152,50 +202,24 @@ struct WatchFeedback: View {
     }
 }
 
-struct WatchActionButton: View {
-    let title: String
+/// A short note in a `surface1` card (offline, needs the iPhone, update the agent).
+struct WatchNotice: View {
+    let text: String
     let symbol: String
-    var tint: Color = OrbitWatchPalette.accent
-    var prominent = false
-    var enabled = true
-    var action: () -> Void
+    var tint: Color? = nil
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: symbol)
-                    .font(.body.weight(.semibold))
-                    .frame(width: 20)
-                Text(title)
-                    .font(.footnote.weight(.semibold))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(enabled ? tint : .secondary)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(
-                prominent ? tint.opacity(enabled ? 0.20 : 0.05) : OrbitWatchPalette.cardBackground,
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(tint ?? palette.text2)
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(title)
-    }
-}
-
-struct WatchSectionLabel: View {
-    let title: String
-    var body: some View {
-        Text(title.uppercased())
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, 7)
-            .padding(.leading, 2)
-            .accessibilityAddTraits(.isHeader)
+        .font(.caption2)
+        .foregroundStyle(palette.text2)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface1, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -204,463 +228,80 @@ struct WatchOfflineHint: View {
 
     var body: some View {
         if !vm.isOnline {
-            Label(
-                vm.hasDirectCredentials ? "Wake your PC or check its connection." : "Pair your PC in Orbit on iPhone, then open both apps to sync.",
-                systemImage: vm.hasDirectCredentials ? "wifi.exclamationmark" : "iphone.and.arrow.forward"
+            WatchNotice(
+                text: vm.hasDirectCredentials || !vm.savedPCs.isEmpty ? "Wake your PC or check its connection." : "Pair your PC in Orbit on iPhone, then open both apps to sync.",
+                symbol: vm.hasDirectCredentials || !vm.savedPCs.isEmpty ? "wifi.exclamationmark" : "iphone.and.arrow.forward"
             )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 }
 
-/// Windows' 30-second warning after Shut Down or Restart: the time left, and Cancel while it runs.
-struct WatchPowerCountdownCard: View {
+/// The 8 pt status dot: Online (fresh readings), a stale sample, or offline. Locked shows a lock instead.
+struct WatchStatusDot: View {
     @ObservedObject var vm: OrbitWatchViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let countdown = vm.powerCountdown.visible(at: context.date) {
-                let running = countdown.isRunning(at: context.date)
-                VStack(alignment: .leading, spacing: 7) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(running ? (countdown.isRestart ? "Restarting in" : "Shutting down in") : countdown.summary(at: context.date),
-                              systemImage: countdown.symbol)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(OrbitWatchPalette.amber)
-                        if running {
-                            Text(countdown.clock(at: context.date))
-                                .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
-                                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(countdown.spokenSummary(at: context.date))
-                    if running {
-                        WatchActionButton(title: vm.isCancellingPower ? "Cancelling…" : countdown.cancelTitle, symbol: "xmark",
-                                          tint: OrbitWatchPalette.accent, prominent: true, enabled: !vm.isCancellingPower) {
-                            Task { await vm.cancelPowerCountdown() }
-                        }
-                    }
-                    Text(countdown.detail(at: context.date))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
+        Group {
+            if vm.isOnline && vm.sessionLocked {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(palette.text2)
+            } else {
+                Circle()
+                    .fill(color)
+                    .frame(width: 8, height: 8)
             }
         }
+        .accessibilityHidden(true)
+    }
+
+    private var color: Color {
+        if vm.isTelemetryFresh { return palette.positive }
+        return vm.isOnline ? palette.warning : palette.text3
     }
 }
 
-/// One line on the overview while Windows counts down; it opens the System page with Cancel.
-struct WatchPowerCountdownLine: View {
+/// Asks for the Windows password and hands it to the iPhone, which types it through the stream.
+struct WatchUnlockSheet: View {
     @ObservedObject var vm: OrbitWatchViewModel
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let countdown = vm.powerCountdown.visible(at: context.date) {
-                Button { vm.selectedTab = 1 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: countdown.symbol)
-                            .foregroundStyle(OrbitWatchPalette.amber)
-                        Text(countdown.summary(at: context.date))
-                            .font(.footnote.weight(.semibold))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(countdown.spokenSummary(at: context.date))
-                .accessibilityHint(countdown.isRunning(at: context.date) ? "Opens System, where you can cancel it." : "")
-            }
-        }
-    }
-}
-
-// MARK: - Overview
-
-private struct WatchCockpitPage: View {
-    @State private var showUnlock = false
-    @ObservedObject var vm: OrbitWatchViewModel
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var showPCSwitcher = false
-
-    private var hasReadings: Bool { vm.isTelemetryFresh && vm.telemetryAvailable }
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 7), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
-    }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.orbitPalette) private var palette
+    @State private var password = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                header
-                WatchConnectionLine(vm: vm, compact: true)
-                if vm.isOnline && vm.powerCountdown.visible() != nil {
-                    WatchPowerCountdownLine(vm: vm)
-                }
-
-                if !vm.hasDirectCredentials && vm.savedPCs.isEmpty {
-                    pairingCard
-                } else {
-                    if let game = vm.activeGame, !game.isEmpty, hasReadings {
-                        gameCard(game)
-                    }
-
-                    LazyVGrid(columns: columns, spacing: 7) {
-                        metricTile("CPU", symbol: "cpu", value: hasReadings ? "\(Int(vm.cpuUsage.rounded()))%" : "—", detail: temperature(vm.cpuTemp), progress: hasReadings ? vm.cpuUsage / 100 : nil, tint: OrbitWatchPalette.accent)
-                        metricTile("GPU", symbol: "rectangle.3.group", value: percentage(vm.gpuUsage), detail: temperature(vm.gpuTemp), progress: hasReadings ? vm.gpuUsage.map { $0 / 100 } : nil, tint: OrbitWatchPalette.purple)
-                        metricTile("RAM", symbol: "memorychip", value: hasReadings ? "\(Int(vm.ramUsagePercent.rounded()))%" : "—", detail: hasReadings && vm.ramTotalGB > 0 ? String(format: "%.1f / %.0f GB", vm.ramUsedGB, vm.ramTotalGB) : "Memory", progress: hasReadings ? vm.ramUsagePercent / 100 : nil, tint: OrbitWatchPalette.mint)
-                        metricTile("Power", symbol: "bolt.fill", value: componentPower, detail: powerDetail, progress: nil, tint: OrbitWatchPalette.amber)
-                    }
-
-                    if vm.isOnline && !vm.telemetryAvailable {
-                        Text("PC connected. Monitoring data is not available yet.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    WatchOfflineHint(vm: vm)
-
-                    WatchActionButton(title: vm.isOnline ? "Control your PC" : (vm.isWaking ? "Waking PC…" : "Wake PC"), symbol: vm.isOnline ? "cursorarrow.motionlines" : "power", tint: vm.isOnline ? OrbitWatchPalette.accent : OrbitWatchPalette.mint, prominent: true, enabled: !vm.isWaking) {
-                        if vm.isOnline { vm.selectedTab = 2 }
-                        else { Task { await vm.wakePC() } }
-                    }
-                    if vm.isOnline && vm.sessionLocked {
-                        WatchActionButton(title: vm.isUnlocking ? "Signing in…" : "Unlock PC", symbol: "lock.open.fill", tint: OrbitWatchPalette.mint, prominent: true, enabled: !vm.isUnlocking && vm.isPhoneReachable) {
-                            showUnlock = true
-                        }
-                        .sheet(isPresented: $showUnlock) { WatchUnlockSheet(vm: vm) }
-                    }
-                }
-
-                WatchSectionLabel(title: "Quick access")
-                HStack(spacing: 7) {
-                    quickLink("System", symbol: "power", tab: 1, tint: OrbitWatchPalette.mint)
-                    quickLink("Audio", symbol: "speaker.wave.2.fill", tab: 3, tint: OrbitWatchPalette.purple)
-                }
-
-                WatchActionButton(title: vm.isLiveActivityActive ? "Stop Live Activity" : "Start Live Activity", symbol: "waveform.path", tint: vm.isLiveActivityActive ? OrbitWatchPalette.mint : OrbitWatchPalette.accent, enabled: vm.isPhoneReachable) {
-                    vm.togglePhoneLiveActivity()
-                }
-                Text("Live Activity on your iPhone. Keep Orbit open there to refresh readings.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Text("Sign in to \(vm.pcName)")
+                    .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
-                WatchFeedback(message: vm.statusMessage)
-            }
-            .padding(.horizontal, 7)
-            .padding(.bottom, 22)
-        }
-        .sheet(isPresented: $showPCSwitcher) { pcSwitcher }
-    }
-
-    private var header: some View {
-        HStack(spacing: 5) {
-            Button { showPCSwitcher = true } label: {
-                HStack(spacing: 5) {
-                    Text(vm.pcName)
-                        .font(.headline.weight(.bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(OrbitWatchPalette.accent)
-                }
-                .frame(minHeight: 34, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Choose PC. Current PC: \(vm.pcName)")
-            Spacer(minLength: 0)
-            Button { Task { await vm.refreshTelemetry() } } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 34, height: 34)
-                    .background(OrbitWatchPalette.cardBackground, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Refresh PC readings")
-        }
-    }
-
-    private var pairingCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Image(systemName: "desktopcomputer.and.arrow.down")
-                .font(.title2)
-                .foregroundStyle(OrbitWatchPalette.accent)
-            Text("Your PC. On your wrist.")
-                .font(.headline)
-            Text("Pair your Windows PC in Orbit on iPhone. Open both apps nearby to bring your PCs to Apple Watch.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            WatchActionButton(title: "Sync from iPhone", symbol: "arrow.triangle.2.circlepath", prominent: true) {
-                vm.requestSyncFromPhone()
-            }
-        }
-        .padding(11)
-        .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    private var pcSwitcher: some View {
-        NavigationStack {
-            List {
-                if vm.savedPCs.isEmpty {
-                    Text("Pair and save PCs in Orbit on iPhone, then sync them to your watch.")
-                        .font(.footnote)
-                }
-                ForEach(vm.savedPCs) { pc in
-                    Button {
-                        vm.selectPC(pc)
-                        showPCSwitcher = false
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "desktopcomputer")
-                                .foregroundStyle(OrbitWatchPalette.accent)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(pc.name).font(.footnote.weight(.semibold))
-                                Text(pc.address).font(.caption2).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            if pc.id == vm.selectedPCID {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(OrbitWatchPalette.mint)
-                            }
-                        }
-                        .padding(.vertical, 4)
+                SecureField("Windows password", text: $password)
+                Text("Typed on the PC's sign-in screen through your iPhone and the encrypted stream. Not saved anywhere.")
+                    .font(.caption2)
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    let typed = password
+                    password = ""
+                    Task {
+                        await vm.unlockPC(password: typed)
+                        dismiss()
                     }
+                } label: {
+                    Text(vm.isUnlocking ? "Signing in…" : "Unlock")
                 }
-                Button("Sync from iPhone") { vm.requestSyncFromPhone() }
+                .buttonStyle(WatchCapsuleButtonStyle(kind: .primary))
+                .disabled(password.isEmpty || vm.isUnlocking)
             }
-            .navigationTitle("Your PCs")
+            .padding(.horizontal, 4)
         }
-    }
-
-    private func gameCard(_ game: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label("NOW PLAYING", systemImage: "gamecontroller.fill")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(OrbitWatchPalette.mint)
-            Text(game)
-                .font(.footnote.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            if let fps = vm.fps, fps > 0 {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(Int(fps.rounded()))").font(.title2.weight(.bold)).monospacedDigit()
-                    Text("FPS").font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OrbitWatchPalette.mint.opacity(0.11), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func quickLink(_ title: String, symbol: String, tab: Int, tint: Color) -> some View {
-        Button { vm.selectedTab = tab } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                Image(systemName: symbol).foregroundStyle(tint)
-                Text(title).font(.caption2.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func metricTile(_ title: String, symbol: String, value: String, detail: String, progress: Double?, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 13)
-                Text(title)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .foregroundStyle(tint)
-            Text(value)
-                .font(.system(.title3).weight(.bold))
-                .monospacedDigit()
-                .minimumScaleFactor(0.8)
-                .lineLimit(1)
-            Text(detail)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            if let progress {
-                GeometryReader { geometry in
-                    Capsule().fill(Color.white.opacity(0.10))
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(tint)
-                                .frame(width: geometry.size.width * min(1, max(0, progress)))
-                        }
-                }
-                .frame(height: 3)
-                .accessibilityHidden(true)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
-        .padding(9)
-        .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
-    }
-
-    private func percentage(_ value: Double?) -> String {
-        guard hasReadings, let value else { return "—" }
-        return "\(Int(value.rounded()))%"
-    }
-
-    private func temperature(_ value: Double?) -> String {
-        guard hasReadings, let value else { return "Temperature —" }
-        return "\(Int(value.rounded()))°C"
-    }
-
-    private var componentPower: String {
-        guard hasReadings, vm.cpuPowerWatts != nil || vm.gpuPowerWatts != nil else { return "—" }
-        return "\(Int(((vm.cpuPowerWatts ?? 0) + (vm.gpuPowerWatts ?? 0)).rounded())) W"
-    }
-
-    private var powerDetail: String {
-        guard hasReadings else { return "Component power" }
-        if vm.cpuPowerWatts != nil && vm.gpuPowerWatts != nil { return "CPU + GPU" }
-        if vm.cpuPowerWatts != nil { return "CPU only" }
-        if vm.gpuPowerWatts != nil { return "GPU only" }
-        return "Sensor unavailable"
+        .navigationTitle("Unlock PC")
     }
 }
 
-// MARK: - Power and desktop shortcuts
+// MARK: - Mouse (air mouse and touchpad)
 
-private struct WatchPowerDeckPage: View {
-    @ObservedObject var vm: OrbitWatchViewModel
-    @State private var confirmAction: String?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var controlsEnabled: Bool { vm.canControlPC }
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 7), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
-    }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 9) {
-                    WatchPageHeading(title: "System", symbol: "power", tint: OrbitWatchPalette.mint)
-                    WatchConnectionLine(vm: vm)
-                    WatchOfflineHint(vm: vm)
-                    if vm.isOnline && vm.powerCountdown.visible() != nil {
-                        // Windows' 30-second warning: Cancel takes the prominent spot while it runs.
-                        WatchPowerCountdownCard(vm: vm)
-                            .id(OrbitPowerCountdown.scrollID)
-                    } else {
-                        WatchActionButton(title: vm.isWaking ? "Waking PC…" : "Wake PC", symbol: "power", tint: OrbitWatchPalette.mint, prominent: true, enabled: !vm.isWaking && (!vm.macAddress.isEmpty || vm.isPhoneReachable)) {
-                            Task { await vm.wakePC() }
-                        }
-                    }
-                    LazyVGrid(columns: columns, spacing: 7) {
-                        systemTile("Lock", symbol: "lock.fill", tint: OrbitWatchPalette.accent) { send("lock") }
-                        systemTile("Sleep", symbol: "moon.fill", tint: OrbitWatchPalette.purple) { confirmAction = "sleep" }
-                    }
-
-                    WatchSectionLabel(title: "Desktop")
-                    WatchActionButton(title: "Show desktop", symbol: "menubar.dock.rectangle", enabled: controlsEnabled) { send("show_desktop") }
-                    WatchActionButton(title: "Switch app", symbol: "macwindow.on.rectangle", enabled: controlsEnabled) { send("alt_tab") }
-                    WatchActionButton(title: "Task View", symbol: "rectangle.3.group", tint: OrbitWatchPalette.purple, enabled: controlsEnabled) { send("task_view") }
-                    WatchActionButton(title: "Take screenshot", symbol: "camera.viewfinder", tint: OrbitWatchPalette.mint, enabled: controlsEnabled) { send("screenshot") }
-
-                    WatchSectionLabel(title: "Display")
-                    WatchActionButton(title: "Toggle HDR", symbol: "sun.max.fill", tint: OrbitWatchPalette.amber, enabled: controlsEnabled) { send("toggle_hdr") }
-                    WatchActionButton(title: "Extend displays", symbol: "display.2", tint: OrbitWatchPalette.purple, enabled: controlsEnabled) { send("restore_display") }
-
-                    WatchSectionLabel(title: "Power controls")
-                    WatchActionButton(title: "Quit current game", symbol: "xmark.app", tint: OrbitWatchPalette.coral, enabled: controlsEnabled && vm.activeGame != nil) { confirmAction = "kill_game" }
-                    WatchActionButton(title: "Restart PC", symbol: "arrow.clockwise", tint: OrbitWatchPalette.amber, enabled: controlsEnabled) { confirmAction = "restart" }
-                    WatchActionButton(title: "Shut down PC", symbol: "power.circle.fill", tint: OrbitWatchPalette.coral, enabled: controlsEnabled) { confirmAction = "shutdown" }
-                    WatchFeedback(message: vm.statusMessage)
-                }
-                .padding(.horizontal, 7)
-                .padding(.bottom, 22)
-            }
-            // Restart and Shut Down are at the bottom: bring the countdown with Cancel into view.
-            .onChange(of: vm.powerCountdown.countdown) { old, new in
-                guard old == nil, new != nil else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
-                    proxy.scrollTo(OrbitPowerCountdown.scrollID, anchor: .top)
-                }
-            }
-        }
-        .confirmationDialog(confirmationTitle, isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }), titleVisibility: .visible) {
-            if let action = confirmAction {
-                Button(confirmationButton(action), role: action == "sleep" ? nil : .destructive) {
-                    confirmAction = nil
-                    send(action)
-                }
-            }
-            Button("Cancel", role: .cancel) { confirmAction = nil }
-        } message: {
-            Text(confirmAction == "kill_game" ? "Unsaved game progress may be lost." : "This affects \(vm.pcName). Save your work first.")
-        }
-    }
-
-    private func send(_ action: String) { Task { await vm.sendPowerAction(action) } }
-
-    private func systemTile(_ title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(controlsEnabled ? tint : .secondary)
-                Text(title).font(.footnote.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 58)
-            .padding(.vertical, 5)
-            .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-        .disabled(!controlsEnabled)
-    }
-
-    private var confirmationTitle: String {
-        switch confirmAction {
-        case "sleep": "Put your PC to sleep?"
-        case "restart": "Restart your PC?"
-        case "kill_game": "Quit the current game?"
-        default: "Shut down your PC?"
-        }
-    }
-
-    private func confirmationButton(_ action: String) -> String {
-        switch action {
-        case "sleep": "Sleep PC"
-        case "restart": "Restart PC"
-        case "kill_game": "Quit Game"
-        default: "Shut Down PC"
-        }
-    }
-}
-
-// MARK: - Air Mouse and touchpad
-
-private struct WatchMotionCursorPage: View {
+struct WatchMousePage: View {
     @ObservedObject var vm: OrbitWatchViewModel
     @State private var lastTouchPoint: CGPoint?
     @State private var showModes = false
@@ -668,35 +309,42 @@ private struct WatchMotionCursorPage: View {
     @State private var crownScrolling = false
     @FocusState private var isCrownFocused: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.orbitPalette) private var palette
 
     private var controlsEnabled: Bool { vm.canControlPC }
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 7), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+        Array(repeating: GridItem(.flexible(), spacing: 6), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                WatchPageHeading(title: "Air Mouse", symbol: "cursorarrow.motionlines")
-                WatchConnectionLine(vm: vm)
-                WatchOfflineHint(vm: vm)
+            VStack(alignment: .leading, spacing: 8) {
+                WatchPageTitle(title: "Mouse")
+                if !vm.isWatchDemo { WatchOfflineHint(vm: vm) }
 
                 Button { showModes = true } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: vm.motionMode.symbol).foregroundStyle(OrbitWatchPalette.accent)
-                        Text(vm.motionMode.rawValue).font(.footnote.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Image(systemName: vm.motionMode.symbol)
+                            .foregroundStyle(palette.text2)
+                            .accessibilityHidden(true)
+                        Text(vm.motionMode.rawValue)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.glyph)
+                            .accessibilityHidden(true)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WatchCapsuleButtonStyle(alignment: .leading))
                 .accessibilityLabel("Cursor mode: \(vm.motionMode.rawValue). Choose mode")
 
                 if vm.motionMode != .touchPad {
-                    WatchActionButton(title: vm.isMotionCursorActive ? "Pause motion" : "Start motion", symbol: vm.isMotionCursorActive ? "pause.fill" : "gyroscope", tint: vm.isMotionCursorActive ? OrbitWatchPalette.amber : OrbitWatchPalette.accent, prominent: true, enabled: (controlsEnabled && vm.isMotionAvailable) || vm.isMotionCursorActive) {
+                    WatchActionButton(title: vm.isMotionCursorActive ? "Pause motion" : "Start motion",
+                                      symbol: vm.isMotionCursorActive ? "pause.fill" : "gyroscope",
+                                      prominent: !vm.isMotionCursorActive,
+                                      enabled: (controlsEnabled && vm.isMotionAvailable) || vm.isMotionCursorActive) {
                         vm.toggleMotionCursor()
                     }
                 }
@@ -704,36 +352,41 @@ private struct WatchMotionCursorPage: View {
                 if vm.motionMode != .touchPad && !vm.isMotionAvailable {
                     Text("Wrist sensors are unavailable. Choose Touchpad to control your PC.")
                         .font(.caption2)
-                        .foregroundStyle(OrbitWatchPalette.amber)
+                        .foregroundStyle(palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 cursorTransportStatus
                 cursorPad
 
                 if vm.isMotionCursorActive {
-                    WatchActionButton(title: "Recenter wrist", symbol: "scope", tint: OrbitWatchPalette.mint) {
+                    WatchActionButton(title: "Recenter wrist", symbol: "scope") {
                         vm.calibrateWristCenter()
                     }
                     Text("Hold your wrist comfortably, then recenter.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                LazyVGrid(columns: columns, spacing: 7) {
+                LazyVGrid(columns: columns, spacing: 6) {
                     mouseButton("Left click", symbol: "cursorarrow.click") { vm.sendCursorPacket(click: "left") }
                     mouseButton("Right click", symbol: "cursorarrow.and.square.on.square.dashed") { vm.sendCursorPacket(click: "right") }
                     mouseButton("Double click", symbol: "cursorarrow.click.2") { vm.sendCursorPacket(click: "double") }
-                    mouseButton(vm.isDragLocked ? "Release drag" : "Hold to drag", symbol: vm.isDragLocked ? "hand.raised.fill" : "hand.point.up.left.fill", tint: vm.isDragLocked ? OrbitWatchPalette.amber : .white) { vm.toggleDragLock() }
+                    mouseButton(vm.isDragLocked ? "Release drag" : "Hold to drag",
+                                symbol: vm.isDragLocked ? "hand.raised.fill" : "hand.point.up.left.fill",
+                                active: vm.isDragLocked) { vm.toggleDragLock() }
                 }
                 if vm.isDragLocked {
                     Label("Mouse button held. Tap Release drag when done.", systemImage: "hand.raised.fill")
                         .font(.caption2)
-                        .foregroundStyle(OrbitWatchPalette.amber)
+                        .foregroundStyle(palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                WatchActionButton(title: crownScrolling ? "Done scrolling" : "Scroll with Crown", symbol: "digitalcrown.horizontal.arrow.counterclockwise", tint: crownScrolling ? OrbitWatchPalette.mint : OrbitWatchPalette.accent, enabled: controlsEnabled) {
+                WatchActionButton(title: crownScrolling ? "Done scrolling" : "Scroll with Crown",
+                                  symbol: "digitalcrown.horizontal.arrow.counterclockwise",
+                                  tint: crownScrolling ? palette.accentText : nil,
+                                  enabled: controlsEnabled) {
                     vm.resetCrownScroll()
                     crownScrolling.toggle()
                     isCrownFocused = crownScrolling
@@ -741,15 +394,15 @@ private struct WatchMotionCursorPage: View {
                 if crownScrolling {
                     Text("Turn the Digital Crown to scroll your PC. Tap Done to scroll this page again.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                WatchActionButton(title: "Speed & help", symbol: "slider.horizontal.3", enabled: true) { showSettings = true }
-                WatchFeedback(message: vm.statusMessage)
+                WatchActionButton(title: "Speed and help", symbol: "slider.horizontal.3") { showSettings = true }
             }
-            .padding(.horizontal, 7)
-            .padding(.bottom, 22)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 20)
         }
+        .watchPageBackground()
         .sheet(isPresented: $showModes) { modePicker }
         .sheet(isPresented: $showSettings) { cursorSettings }
         .onDisappear {
@@ -759,7 +412,7 @@ private struct WatchMotionCursorPage: View {
             vm.stopMotionCursor()
         }
         .onChange(of: vm.selectedTab) { _, newValue in
-            if newValue != 2 {
+            if newValue != WatchPage.mouse {
                 crownScrolling = false
                 isCrownFocused = false
                 lastTouchPoint = nil
@@ -775,25 +428,22 @@ private struct WatchMotionCursorPage: View {
     }
 
     private var cursorTransportStatus: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 if vm.isCursorSending {
                     ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.caption2)
-                        .foregroundStyle(OrbitWatchPalette.accent)
                 }
                 Text(vm.cursorRouteLabel)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(OrbitWatchPalette.accent)
+                    .foregroundStyle(palette.text1)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(vm.cursorStatusMessage)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -802,10 +452,10 @@ private struct WatchMotionCursorPage: View {
         GeometryReader { geometry in
             ZStack {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(OrbitWatchPalette.accent.opacity(vm.isMotionCursorActive ? 0.10 : 0.035))
+                    .fill(palette.surface1)
                     .overlay {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(controlsEnabled ? OrbitWatchPalette.accent.opacity(0.38) : Color.white.opacity(0.10), lineWidth: 1)
+                            .strokeBorder(vm.isMotionCursorActive ? palette.accent.opacity(0.6) : palette.hairline, lineWidth: 1)
                     }
                 Path { path in
                     let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
@@ -814,29 +464,23 @@ private struct WatchMotionCursorPage: View {
                     path.move(to: CGPoint(x: 14, y: center.y))
                     path.addLine(to: CGPoint(x: geometry.size.width - 14, y: center.y))
                 }
-                .stroke(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                Circle()
-                    .strokeBorder(OrbitWatchPalette.accent.opacity(0.20), lineWidth: 1)
-                    .frame(width: 36, height: 36)
+                .stroke(palette.separator, style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
                 Image(systemName: vm.isMotionCursorActive ? "cursorarrow" : "hand.draw.fill")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(controlsEnabled ? OrbitWatchPalette.accent : .secondary)
+                    .foregroundStyle(controlsEnabled ? (vm.isMotionCursorActive ? palette.accent : palette.text2) : palette.disabled)
                     .offset(vm.isMotionCursorActive ? vm.cursorIndicatorOffset : .zero)
                     .accessibilityHidden(true)
                 VStack {
                     HStack(spacing: 4) {
-                        Circle().fill(vm.isMotionCursorActive ? OrbitWatchPalette.mint : Color.gray).frame(width: 4, height: 4)
-                        Text(vm.isMotionCursorActive ? "MOTION ON" : "TOUCHPAD")
+                        Circle()
+                            .fill(vm.isMotionCursorActive ? palette.positive : palette.text3)
+                            .frame(width: 6, height: 6)
+                        Text(vm.isMotionCursorActive ? "Motion on" : "Touchpad")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(palette.text2)
                         Spacer(minLength: 0)
                     }
                     Spacer(minLength: 0)
-                    Text("Swipe to move · Tap to click")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
                 .padding(10)
             }
@@ -880,21 +524,21 @@ private struct WatchMotionCursorPage: View {
                         WKInterfaceDevice.current().play(.click)
                         showModes = false
                     } label: {
-                        VStack(alignment: .leading, spacing: 7) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 7) {
-                                Image(systemName: mode.symbol).foregroundStyle(OrbitWatchPalette.accent)
+                                Image(systemName: mode.symbol).foregroundStyle(palette.text2)
                                 Text(mode.rawValue).font(.footnote.weight(.semibold))
                                 Spacer(minLength: 0)
                                 if mode == vm.motionMode {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(OrbitWatchPalette.mint)
+                                    Image(systemName: "checkmark").foregroundStyle(palette.accentText)
                                 }
                             }
                             Text(mode.subtitle)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.text2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -915,7 +559,7 @@ private struct WatchMotionCursorPage: View {
                                 Text(label).font(.footnote)
                                 Spacer(minLength: 0)
                                 if abs(vm.sensitivity - value) < 0.15 {
-                                    Image(systemName: "checkmark").foregroundStyle(OrbitWatchPalette.accent)
+                                    Image(systemName: "checkmark").foregroundStyle(palette.accentText)
                                 }
                             }
                             .frame(minHeight: 30)
@@ -926,7 +570,7 @@ private struct WatchMotionCursorPage: View {
                     helpRow("1", title: "Connect", detail: "Keep your PC and Orbit Companion running. Your watch connects directly or through Orbit on iPhone.")
                     helpRow("2", title: "Find your center", detail: "Hold your wrist in a comfortable position. Start motion, then move your wrist gently. Recenter whenever you change position.")
                     helpRow("3", title: "Choose your style", detail: "Gyro Glide moves the pointer with wrist motion. Laser Pointer maps your wrist position to the screen. Touchpad works with screen swipes.")
-                    helpRow("4", title: "Take a break", detail: "Pause motion before lowering your wrist. Leaving Air Mouse also pauses motion and releases drag.")
+                    helpRow("4", title: "Take a break", detail: "Pause motion before lowering your wrist. Leaving Mouse also pauses motion and releases drag.")
                 }
             }
             .navigationTitle("Mouse settings")
@@ -934,84 +578,75 @@ private struct WatchMotionCursorPage: View {
     }
 
     private func helpRow(_ number: String, title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("\(number). \(title)").font(.footnote.weight(.semibold)).foregroundStyle(OrbitWatchPalette.accent)
-            Text(detail).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(number). \(title)").font(.footnote.weight(.semibold))
+            Text(detail).font(.caption2).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
     }
 
-    private func mouseButton(_ title: String, symbol: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+    private func mouseButton(_ title: String, symbol: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(controlsEnabled ? tint : .secondary)
-                Text(title).font(.caption2.weight(.semibold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(active ? palette.warning : palette.text1)
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.text1)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, 4)
-            .padding(.vertical, 5)
-            .background(vm.isDragLocked && title == "Release drag" ? OrbitWatchPalette.amber.opacity(0.13) : OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.vertical, 4)
+            .background(active ? palette.warning.opacity(0.16) : palette.surface2,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(!controlsEnabled && !(vm.isDragLocked && title == "Release drag"))
+        .opacity(controlsEnabled || active ? 1 : OrbitMotion.disabledOpacity)
+        .disabled(!controlsEnabled && !active)
     }
 }
 
-// MARK: - Audio, media, and game launching
+// MARK: - Media (volume with the Crown, transport, mute)
 
-private struct WatchMediaAndGamesPage: View {
+struct WatchMediaPage: View {
     @ObservedObject var vm: OrbitWatchViewModel
     @State private var crownVolume: Double = 40
     @State private var volumeControlActive = false
-    @State private var showGames = false
     @FocusState private var isVolumeCrownFocused: Bool
+    @Environment(\.orbitPalette) private var palette
 
     private var controlsEnabled: Bool { vm.canControlPC }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                WatchPageHeading(title: "Audio", symbol: "speaker.wave.2.fill", tint: OrbitWatchPalette.purple)
-                WatchConnectionLine(vm: vm)
-                WatchOfflineHint(vm: vm)
+            VStack(alignment: .leading, spacing: 8) {
+                WatchPageTitle(title: "Media")
+                if !vm.isWatchDemo { WatchOfflineHint(vm: vm) }
 
-                volumeCard
-                HStack(spacing: 7) {
-                    mediaButton("Previous track", symbol: "backward.end.fill") { await vm.sendPowerAction("media_prev") }
-                    mediaButton("Play or pause", symbol: "playpause.fill", tint: OrbitWatchPalette.accent, prominent: true) { await vm.sendPowerAction("media_play_pause") }
-                    mediaButton("Next track", symbol: "forward.end.fill") { await vm.sendPowerAction("media_next") }
-                }
-                WatchActionButton(title: vm.isMuted ? "Unmute PC" : "Mute PC", symbol: vm.isMuted ? "speaker.wave.2.fill" : "speaker.slash.fill", tint: vm.isMuted ? OrbitWatchPalette.amber : OrbitWatchPalette.purple, enabled: controlsEnabled) {
+                volumeBlock
+                transport
+                WatchActionButton(title: vm.isMuted ? "Unmute PC" : "Mute PC",
+                                  symbol: vm.isMuted ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                                  tint: vm.isMuted ? palette.warning : nil,
+                                  enabled: controlsEnabled) {
                     Task { await vm.sendPowerAction("mute") }
                 }
-
-                if let game = vm.activeGame, !game.isEmpty, vm.isOnline {
-                    WatchSectionLabel(title: "Playing on PC")
-                    Label(game, systemImage: "gamecontroller.fill")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(OrbitWatchPalette.mint)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(OrbitWatchPalette.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-                }
-                WatchActionButton(title: "PC game library", symbol: "gamecontroller.fill", tint: OrbitWatchPalette.mint, enabled: !vm.games.isEmpty) { showGames = true }
-                Text(vm.games.isEmpty ? "Configured Sunshine apps appear after syncing with Orbit on iPhone." : "Launch a configured Sunshine app on your PC.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 WatchFeedback(message: vm.statusMessage)
             }
-            .padding(.horizontal, 7)
-            .padding(.bottom, 22)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 20)
         }
-        .sheet(isPresented: $showGames) { gameLibrary }
+        .watchPageBackground()
         .onAppear { crownVolume = vm.volume }
         .onChange(of: vm.volume) { _, value in
             if abs(crownVolume - value) >= 1 { crownVolume = value }
         }
         .onChange(of: vm.selectedTab) { _, value in
-            if value != 3 { finishVolumeControl() }
+            if value != WatchPage.media { finishVolumeControl() }
         }
         .onChange(of: controlsEnabled) { _, enabled in
             if !enabled { finishVolumeControl() }
@@ -1019,33 +654,38 @@ private struct WatchMediaAndGamesPage: View {
         .onDisappear { finishVolumeControl() }
     }
 
-    private var volumeCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+    private var volumeBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(verbatim: controlsEnabled ? "\(Int(crownVolume.rounded()))" : "—")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .contentTransition(.numericText())
+                Text(verbatim: "%")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.text2)
+                Spacer(minLength: 4)
                 Text(vm.isMuted ? "Muted" : "PC volume")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(vm.isMuted ? OrbitWatchPalette.amber : .secondary)
-                Spacer(minLength: 0)
-                Image(systemName: vm.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.footnote)
-                    .foregroundStyle(OrbitWatchPalette.purple)
+                    .foregroundStyle(vm.isMuted ? palette.warning : palette.text2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(controlsEnabled ? "\(Int(crownVolume.rounded()))" : "—")
-                    .font(.system(.largeTitle).weight(.bold))
-                    .monospacedDigit()
-                Text("%").font(.footnote).foregroundStyle(.secondary)
-            }
-            GeometryReader { geometry in
-                Capsule().fill(Color.white.opacity(0.10))
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(OrbitWatchPalette.purple)
+            Capsule()
+                .fill(palette.track)
+                .overlay(alignment: .leading) {
+                    GeometryReader { geometry in
+                        Capsule()
+                            .fill(vm.isMuted ? palette.text3 : palette.accent)
                             .frame(width: geometry.size.width * min(1, max(0, crownVolume / 100)))
                     }
-            }
-            .frame(height: 5)
-            .accessibilityHidden(true)
-            HStack(spacing: 7) {
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
+            HStack(spacing: 6) {
                 volumeStep("Decrease volume", symbol: "minus", amount: -5)
                 volumeStep("Increase volume", symbol: "plus", amount: 5)
             }
@@ -1053,24 +693,23 @@ private struct WatchMediaAndGamesPage: View {
                 volumeControlActive.toggle()
                 isVolumeCrownFocused = volumeControlActive
             } label: {
-                Label(volumeControlActive ? "Done adjusting" : "Adjust with Crown", systemImage: "digitalcrown.horizontal.arrow.counterclockwise")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(OrbitWatchPalette.purple)
-                    .frame(maxWidth: .infinity, minHeight: 40)
+                Label(volumeControlActive ? "Done" : "Adjust with Crown", systemImage: "digitalcrown.horizontal.arrow.counterclockwise")
+                    .foregroundStyle(volumeControlActive ? palette.accentText : palette.text1)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WatchCapsuleButtonStyle())
             .disabled(!controlsEnabled)
             if volumeControlActive {
-                Text("Turn the Crown to change PC volume. Tap Done when finished.")
+                Text("Turn the Crown to change the PC's volume.")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(12)
-        .background(OrbitWatchPalette.purple.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
+        .padding(10)
+        .background(palette.surface1, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 18).strokeBorder(OrbitWatchPalette.purple.opacity(volumeControlActive ? 0.5 : 0.10), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(volumeControlActive ? palette.accent.opacity(0.7) : .clear, lineWidth: 1)
         }
         .focusable(volumeControlActive)
         .focused($isVolumeCrownFocused)
@@ -1084,25 +723,14 @@ private struct WatchMediaAndGamesPage: View {
         .accessibilityValue(controlsEnabled ? "\(Int(crownVolume.rounded())) percent" : "Unavailable")
     }
 
-    private var gameLibrary: some View {
-        NavigationStack {
-            List(vm.games) { game in
-                Button {
-                    vm.launchGame(game)
-                    showGames = false
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "gamecontroller.fill").foregroundStyle(OrbitWatchPalette.mint)
-                        Text(game.title).font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "play.fill").font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 7)
-                }
-                .disabled(!controlsEnabled)
-            }
-            .navigationTitle("PC games")
+    private var transport: some View {
+        HStack(spacing: 8) {
+            mediaButton("Previous track", symbol: "backward.end.fill", diameter: 44) { await vm.sendPowerAction("media_prev") }
+            mediaButton("Play or pause", symbol: "playpause.fill", diameter: 52, primary: true) { await vm.sendPowerAction("media_play_pause") }
+            mediaButton("Next track", symbol: "forward.end.fill", diameter: 44) { await vm.sendPowerAction("media_next") }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
     }
 
     private func finishVolumeControl() {
@@ -1119,24 +747,26 @@ private struct WatchMediaAndGamesPage: View {
         } label: {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WatchCapsuleButtonStyle())
         .disabled(!controlsEnabled)
         .accessibilityLabel(title)
     }
 
-    private func mediaButton(_ title: String, symbol: String, tint: Color = .white, prominent: Bool = false, action: @escaping () async -> Void) -> some View {
+    private func mediaButton(_ title: String, symbol: String, diameter: CGFloat, primary: Bool = false,
+                             action: @escaping () async -> Void) -> some View {
         Button { Task { await action() } } label: {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(controlsEnabled ? tint : .secondary)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(prominent ? tint.opacity(0.18) : OrbitWatchPalette.cardBackground, in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(primary ? palette.onPrimary : palette.text1)
+                .frame(width: diameter, height: diameter)
+                .background(primary ? palette.primaryFill : palette.surface2, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .opacity(controlsEnabled ? 1 : OrbitMotion.disabledOpacity)
         .disabled(!controlsEnabled)
+        .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
     }
 }

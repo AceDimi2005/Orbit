@@ -11,11 +11,11 @@ struct OrbitWatchWidgets: WidgetBundle {
     }
 }
 
+/// The shared design tokens, with the iPhone's theme accent (the Watch app saves it in the snapshot).
 private enum WatchWidgetPalette {
-    static let accent = Color(red: 0.36, green: 0.86, blue: 1.0)
-    static let purple = accent
-    static let mint = accent
-    static let coral = Color(red: 1.0, green: 0.45, blue: 0.48)
+    static func palette(_ theme: String) -> OrbitPalette {
+        OrbitPalette(accent: .forTheme(theme), background: .black, isDark: true)
+    }
     static let background = Color.black
 }
 
@@ -31,6 +31,18 @@ struct WatchTelemetryEntry: TimelineEntry {
     var fps: Double?
     var activeGame: String?
     var powerFeedback: String?
+    /// Windows' countdown after Shut down or Restart from Orbit, while it runs.
+    var countdownAction: String? = nil
+    var countdownUntil: Date? = nil
+    var theme: String = "noir"
+
+    var palette: OrbitPalette { WatchWidgetPalette.palette(theme) }
+
+    /// The countdown at this entry's moment.
+    var runningCountdown: (isRestart: Bool, until: Date)? {
+        guard let until = countdownUntil, let action = countdownAction, until > date else { return nil }
+        return (action == "restart", until)
+    }
 
     static var placeholder: WatchTelemetryEntry {
         WatchTelemetryEntry(
@@ -64,7 +76,16 @@ struct WatchTelemetryProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<WatchTelemetryEntry>) -> Void) {
         let entry = loadEntry()
         let nextUpdate = Calendar.current.date(byAdding: .minute, value: 5, to: Date()) ?? Date().addingTimeInterval(300)
-        completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
+        var entries = [entry]
+        if let until = entry.runningCountdown?.until {
+            // The countdown counts itself down (`Text(timerInterval:)`); the card goes back to the readings at its end.
+            var after = entry
+            after.date = until
+            after.countdownAction = nil
+            after.countdownUntil = nil
+            entries.append(after)
+        }
+        completion(Timeline(entries: entries, policy: .after(max(nextUpdate, entries.last?.date ?? nextUpdate))))
     }
 
     private func loadEntry() -> WatchTelemetryEntry {
@@ -93,6 +114,9 @@ struct WatchTelemetryProvider: TimelineProvider {
         let gt = snap["gpuTemp"] as? Double ?? -1
         let f = snap["fps"] as? Double ?? -1
         let game = snap["activeGame"] as? String ?? ""
+        let countdownAction = snap["powerCountdownAction"] as? String ?? ""
+        let countdownUntil = snap["powerCountdownUntil"] as? Double ?? 0
+        let theme = snap["theme"] as? String ?? "noir"
 
         return WatchTelemetryEntry(
             date: Date(),
@@ -105,7 +129,10 @@ struct WatchTelemetryProvider: TimelineProvider {
             ramUsage: snap["ramUsagePercent"] as? Double ?? 0,
             fps: f > 0 ? f : nil,
             activeGame: game.isEmpty ? nil : game,
-            powerFeedback: feedback
+            powerFeedback: feedback,
+            countdownAction: countdownAction.isEmpty ? nil : countdownAction,
+            countdownUntil: countdownUntil > 0 ? Date(timeIntervalSince1970: countdownUntil) : nil,
+            theme: theme
         )
     }
 }
@@ -120,8 +147,8 @@ struct OrbitWatchTelemetryWidget: Widget {
             OrbitWatchTelemetryComplicationView(entry: entry)
                 .containerBackground(WatchWidgetPalette.background.gradient, for: .widget)
         }
-        .configurationDisplayName("Orbit PC Telemetry")
-        .description("Live CPU, GPU, RAM, temperatures, and FPS on your Watch Face or Smart Stack.")
+        .configurationDisplayName("Orbit PC")
+        .description("CPU, GPU and memory of your PC, and Windows' countdown after Shut down or Restart.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline, .accessoryRectangular])
     }
 }
@@ -130,23 +157,27 @@ private struct OrbitWatchTelemetryComplicationView: View {
     var entry: WatchTelemetryEntry
     @Environment(\.widgetFamily) private var family
 
+    private var palette: OrbitPalette { entry.palette }
+
     var body: some View {
         switch family {
         case .accessoryCircular:
             Gauge(value: entry.isOnline ? min(100, max(0, entry.cpuUsage)) : 0, in: 0...100) {
                 Text("CPU")
             } currentValueLabel: {
-                Text(entry.isOnline ? "\(Int(entry.cpuUsage.rounded()))%" : "OFF")
-                    .font(.system(size: 11, weight: .bold))
+                Text(verbatim: entry.isOnline ? "\(Int(entry.cpuUsage.rounded()))" : "—")
+                    .font(.system(.body, design: .rounded).weight(.bold))
+                    .monospacedDigit()
             }
-            .gaugeStyle(.accessoryCircular)
-            .tint(WatchWidgetPalette.accent.gradient)
+            .gaugeStyle(.accessoryCircularCapacity)
+            .tint(palette.accent)
+            .widgetAccentable()
             .widgetURL(URL(string: "orbitwatch://cockpit"))
 
         case .accessoryCorner:
-            Text(entry.isOnline ? "\(Int(entry.cpuUsage.rounded()))%" : "OFF")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(WatchWidgetPalette.accent)
+            Text(verbatim: entry.isOnline ? "\(Int(entry.cpuUsage.rounded()))%" : "—")
+                .font(.system(.body, design: .rounded).weight(.bold))
+                .monospacedDigit()
                 .widgetCurvesContent()
                 .widgetLabel {
                     Gauge(value: entry.isOnline ? min(100, max(0, entry.gpuUsage ?? entry.cpuUsage)) : 0, in: 0...100) {
@@ -155,66 +186,103 @@ private struct OrbitWatchTelemetryComplicationView: View {
                         Text(entry.gpuTemp.map { "\(Int($0.rounded()))°" } ?? "PC")
                     }
                     .gaugeStyle(.accessoryLinear)
-                    .tint(WatchWidgetPalette.purple)
+                    .tint(palette.accent)
                 }
                 .widgetURL(URL(string: "orbitwatch://cockpit"))
 
         case .accessoryInline:
-            if entry.isOnline {
+            if let countdown = entry.runningCountdown {
+                Text("\(countdown.isRestart ? "Restarting" : "Shutting down") \(Text(timerInterval: entry.date...countdown.until, countsDown: true))")
+            } else if entry.isOnline {
                 if let fps = entry.fps {
-                    Text("\(entry.pcName) · \(Int(entry.cpuUsage.rounded()))% · \(Int(fps.rounded())) FPS")
+                    Text("\(entry.pcName) · \(Int(fps.rounded())) fps")
                 } else {
-                    Text("\(entry.pcName) · CPU \(Int(entry.cpuUsage.rounded()))% · GPU \(Int((entry.gpuUsage ?? 0).rounded()))%")
+                    Text("\(entry.pcName) · CPU \(Int(entry.cpuUsage.rounded()))%")
                 }
             } else {
                 Text("\(entry.pcName) · Offline")
             }
 
         default:
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(entry.isOnline ? WatchWidgetPalette.mint : Color.orange)
-                        .frame(width: 6, height: 6)
-                    Text(entry.pcName)
-                        .font(.system(size: 11, weight: .bold))
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    if let fps = entry.fps, entry.isOnline {
-                        Text("\(Int(fps.rounded())) FPS")
-                            .font(.system(size: 9.5, weight: .heavy))
-                            .foregroundStyle(WatchWidgetPalette.mint)
-                    } else {
-                        Text(entry.isOnline ? "LIVE" : "OFF")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    watchStatPill("CPU", value: entry.isOnline ? "\(Int(entry.cpuUsage.rounded()))%" : "—", tint: WatchWidgetPalette.accent)
-                    watchStatPill("GPU", value: entry.isOnline && entry.gpuUsage != nil ? "\(Int((entry.gpuUsage ?? 0).rounded()))%" : "—", tint: WatchWidgetPalette.purple)
-                    watchStatPill("RAM", value: entry.isOnline ? "\(Int(entry.ramUsage.rounded()))%" : "—", tint: WatchWidgetPalette.mint)
-                }
-            }
-            .widgetURL(URL(string: "orbitwatch://cockpit"))
+            WatchSmartStackCard(entry: entry)
+                .widgetURL(URL(string: entry.runningCountdown == nil ? "orbitwatch://cockpit" : "orbitwatch://power"))
         }
     }
+}
 
-    private func watchStatPill(_ label: String, value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label)
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(tint)
-            Text(value)
-                .font(.system(size: 11.5, weight: .bold))
-                .monospacedDigit()
-                .lineLimit(1)
+/// The Smart Stack card: the PC name with its status dot and three mini gauges (CPU · GPU · Memory); during Windows'
+/// countdown, "Shutting down 0:24" instead of the gauges.
+private struct WatchSmartStackCard: View {
+    var entry: WatchTelemetryEntry
+
+    private var palette: OrbitPalette { entry.palette }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(entry.isOnline ? palette.positive : palette.text3)
+                    .frame(width: 6, height: 6)
+                Text(entry.pcName)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 2)
+                if entry.runningCountdown == nil, entry.isOnline, let fps = entry.fps {
+                    Text(verbatim: "\(Int(fps.rounded())) fps")
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(1)
+                }
+            }
+            if let countdown = entry.runningCountdown {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(countdown.isRestart ? "Restarting" : "Shutting down")
+                        .font(.caption2)
+                        .foregroundStyle(palette.text2)
+                    Text(timerInterval: entry.date...countdown.until, countsDown: true)
+                        .font(.system(.title3, design: .rounded).weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.warning)
+                        .lineLimit(1)
+                        .widgetAccentable()
+                }
+            } else {
+                HStack(spacing: 0) {
+                    gauge("CPU", entry.isOnline ? entry.cpuUsage : nil)
+                    gauge("GPU", entry.isOnline ? entry.gpuUsage : nil)
+                    gauge("Memory", entry.isOnline ? entry.ramUsage : nil)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 3)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func gauge(_ label: String, _ percent: Double?) -> some View {
+        let fraction = percent.map { min(1, max(0, $0 / 100)) }
+        return VStack(spacing: 1) {
+            OrbitRing(progress: fraction, tint: palette.loadTint(fraction), lineWidth: 3.5)
+                .frame(width: 30, height: 30)
+                .overlay {
+                    Text(verbatim: percent.map { "\(Int($0.rounded()))" } ?? "—")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(4)
+                }
+                .widgetAccentable()
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(percent.map { "\(Int($0.rounded())) percent" } ?? "No reading")
     }
 }
 
@@ -228,8 +296,8 @@ struct OrbitWatchPowerWidget: Widget {
             OrbitWatchPowerComplicationView(entry: entry)
                 .containerBackground(WatchWidgetPalette.background.gradient, for: .widget)
         }
-        .configurationDisplayName("Orbit Power & Shut Down")
-        .description("Wake-on-LAN Power On, Sleep, and Shut Down buttons right on your Watch Face and Smart Stack.")
+        .configurationDisplayName("Orbit Power")
+        .description("Wake, sleep or shut down your PC from the watch face and Smart Stack.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular])
     }
 }
@@ -238,6 +306,8 @@ private struct OrbitWatchPowerComplicationView: View {
     var entry: WatchTelemetryEntry
     @Environment(\.widgetFamily) private var family
 
+    private var palette: OrbitPalette { entry.palette }
+
     var body: some View {
         switch family {
         case .accessoryCircular:
@@ -245,18 +315,19 @@ private struct OrbitWatchPowerComplicationView: View {
                 ZStack {
                     AccessoryWidgetBackground()
                     Image(systemName: "power")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(WatchWidgetPalette.mint)
+                        .font(.title3.weight(.semibold))
+                        .widgetAccentable()
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Wake \(entry.pcName)")
 
         case .accessoryCorner:
             ZStack {
                 AccessoryWidgetBackground()
                 Image(systemName: "power")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(WatchWidgetPalette.mint)
+                    .font(.body.weight(.semibold))
+                    .widgetAccentable()
             }
             .widgetLabel {
                 Text(entry.pcName)
@@ -264,54 +335,54 @@ private struct OrbitWatchPowerComplicationView: View {
             .widgetURL(URL(string: "orbitwatch://power"))
 
         default:
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 4) {
-                    Image(systemName: "desktopcomputer")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(WatchWidgetPalette.accent)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(entry.isOnline ? palette.positive : palette.text3)
+                        .frame(width: 6, height: 6)
                     Text(entry.pcName)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.caption2.weight(.semibold))
                         .lineLimit(1)
-                    Spacer()
+                    Spacer(minLength: 2)
                     if let feedback = entry.powerFeedback {
                         Text(feedback)
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(WatchWidgetPalette.mint)
+                            .font(.caption2)
+                            .foregroundStyle(palette.text2)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
 
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Button(intent: OrbitWakePCIntent()) {
-                        Label("On", systemImage: "power")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                            .background(WatchWidgetPalette.mint.opacity(0.22), in: Capsule())
-                            .foregroundStyle(WatchWidgetPalette.mint)
+                        Label("Wake", systemImage: "power")
+                            .labelStyle(.iconOnly)
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .background(palette.surface2, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Wake")
 
                     Button(intent: OrbitSleepPCIntent()) {
-                        Image(systemName: "moon.zzz.fill")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(Color.orange.opacity(0.22), in: Capsule())
-                            .foregroundStyle(.orange)
+                        Label("Sleep", systemImage: "moon")
+                            .labelStyle(.iconOnly)
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .background(palette.surface2, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Sleep")
 
                     Button(intent: OrbitShutdownPCIntent()) {
-                        Label("Off", systemImage: "power.circle.fill")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                            .background(WatchWidgetPalette.coral.opacity(0.22), in: Capsule())
-                            .foregroundStyle(WatchWidgetPalette.coral)
+                        Label("Shut down", systemImage: "power.circle")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(palette.danger)
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .background(palette.surface2, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Shut down")
                 }
+                .font(.footnote.weight(.semibold))
             }
         }
     }
@@ -327,25 +398,24 @@ struct OrbitWatchAirMouseWidget: Widget {
             OrbitWatchAirMouseComplicationView(entry: entry)
                 .containerBackground(WatchWidgetPalette.background.gradient, for: .widget)
         }
-        .configurationDisplayName("Orbit Wrist Air Mouse")
-        .description("Quickly open the Apple Watch Gyro Air Mouse & Trackpad to control your PC cursor.")
+        .configurationDisplayName("Orbit Mouse")
+        .description("Opens the wrist mouse and touchpad that control your PC's pointer.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner])
     }
 }
 
 private struct OrbitWatchAirMouseComplicationView: View {
     var entry: WatchTelemetryEntry
-    @Environment(\.widgetFamily) private var family
 
     var body: some View {
         ZStack {
             AccessoryWidgetBackground()
             Image(systemName: "gyroscope")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(WatchWidgetPalette.accent)
+                .font(.title3.weight(.semibold))
+                .widgetAccentable()
         }
         .widgetLabel {
-            Text("Air Mouse")
+            Text("Mouse")
         }
         .widgetURL(URL(string: "orbitwatch://cursor"))
     }
