@@ -47,6 +47,7 @@ final class PCFilesStore: ObservableObject {
     private var transferID = UUID()
     private var shown: OrbitActivityCenter.Transfer?
     private var lastPublish = Date.distantPast
+    private var flushScheduled = false
     private var temporaryFiles: [URL] = []
     // Speed of a single-file transfer, for the accessory's detail line.
     private var speedBytes: Double = 0
@@ -191,18 +192,30 @@ final class PCFilesStore: ObservableObject {
         transferID == identifier && vm.connectionID == generation
     }
 
-    /// Updates the accessory, at most ~8 times a second unless the text changes.
+    /// Updates the accessory about 8 times a second at most (a new title goes out at once). What is held back is
+    /// sent shortly after, so the bar never stays on stale text when reports stop.
     private func publish(_ identifier: UUID, title: String? = nil, detail: String?? = nil, progress: Double?? = nil) {
         guard transferID == identifier, var transfer = shown else { return }
         if let title { transfer.title = title }
         if let detail { transfer.detail = detail }
         if let progress { transfer.progress = progress.map { min(1, max(0, $0)) } }
-        let textChanged = transfer.title != shown?.title || transfer.detail != shown?.detail
+        let titleChanged = transfer.title != shown?.title
         shown = transfer
         let now = Date()
-        guard textChanged || now.timeIntervalSince(lastPublish) >= 0.12 || transfer.progress == 1 else { return }
-        lastPublish = now
-        center.updateTransfer(transfer)
+        if titleChanged || now.timeIntervalSince(lastPublish) >= 0.12 {
+            lastPublish = now
+            center.updateTransfer(transfer)
+        } else if !flushScheduled {
+            flushScheduled = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self else { return }
+                self.flushScheduled = false
+                guard self.transferID == identifier, let latest = self.shown else { return }
+                self.lastPublish = Date()
+                self.center.updateTransfer(latest)
+            }
+        }
     }
 
     private func changed(_ path: String) { change = PCFilesChange(path: path) }
