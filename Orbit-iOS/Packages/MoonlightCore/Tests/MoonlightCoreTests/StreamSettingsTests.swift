@@ -126,6 +126,26 @@ final class StreamSettingsTests: XCTestCase {
         XCTAssertEqual(MoonlightStreamSettingsStore(defaults: defaults).settings, Settings())
     }
 
+    @MainActor
+    func testEveryConnectionChoiceIsSavedAndKeepsItsOldName() throws {
+        let defaults = freshDefaults()
+        for choice in Settings.PacketSize.allCases {
+            let store = MoonlightStreamSettingsStore(defaults: defaults)
+            store.settings.packetSize = choice
+            XCTAssertEqual(MoonlightStreamSettingsStore(defaults: defaults).settings.packetSize, choice)
+        }
+        // "Away" is still saved as "remote", so settings from before the Home choice keep meaning the same.
+        XCTAssertEqual(Settings.PacketSize.remote.rawValue, "remote")
+        XCTAssertEqual(Settings.PacketSize.remote.bytes, 1024)
+        XCTAssertEqual(Settings.PacketSize.home.bytes, 1392)
+        XCTAssertEqual(Settings.PacketSize.auto.bytes, 1392)
+        // A choice this build does not know (a newer build's) falls back to Automatic and keeps the rest.
+        let json = #"{"packetSize":"satellite","frameRate":120}"#
+        let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.packetSize, .auto)
+        XCTAssertEqual(decoded.frameRate, 120)
+    }
+
     // MARK: Bitrate
 
     func testTheManualBitrateStopsAt150MbpsUnlessUnlocked() {
@@ -192,13 +212,23 @@ final class StreamSettingsTests: XCTestCase {
                 XCTAssertTrue(screen.safeArea.contains(frame), "\(screen.name): \(control) at \(frame) leaves the safe area")
                 XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 26, "\(screen.name): \(control) is too small to hit")
             }
+            // A/B/X/Y are circles in a diamond: their squares may overlap at the corners, the circles must not.
+            let faceButtons: Set<MoonlightGamepadLayout.Control> = [.a, .b, .x, .y]
             let controls = Array(layout.frames)
             for i in controls.indices {
                 for j in controls.indices where j > i {
-                    XCTAssertFalse(controls[i].value.intersects(controls[j].value),
-                                   "\(screen.name): \(controls[i].key) overlaps \(controls[j].key)")
+                    let (first, second) = (controls[i], controls[j])
+                    if faceButtons.contains(first.key), faceButtons.contains(second.key) {
+                        let distance = hypot(first.value.midX - second.value.midX, first.value.midY - second.value.midY)
+                        XCTAssertGreaterThan(distance, (first.value.width + second.value.width) / 2 + 4,
+                                             "\(screen.name): \(first.key) touches \(second.key)")
+                        continue
+                    }
+                    XCTAssertFalse(first.value.intersects(second.value), "\(screen.name): \(first.key) overlaps \(second.key)")
                 }
             }
+            XCTAssertGreaterThanOrEqual(layout.frame(.a).width, 56, "\(screen.name): face buttons are at least 56 pt")
+            XCTAssertLessThanOrEqual(layout.frame(.a).width, 64, "\(screen.name): and at most 64 pt")
         }
     }
 

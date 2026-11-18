@@ -118,11 +118,32 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         public var title: String { self == .trackpad ? "Trackpad" : "Touchscreen" }
     }
 
+    /// The Connection choice: how the stream treats the network between the PC and this device.
     public enum PacketSize: String, Codable, CaseIterable, Identifiable, Sendable {
-        case auto, remote
+        /// Decided per stream from the PC's address (moonlight-common-c `STREAM_CFG_AUTO`): a private address
+        /// streams as Home, anything else as Away with packets capped for the internet.
+        case auto
+        /// The PC is on this network: full-size packets, no internet optimisations.
+        case home
+        /// Over the internet or a VPN: 1024-byte packets avoid fragmentation. Raw value kept from "Remote network".
+        case remote
         public var id: String { rawValue }
-        public var title: String { self == .auto ? "Automatic (1392)" : "Remote network (1024)" }
-        public var bytes: Int32 { self == .auto ? 1392 : 1024 }
+        public var title: String {
+            switch self {
+            case .auto: return "Automatic"
+            case .home: return "Home"
+            case .remote: return "Away"
+            }
+        }
+        public var detail: String {
+            switch self {
+            case .auto: return "Decides from the PC's address"
+            case .home: return "The PC is on this network"
+            case .remote: return "Over the internet or a VPN · smaller packets"
+            }
+        }
+        /// The largest video packet. Automatic may still cap it once the address turns out to be remote.
+        public var bytes: Int32 { self == .remote ? 1024 : 1392 }
     }
 
     /// When the on-screen game controller (iPhone and iPad) shows during a stream.

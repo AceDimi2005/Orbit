@@ -47,6 +47,8 @@ import UIKit
 public final class MoonlightStreamSurfaceView: UIView {
     weak var handle: MoonlightSurfaceHandle?
     var onToggleOverlay: (() -> Void)?
+    /// A finger came down on the video (not on the on-screen controller): the stream's controls step aside.
+    var onTouchDown: (() -> Void)?
     public var session: MoonlightStreamSession? {
         didSet {
             attachLayer()
@@ -303,6 +305,7 @@ public final class MoonlightStreamSurfaceView: UIView {
     // MARK: Touchscreen mode
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        onTouchDown?()
         guard settings.touchMode == .touchscreen, let session else { super.touchesBegan(touches, with: event); return }
         for touch in touches { forward(touch, .down, session: session) }
     }
@@ -554,10 +557,12 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
     public var showsOnScreenController: Bool
     /// The on-screen controller steps aside (lets go of its gamepad slot) when a physical controller connects.
     public var onScreenControllerYields: Bool
+    /// A finger came down on the video (iPhone and iPad).
+    public var onTouchDown: (() -> Void)?
 
     public init(session: MoonlightStreamSession, settings: MoonlightStreamSettings, handle: MoonlightSurfaceHandle,
                 showsOnScreenController: Bool = false, onScreenControllerYields: Bool = false,
-                onToggleOverlay: @escaping () -> Void, onEndStream: (() -> Void)? = nil) {
+                onToggleOverlay: @escaping () -> Void, onEndStream: (() -> Void)? = nil, onTouchDown: (() -> Void)? = nil) {
         self.session = session
         self.settings = settings
         self.handle = handle
@@ -565,6 +570,7 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
         self.onScreenControllerYields = onScreenControllerYields
         self.onToggleOverlay = onToggleOverlay
         self.onEndStream = onEndStream
+        self.onTouchDown = onTouchDown
     }
 
     public func makeUIView(context: Context) -> MoonlightStreamSurfaceView {
@@ -573,6 +579,7 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
         view.session = session
         view.settings = settings
         view.onToggleOverlay = onToggleOverlay
+        view.onTouchDown = onTouchDown
         #if os(iOS)
         view.onScreenControllerYields = onScreenControllerYields
         view.showsOnScreenController = showsOnScreenController
@@ -584,6 +591,7 @@ public struct MoonlightStreamSurface: UIViewRepresentable {
     public func updateUIView(_ view: MoonlightStreamSurfaceView, context: Context) {
         view.settings = settings
         view.onToggleOverlay = onToggleOverlay
+        view.onTouchDown = onTouchDown
         if view.session !== session { view.session = session }
         #if os(iOS)
         view.onScreenControllerYields = onScreenControllerYields
@@ -839,10 +847,10 @@ public struct MoonlightStreamSurface: NSViewRepresentable {
     public var onToggleOverlay: () -> Void
     public var onEndStream: (() -> Void)?
 
-    /// Parity with iPhone and iPad; the Mac has no on-screen controller.
+    /// Parity with iPhone and iPad; the Mac has no on-screen controller and no touches.
     public init(session: MoonlightStreamSession, settings: MoonlightStreamSettings, handle: MoonlightSurfaceHandle,
                 showsOnScreenController: Bool = false, onScreenControllerYields: Bool = false,
-                onToggleOverlay: @escaping () -> Void, onEndStream: (() -> Void)? = nil) {
+                onToggleOverlay: @escaping () -> Void, onEndStream: (() -> Void)? = nil, onTouchDown: (() -> Void)? = nil) {
         self.session = session
         self.settings = settings
         self.handle = handle

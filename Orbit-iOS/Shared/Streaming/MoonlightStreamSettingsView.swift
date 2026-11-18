@@ -1,10 +1,61 @@
 import MoonlightCore
 import SwiftUI
 
+// Stream quality: one view with the same sections and names everywhere (spec §5.8):
+// Quality · Picture · Controls · Audio · On the PC · Network · Reset to recommended.
+// Every row writes straight to `MoonlightStreamSettingsStore` (one JSON key in UserDefaults), and the in-stream
+// overlay flips the same stored values; no setting appears twice.
+
+/// Wording shared by the iPhone/iPad/Mac and Apple TV versions, so the two never drift apart.
+enum MoonlightStreamSettingsCopy {
+    static let unlockBitrate = "Unlock allows up to 500 Mbps. Use it only on Ethernet or Wi-Fi 6/7 close to the router: more than your network carries makes the picture stutter."
+    static let onThePC = "Matching lets Sunshine switch the PC's display to the stream's resolution. Quitting closes the game when you end the stream, instead of leaving it running to resume later."
+    static let network = "Away uses smaller packets, for streams over the internet or a VPN. Automatic decides from the PC's address."
+    static let resetTitle = "Reset stream settings?"
+    static let resetMessage = "Every stream setting goes back to Orbit's recommended value."
+
+    /// "40 Mbps", "2.5 Mbps".
+    static func bitrate(_ kbps: Int) -> String {
+        kbps % 1000 == 0 ? "\(kbps / 1000) Mbps" : String(format: "%.1f Mbps", Double(kbps) / 1000)
+    }
+
+    /// "Recommended: 40 Mbps for 1080p at 60 fps."
+    static func recommended(_ kbps: Int, size: MoonlightStreamSize, fps: Int) -> String {
+        "Recommended: \(bitrate(kbps)) for \(size.shortTitle) at \(fps) fps."
+    }
+
+    /// The Resolution choice in a picker: "1080p · 1920 × 1080", "Match screen · 2556 × 1178".
+    static func resolutionTitle(_ resolution: MoonlightStreamSettings.Resolution) -> String {
+        resolution == .native ? "Match screen" : resolution.title
+    }
+
+    static func connectionTitle(_ size: MoonlightStreamSettings.PacketSize) -> String {
+        switch size {
+        case .auto: return "Automatic"
+        case .home: return "Home"
+        case .remote: return "Away"
+        }
+    }
+
+    /// Fit (16:9, the whole PC picture) or Fill (this screen's shape).
+    static func shapeTitle(_ aspect: MoonlightStreamSettings.AspectMode) -> String {
+        aspect == .widescreen ? "Fit" : "Fill"
+    }
+
+    static func hdrNote(hostSupportsHEVC: Bool?, codec: MoonlightStreamSettings.Codec, device: String) -> String? {
+        if !MoonlightDeviceCapabilities.supportsHEVC { return "This \(device) has no HEVC decoder, so streams use H.264 without HDR." }
+        if !MoonlightDeviceCapabilities.supportsHDR { return "This \(device) can't show HDR." }
+        if hostSupportsHEVC == false { return "The PC's encoder has no HEVC, so streams use H.264 without HDR." }
+        if codec == .h264 { return "HDR needs the HEVC codec." }
+        return nil
+    }
+
+    static let framePacing = "Frame pacing smooths jitter for a little more latency."
+}
+
 #if os(tvOS)
-/// tvOS version of the stream settings: every choice is a focusable row that opens a list of
-/// options (the Form pickers used on iOS render as an empty panel on tvOS 26), toggles stay inline,
-/// and the bitrate is picked from Moonlight's presets or kept at the recommended value.
+/// Apple TV: every choice is a focusable row that opens a list of options (Form pickers render as an empty panel
+/// on tvOS), toggles stay inline. Same sections and names as on iPhone, with the Siri Remote note under Controls.
 struct MoonlightStreamSettingsView: View {
     @ObservedObject var store: MoonlightStreamSettingsStore
     var accent: Color
@@ -19,29 +70,21 @@ struct MoonlightStreamSettingsView: View {
         case resolution, frameRate, bitrate, codec, audio, packetSize
     }
     @State private var path: [Setting] = []
+    @State private var confirmReset = false
 
     private var settings: Binding<MoonlightStreamSettings> { $store.settings }
     private var unlockBitrate: Binding<Bool> {
         Binding(get: { store.settings.unlockBitrate }, set: { store.settings.setUnlockBitrate($0) })
     }
-    /// Apple TV streams 16:9 at its output mode; there is no Picture choice here.
+    /// Apple TV streams 16:9 at its output mode; there is no Fit/Fill choice here.
     private var pixelSize: MoonlightStreamSize { store.settings.pixelSize(hostSupportsHEVC: hostSupportsHEVC) }
     private var recommendedBitrateKbps: Int { store.settings.recommendedBitrateKbps(for: pixelSize) }
 
-    /// 0 stands for "recommended"; any other value is a manual bitrate in kbps.
-    private var bitrateSelection: Binding<Int> {
-        Binding(get: { store.settings.usesRecommendedBitrate ? 0 : store.settings.customBitrateKbps },
-                set: { value in
-                    if value == 0 { store.settings.usesRecommendedBitrate = true } else { store.settings.usesRecommendedBitrate = false; store.settings.customBitrateKbps = value }
-                })
-    }
-
     private var bitrateOptions: [TVStreamOption<Int>] {
-        var options = [TVStreamOption(value: 0, title: "Recommended", detail: "\(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps")]
         var presets = Self.bitratePresetsKbps + (store.settings.unlockBitrate ? Self.unlockedBitratePresetsKbps : [])
-        if !store.settings.usesRecommendedBitrate, !presets.contains(store.settings.customBitrateKbps) { presets.append(store.settings.customBitrateKbps); presets.sort() }
-        options += presets.map { TVStreamOption(value: $0, title: bitrateText($0), detail: nil) }
-        return options
+        if !presets.contains(store.settings.customBitrateKbps) { presets.append(store.settings.customBitrateKbps); presets.sort() }
+        return presets.map { TVStreamOption(value: $0, title: MoonlightStreamSettingsCopy.bitrate($0),
+                                            detail: $0 == recommendedBitrateKbps ? "Recommended" : nil) }
     }
 
     var body: some View {
@@ -50,65 +93,74 @@ struct MoonlightStreamSettingsView: View {
                 Section {
                     optionRow("Resolution", value: resolutionText(store.settings.resolution), setting: .resolution)
                     optionRow("Frame rate", value: "\(store.settings.frameRate) fps", setting: .frameRate)
-                    optionRow("Bitrate", value: store.settings.usesRecommendedBitrate ? "Recommended · \(bitrateText(recommendedBitrateKbps))" : bitrateText(store.settings.bitrateKbps(for: pixelSize)),
-                              setting: .bitrate)
-                    Toggle("Unlock bitrate limit", isOn: unlockBitrate)
+                    Toggle("Automatic bitrate", isOn: settings.usesRecommendedBitrate)
+                    if !store.settings.usesRecommendedBitrate {
+                        optionRow("Bitrate", value: MoonlightStreamSettingsCopy.bitrate(store.settings.bitrateKbps(for: pixelSize)), setting: .bitrate)
+                        Toggle("Unlock bitrate limit", isOn: unlockBitrate)
+                    }
                 } header: {
-                    Text("Video")
+                    Text("Quality")
                 } footer: {
-                    Text("Moonlight recommends \(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps. Lower it on Wi-Fi or away from home if the picture breaks up. \(MoonlightStreamSettingsCopy.unlockBitrate)")
+                    Text(MoonlightStreamSettingsCopy.recommended(recommendedBitrateKbps, size: pixelSize, fps: store.settings.frameRate)
+                         + (store.settings.usesRecommendedBitrate ? "" : " " + MoonlightStreamSettingsCopy.unlockBitrate))
                 }
 
                 Section {
-                    optionRow("Codec", value: store.settings.codec.title, setting: .codec)
-                    Toggle("HDR (HEVC Main 10)", isOn: settings.hdr)
+                    Toggle("HDR", isOn: settings.hdr)
                         .disabled(!MoonlightDeviceCapabilities.supportsHDR || store.settings.codec == .h264)
+                    optionRow("Codec", value: store.settings.codec.title, setting: .codec)
                     Toggle("Frame pacing", isOn: settings.framePacing)
                 } header: {
-                    Text("Codec & presentation")
+                    Text("Picture")
                 } footer: {
-                    Text(codecFootnote)
+                    Text([MoonlightStreamSettingsCopy.hdrNote(hostSupportsHEVC: hostSupportsHEVC, codec: store.settings.codec, device: "Apple TV"),
+                          MoonlightStreamSettingsCopy.framePacing].compactMap { $0 }.joined(separator: " "))
                 }
 
                 Section {
-                    optionRow("Layout", value: store.settings.audio.title, setting: .audio)
-                    Toggle("Keep playing audio on the PC", isOn: settings.playAudioOnHost)
+                    Toggle("Statistics overlay", isOn: settings.showStatistics)
+                } header: {
+                    Text("Controls")
+                } footer: {
+                    Text("The Siri Remote's touch surface moves the PC's pointer and a click selects. Game controllers paired with Apple TV work in every game. Press Menu during a stream for the controls.")
+                }
+
+                Section {
+                    optionRow("Speakers", value: store.settings.audio.title, setting: .audio)
+                    Toggle("Also play on the PC", isOn: settings.playAudioOnHost)
                 } header: {
                     Text("Audio")
                 }
 
                 Section {
-                    Toggle("Optimize game settings", isOn: settings.optimizeGameSettings)
-                    Toggle("Quit app when the stream ends", isOn: settings.quitAppOnDisconnect)
+                    Toggle("Match the stream's resolution", isOn: settings.optimizeGameSettings)
+                    Toggle("Quit the game when the stream ends", isOn: settings.quitAppOnDisconnect)
                 } header: {
-                    Text("Host")
+                    Text("On the PC")
                 } footer: {
-                    Text("Optimize asks Sunshine to switch the PC to the stream resolution while streaming. Quitting on disconnect closes the app on the PC instead of leaving it running for a later resume.")
+                    Text(MoonlightStreamSettingsCopy.onThePC)
                 }
 
                 Section {
-                    Toggle("Show statistics overlay", isOn: settings.showStatistics)
-                } header: {
-                    Text("Overlay")
-                } footer: {
-                    Text("Game controllers paired with Apple TV are forwarded; the Siri Remote acts as a trackpad. Press Menu during a stream to show the controls.")
-                }
-
-                Section {
-                    optionRow("Packet size", value: store.settings.packetSize.title, setting: .packetSize)
+                    optionRow("Connection", value: MoonlightStreamSettingsCopy.connectionTitle(store.settings.packetSize), setting: .packetSize)
                 } header: {
                     Text("Network")
                 } footer: {
-                    Text("Choose Remote network when you stream from outside your home network; smaller packets avoid fragmentation.")
+                    Text(MoonlightStreamSettingsCopy.network)
                 }
 
                 Section {
-                    Button("Reset to Moonlight defaults", role: .destructive) { store.resetToDefaults() }
-                    Button("Done") { onDone() }
+                    Button("Reset to recommended") { confirmReset = true }
                 }
             }
-            .navigationTitle("Stream Settings")
+            .navigationTitle("Stream quality")
             .navigationDestination(for: Setting.self) { setting in optionList(for: setting) }
+            .confirmationDialog(MoonlightStreamSettingsCopy.resetTitle, isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Reset", role: .destructive) { store.resetToDefaults() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(MoonlightStreamSettingsCopy.resetMessage)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { onDone() } }
             }
@@ -136,44 +188,39 @@ struct MoonlightStreamSettingsView: View {
     private func optionList(for setting: Setting) -> some View {
         switch setting {
         case .resolution:
-            TVStreamOptionList(title: "Resolution", options: MoonlightStreamSettings.Resolution.allCases.map { TVStreamOption(value: $0, title: $0.title, detail: resolutionText($0)) },
+            TVStreamOptionList(title: "Resolution",
+                               options: MoonlightStreamSettings.Resolution.allCases.map {
+                                   TVStreamOption(value: $0, title: MoonlightStreamSettingsCopy.resolutionTitle($0), detail: pixelSizeText($0))
+                               },
                                selection: settings.resolution, accent: accent)
         case .frameRate:
-            TVStreamOptionList(title: "Frame rate", options: MoonlightDeviceCapabilities.frameRateOptions(keeping: store.settings.frameRate).map { TVStreamOption(value: $0, title: fps($0), detail: nil) },
+            TVStreamOptionList(title: "Frame rate", options: MoonlightDeviceCapabilities.frameRateOptions(keeping: store.settings.frameRate).map { TVStreamOption(value: $0, title: "\($0) fps", detail: nil) },
                                selection: settings.frameRate, accent: accent)
         case .bitrate:
-            TVStreamOptionList(title: "Bitrate", options: bitrateOptions, selection: bitrateSelection, accent: accent)
+            TVStreamOptionList(title: "Bitrate", options: bitrateOptions, selection: settings.customBitrateKbps, accent: accent)
         case .codec:
             TVStreamOptionList(title: "Codec", options: MoonlightStreamSettings.Codec.allCases.map { TVStreamOption(value: $0, title: $0.title, detail: nil) },
                                selection: settings.codec, accent: accent)
         case .audio:
-            TVStreamOptionList(title: "Audio layout", options: MoonlightStreamSettings.AudioLayout.allCases.map { TVStreamOption(value: $0, title: $0.title, detail: nil) },
+            TVStreamOptionList(title: "Speakers", options: MoonlightStreamSettings.AudioLayout.allCases.map { TVStreamOption(value: $0, title: $0.title, detail: nil) },
                                selection: settings.audio, accent: accent)
         case .packetSize:
-            TVStreamOptionList(title: "Packet size", options: MoonlightStreamSettings.PacketSize.allCases.map { TVStreamOption(value: $0, title: $0.title, detail: nil) },
+            TVStreamOptionList(title: "Connection",
+                               options: MoonlightStreamSettings.PacketSize.allCases.map {
+                                   TVStreamOption(value: $0, title: MoonlightStreamSettingsCopy.connectionTitle($0), detail: $0.detail)
+                               },
                                selection: settings.packetSize, accent: accent)
         }
     }
 
-    private var codecFootnote: String {
-        var notes: [String] = []
-        notes.append(MoonlightDeviceCapabilities.supportsHEVC ? "This Apple TV decodes HEVC in hardware; Automatic prefers it and falls back to H.264." : "This Apple TV has no HEVC hardware decoder, so H.264 is used.")
-        if let hostSupportsHEVC, !hostSupportsHEVC { notes.append("The PC's encoder reports no HEVC support.") }
-        notes.append(MoonlightDeviceCapabilities.supportsHDR ? "HDR needs an HDR-capable PC display and Sunshine's HDR option." : "This TV cannot show HDR.")
-        notes.append("Frame pacing holds one frame to smooth jitter at the cost of a little latency. AV1 is not available in Orbit yet.")
-        return notes.joined(separator: " ")
+    private func resolutionText(_ resolution: MoonlightStreamSettings.Resolution) -> String {
+        "\(MoonlightStreamSettingsCopy.resolutionTitle(resolution)) · \(pixelSizeText(resolution))"
     }
 
-    private func resolutionText(_ resolution: MoonlightStreamSettings.Resolution) -> String {
+    private func pixelSizeText(_ resolution: MoonlightStreamSettings.Resolution) -> String {
         var candidate = store.settings
         candidate.resolution = resolution
-        return "\(resolution.title) · \(candidate.pixelSize(hostSupportsHEVC: hostSupportsHEVC))"
-    }
-
-    private func fps(_ value: Int) -> String { "\(value) fps" }
-
-    private func bitrateText(_ kbps: Int) -> String {
-        kbps % 1000 == 0 ? "\(kbps / 1000) Mbps" : String(format: "%.1f Mbps", Double(kbps) / 1000)
+        return candidate.pixelSize(hostSupportsHEVC: hostSupportsHEVC).description
     }
 }
 
@@ -203,12 +250,12 @@ struct TVStreamOptionList<Value: Hashable>: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(option.title)
                             if let detail = option.detail {
-                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                                Text(detail).font(.callout).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
                         if option.value == selection {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
+                            Image(systemName: "checkmark").font(.body.weight(.semibold))
                         }
                     }
                 }
@@ -218,18 +265,20 @@ struct TVStreamOptionList<Value: Hashable>: View {
     }
 }
 #else
-/// Every Moonlight stream setting: resolution, frame rate, bitrate, codec, HDR, audio, host and input.
+/// iPhone, iPad and Mac. The Mac keeps its native grouped form; iPhone and iPad use the Orbit surfaces.
 struct MoonlightStreamSettingsView: View {
     @ObservedObject var store: MoonlightStreamSettingsStore
     var accent: Color
     var hostSupportsHEVC: Bool? = nil
-    /// The selected PC: with it, Fill Screen shows the PC's readiness and can set the PC up (agents with
-    /// the `streamDisplay` feature). Without it, the setup page only lists the steps.
+    /// The selected PC: with it, Fill shows the PC's readiness and can set the PC up (agents with the
+    /// `streamDisplay` feature). Without it, the setup page only lists the steps.
     var displaySetup: OrbitStreamDisplayContext? = nil
     var onDone: () -> Void
     @StateObject private var fillSetup = OrbitFillScreenSetupModel()
-    /// The Fill the Screen page is open (its Sunshine login form takes Return on the Mac).
+    /// The Fill setup page is open (its Sunshine login form takes Return on the Mac).
     @State private var fillPageOpen = false
+    @State private var confirmReset = false
+    @Environment(\.orbitPalette) private var palette
 
     private var settings: Binding<MoonlightStreamSettings> { $store.settings }
     private var pixelSize: MoonlightStreamSize { store.settings.pixelSize(hostSupportsHEVC: hostSupportsHEVC) }
@@ -246,30 +295,44 @@ struct MoonlightStreamSettingsView: View {
         return Double(range.lowerBound) / 1000...Double(range.upperBound) / 1000
     }
 
+    private var deviceName: String {
+        #if os(macOS)
+        return "Mac"
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                videoSection
-                if MoonlightDeviceCapabilities.offersAspectChoice { pictureSection }
-                codecSection
+                qualitySection
+                pictureSection
+                controlsSection
                 audioSection
-                hostSection
-                inputSection
+                pcSection
                 networkSection
-                Section {
-                    Button("Reset to Moonlight defaults", role: .destructive) { store.resetToDefaults() }
-                }
+                resetSection
             }
             #if os(macOS)
             .formStyle(.grouped)
+            #else
+            .scrollContentBackground(.hidden)
+            .background(palette.bg0.ignoresSafeArea())
             #endif
-            .navigationTitle("Stream Settings")
+            .navigationTitle("Stream quality")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .confirmationDialog(MoonlightStreamSettingsCopy.resetTitle, isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Reset", role: .destructive) { store.resetToDefaults() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(MoonlightStreamSettingsCopy.resetMessage)
+            }
             .toolbar {
                 #if os(macOS)
-                // A sheet's confirmation button takes Return before a text field does: on the Fill the Screen page,
+                // A sheet's confirmation button takes Return before a text field does: on the Fill setup page,
                 // Done steps aside so Return in the Sunshine login form saves the login instead of closing the sheet.
                 if fillPageOpen {
                     ToolbarItem(placement: .cancellationAction) { Button("Done") { onDone() } }
@@ -286,189 +349,248 @@ struct MoonlightStreamSettingsView: View {
         .frame(minWidth: 520, minHeight: 620)
         #endif
         .task(id: fillSetupKey) {
-            // Read the PC's readiness once Fill Screen is chosen (and again for another PC).
+            // Read the PC's readiness once Fill is chosen (and again for another PC).
             fillSetup.configure(displaySetup)
             if store.settings.aspect == .native { await fillSetup.load() }
         }
     }
 
-    private var videoSection: some View {
+    // MARK: Quality
+
+    private var qualitySection: some View {
         Section {
             Picker("Resolution", selection: settings.resolution) {
                 ForEach(MoonlightStreamSettings.Resolution.allCases) { resolution in
-                    Text("\(resolution.title) · \(pixelSizeText(resolution))").tag(resolution)
+                    Text("\(MoonlightStreamSettingsCopy.resolutionTitle(resolution)) · \(pixelSizeText(resolution))").tag(resolution)
                 }
             }
             Picker("Frame rate", selection: settings.frameRate) {
                 ForEach(MoonlightDeviceCapabilities.frameRateOptions(keeping: store.settings.frameRate), id: \.self) { fps in Text("\(fps) fps").tag(fps) }
             }
-            Toggle("Recommended bitrate", isOn: settings.usesRecommendedBitrate)
+            Toggle("Automatic bitrate", isOn: settings.usesRecommendedBitrate)
             if !store.settings.usesRecommendedBitrate {
-                #if os(tvOS)
-                HStack {
-                    Text("Bitrate")
-                    Spacer()
-                    Button("−") { bitrateMbps.wrappedValue = max(bitrateRangeMbps.lowerBound, bitrateMbps.wrappedValue - 1) }
-                    Text(bitrateText(store.settings.customBitrateKbps)).monospacedDigit()
-                    Button("+") { bitrateMbps.wrappedValue = min(bitrateRangeMbps.upperBound, bitrateMbps.wrappedValue + 1) }
-                }
-                #else
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Text("Bitrate")
-                        Spacer()
-                        Text(bitrateText(store.settings.bitrateKbps(for: pixelSize))).monospacedDigit().foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text(verbatim: MoonlightStreamSettingsCopy.bitrate(store.settings.bitrateKbps(for: pixelSize)))
+                            .orbitNumberFont(.row)
+                            .foregroundStyle(palette.text1)
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
                     }
-                    Slider(value: bitrateMbps, in: bitrateRangeMbps, step: 0.5)
+                    Slider(value: bitrateMbps, in: bitrateRangeMbps, step: store.settings.unlockBitrate ? 1 : 0.5)
+                        .accessibilityLabel("Bitrate")
+                        .accessibilityValue(MoonlightStreamSettingsCopy.bitrate(store.settings.bitrateKbps(for: pixelSize)))
                 }
-                #endif
                 Toggle("Unlock bitrate limit", isOn: unlockBitrate)
             }
         } header: {
-            Text("Video")
+            sectionHeader("Quality")
         } footer: {
-            Text("Moonlight recommends \(bitrateText(recommendedBitrateKbps)) for \(pixelSize.description) at \(store.settings.frameRate) fps. Lower it on Wi-Fi or away from home if the picture breaks up."
-                 + (store.settings.usesRecommendedBitrate ? "" : " \(MoonlightStreamSettingsCopy.unlockBitrate)"))
+            footnote(MoonlightStreamSettingsCopy.recommended(recommendedBitrateKbps, size: pixelSize, fps: store.settings.frameRate)
+                     + (store.settings.usesRecommendedBitrate ? "" : " " + MoonlightStreamSettingsCopy.unlockBitrate))
         }
+        .modifier(OrbitStreamSettingsRowBackground())
     }
+
+    // MARK: Picture
 
     private var pictureSection: some View {
         Section {
-            Picker("Picture", selection: settings.aspect) {
-                ForEach(MoonlightStreamSettings.AspectMode.allCases) { aspect in Text(aspect.title).tag(aspect) }
-            }
-            .pickerStyle(.segmented)
-            if store.settings.aspect == .native {
-                if displaySetup?.hasPC == true, fillSetup.availability != .olderAgent {
-                    NavigationLink {
-                        MoonlightFillScreenSetupView(model: fillSetup, size: pixelSize, refreshRate: store.settings.frameRate,
-                                                     optimizeGameSettings: settings.optimizeGameSettings, accent: accent)
-                            .onAppear { fillPageOpen = true }
-                            .onDisappear { fillPageOpen = false }
-                    } label: {
-                        MoonlightFillScreenStatusRow(model: fillSetup, size: pixelSize.displaySize, refreshRate: store.settings.frameRate)
-                    }
-                } else {
-                    NavigationLink {
-                        MoonlightFillScreenHelpView(size: pixelSize, optimizeGameSettings: store.settings.optimizeGameSettings, accent: accent)
-                    } label: {
-                        Label("Set up the PC to fill the screen", systemImage: "questionmark.circle")
-                    }
+            if MoonlightDeviceCapabilities.offersAspectChoice {
+                segmentedRow("Screen", selection: settings.aspect, options: MoonlightStreamSettings.AspectMode.allCases) {
+                    MoonlightStreamSettingsCopy.shapeTitle($0)
                 }
+                if store.settings.aspect == .native { fillSetupRow }
             }
+            Toggle("HDR", isOn: settings.hdr)
+                .disabled(!MoonlightDeviceCapabilities.supportsHDR || store.settings.codec == .h264)
+            Picker("Codec", selection: settings.codec) {
+                ForEach(MoonlightStreamSettings.Codec.allCases) { codec in Text(codec.title).tag(codec) }
+            }
+            Toggle("Frame pacing", isOn: settings.framePacing)
         } header: {
-            Text("Picture")
+            sectionHeader("Picture")
         } footer: {
-            Text(pictureFootnote)
+            footnote(pictureFootnote)
+        }
+        .modifier(OrbitStreamSettingsRowBackground())
+    }
+
+    @ViewBuilder
+    private var fillSetupRow: some View {
+        if displaySetup?.hasPC == true, fillSetup.availability != .olderAgent {
+            NavigationLink {
+                MoonlightFillScreenSetupView(model: fillSetup, size: pixelSize, refreshRate: store.settings.frameRate,
+                                             optimizeGameSettings: settings.optimizeGameSettings, accent: accent)
+                    .onAppear { fillPageOpen = true }
+                    .onDisappear { fillPageOpen = false }
+            } label: {
+                MoonlightFillScreenStatusRow(model: fillSetup, size: pixelSize.displaySize, refreshRate: store.settings.frameRate)
+            }
+        } else {
+            NavigationLink {
+                MoonlightFillScreenHelpView(size: pixelSize, optimizeGameSettings: store.settings.optimizeGameSettings, accent: accent)
+            } label: {
+                Label("Set up the PC to fill the screen", systemImage: "questionmark.circle")
+            }
         }
     }
 
     private var fillSetupKey: String { "\(displaySetup?.identity ?? "none")|\(store.settings.aspect.rawValue)" }
 
     private var pictureFootnote: String {
-        switch store.settings.aspect {
-        case .widescreen:
-            return "16:9 is the shape of a PC monitor: you see the whole PC picture, with black bars where this screen's shape differs."
-        case .native:
-            #if os(macOS)
-            let screen = "the shape of this display in full screen (\(pixelSize), measured on the display a stream opens on)"
-            #else
-            let screen = "this screen's shape (\(pixelSize))"
-            #endif
-            var text = "Fill Screen asks the PC for \(screen). It only fills the screen edge to edge when the PC can output that shape, which usually needs a virtual display set up for Sunshine. Until then the PC adds the black bars itself."
-            if !store.settings.optimizeGameSettings { text += " Turn on Optimize game settings below: without it Sunshine cannot switch the PC's display to this shape." }
-            return text
-        }
-    }
-
-    private var codecSection: some View {
-        Section {
-            Picker("Codec", selection: settings.codec) {
-                ForEach(MoonlightStreamSettings.Codec.allCases) { codec in Text(codec.title).tag(codec) }
-            }
-            Toggle("HDR (HEVC Main 10)", isOn: settings.hdr)
-                .disabled(!MoonlightDeviceCapabilities.supportsHDR || store.settings.codec == .h264)
-            Toggle("Frame pacing", isOn: settings.framePacing)
-        } header: {
-            Text("Codec & presentation")
-        } footer: {
-            Text(codecFootnote)
-        }
-    }
-
-    private var codecFootnote: String {
         var notes: [String] = []
-        notes.append(MoonlightDeviceCapabilities.supportsHEVC ? "This device decodes HEVC in hardware; Automatic prefers it and falls back to H.264." : "This device has no HEVC hardware decoder, so H.264 is used.")
-        if let hostSupportsHEVC, !hostSupportsHEVC { notes.append("The PC's encoder reports no HEVC support.") }
-        notes.append(MoonlightDeviceCapabilities.supportsHDR ? "HDR needs an HDR-capable PC display and Sunshine's HDR option." : "This display cannot show HDR.")
-        notes.append("Frame pacing holds one frame to smooth jitter at the cost of a little latency. AV1 is not available in Orbit yet.")
+        if MoonlightDeviceCapabilities.offersAspectChoice {
+            switch store.settings.aspect {
+            case .widescreen:
+                notes.append("Fit shows the whole PC picture, with black bars where this screen's shape differs.")
+            case .native:
+                #if os(macOS)
+                notes.append("Fill asks the PC for this display's full-screen shape (\(pixelSize)). The PC needs a display of that shape, usually a virtual one, or it adds the black bars itself.")
+                #else
+                notes.append("Fill asks the PC for this screen's shape (\(pixelSize)). The PC needs a display of that shape, usually a virtual one, or it adds the black bars itself.")
+                #endif
+                if !store.settings.optimizeGameSettings { notes.append("Turn on Match the stream's resolution below.") }
+            }
+        }
+        if let hdr = MoonlightStreamSettingsCopy.hdrNote(hostSupportsHEVC: hostSupportsHEVC, codec: store.settings.codec, device: deviceName) { notes.append(hdr) }
+        notes.append(MoonlightStreamSettingsCopy.framePacing)
         return notes.joined(separator: " ")
     }
 
-    private var audioSection: some View {
-        Section("Audio") {
-            Picker("Layout", selection: settings.audio) {
-                ForEach(MoonlightStreamSettings.AudioLayout.allCases) { layout in Text(layout.title).tag(layout) }
-            }
-            Toggle("Keep playing audio on the PC", isOn: settings.playAudioOnHost)
-        }
-    }
+    // MARK: Controls
 
-    private var hostSection: some View {
-        Section {
-            Toggle("Optimize game settings", isOn: settings.optimizeGameSettings)
-            Toggle("Quit app when the stream ends", isOn: settings.quitAppOnDisconnect)
-        } header: {
-            Text("Host")
-        } footer: {
-            Text("Optimize asks Sunshine to switch the PC to the stream resolution while streaming. Quitting on disconnect closes the app on the PC instead of leaving it running for a later resume.")
-        }
-    }
-
-    private var inputSection: some View {
+    private var controlsSection: some View {
         Section {
             #if os(iOS)
-            Picker("On-screen controller", selection: settings.onScreenController) {
-                ForEach(MoonlightStreamSettings.OnScreenControllerMode.allCases) { mode in Text(mode.title).tag(mode) }
-            }
-            Picker("Touch", selection: settings.touchMode) {
-                ForEach(MoonlightStreamSettings.TouchMode.allCases) { mode in Text(mode.title).tag(mode) }
-            }
+            segmentedRow("Touch", selection: settings.touchMode, options: MoonlightStreamSettings.TouchMode.allCases) { $0.title }
             if store.settings.touchMode == .trackpad {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Text("Pointer speed")
-                        Spacer()
-                        Text(String(format: "%.1f×", store.settings.trackpadSensitivity)).monospacedDigit().foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text(verbatim: String(format: "%.1f×", store.settings.trackpadSensitivity))
+                            .orbitNumberFont(.row)
+                            .foregroundStyle(palette.text1)
+                            .lineLimit(1)
                     }
                     Slider(value: settings.trackpadSensitivity, in: 0.5...2.5, step: 0.1)
+                        .accessibilityLabel("Pointer speed")
                 }
             }
+            segmentedRow("On-screen controller", selection: settings.onScreenController,
+                         options: MoonlightStreamSettings.OnScreenControllerMode.allCases) { $0.title }
             #endif
-            Toggle("Show statistics overlay", isOn: settings.showStatistics)
+            Toggle("Statistics overlay", isOn: settings.showStatistics)
         } header: {
-            Text("Input & overlay")
+            sectionHeader("Controls")
         } footer: {
             #if os(iOS)
-            Text("Trackpad moves the PC pointer relative to your finger; Touchscreen sends taps where you touch. Game controllers and hardware keyboards work in both modes. The on-screen controller is a virtual Xbox controller over the stream: Automatic shows it while no game controller is connected, and the Controller button in the stream's controls shows or hides it at any time. Three fingers tap the keyboard open; the handle at the top brings the controls back.")
-            #elseif os(macOS)
-            Text("Click the video to capture the mouse and keyboard; press Control-Option-Shift-Z to release, Control-Option-Shift-F to switch full screen on or off, Control-Option-Shift-Q to end the stream. Game controllers are forwarded automatically.")
+            footnote("Automatic shows the controller when no game controller is connected. During a stream, tap with three fingers to type on the PC.")
             #else
-            Text("Game controllers paired with Apple TV are forwarded; the Siri Remote acts as a trackpad.")
+            footnote("Click the video to capture the mouse and keyboard. ⌃⌥⇧Z releases them, ⌃⌥⇧F switches full screen and ⌃⌥⇧Q ends the stream. Game controllers work automatically.")
             #endif
         }
+        .modifier(OrbitStreamSettingsRowBackground())
+    }
+
+    // MARK: Audio, PC, network
+
+    private var audioSection: some View {
+        Section {
+            Picker("Speakers", selection: settings.audio) {
+                ForEach(MoonlightStreamSettings.AudioLayout.allCases) { layout in Text(layout.title).tag(layout) }
+            }
+            Toggle("Also play on the PC", isOn: settings.playAudioOnHost)
+        } header: {
+            sectionHeader("Audio")
+        }
+        .modifier(OrbitStreamSettingsRowBackground())
+    }
+
+    private var pcSection: some View {
+        Section {
+            Toggle("Match the stream's resolution", isOn: settings.optimizeGameSettings)
+            Toggle("Quit the game when the stream ends", isOn: settings.quitAppOnDisconnect)
+        } header: {
+            sectionHeader("On the PC")
+        } footer: {
+            footnote(MoonlightStreamSettingsCopy.onThePC)
+        }
+        .modifier(OrbitStreamSettingsRowBackground())
     }
 
     private var networkSection: some View {
         Section {
-            Picker("Packet size", selection: settings.packetSize) {
-                ForEach(MoonlightStreamSettings.PacketSize.allCases) { size in Text(size.title).tag(size) }
+            segmentedRow("Connection", selection: settings.packetSize, options: MoonlightStreamSettings.PacketSize.allCases) {
+                MoonlightStreamSettingsCopy.connectionTitle($0)
             }
         } header: {
-            Text("Network")
+            sectionHeader("Network")
         } footer: {
-            Text("Choose Remote network when you stream from outside your home network; smaller packets avoid fragmentation.")
+            footnote(MoonlightStreamSettingsCopy.network)
         }
+        .modifier(OrbitStreamSettingsRowBackground())
+    }
+
+    private var resetSection: some View {
+        Section {
+            Button("Reset to recommended") { confirmReset = true }
+                .buttonStyle(OrbitTextButtonStyle())
+                .frame(maxWidth: .infinity)
+                #if os(iOS)
+                .listRowBackground(Color.clear)
+                #endif
+        }
+    }
+
+    // MARK: Pieces
+
+    /// A label with a native segmented control: side by side when both fit, the control under the label otherwise
+    /// (On-screen controller on an iPhone, large text). The Mac's grouped form lays it out itself.
+    @ViewBuilder
+    private func segmentedRow<Value: Hashable>(_ title: String, selection: Binding<Value>, options: [Value],
+                                               label: @escaping (Value) -> String) -> some View {
+        let picker = Picker(title, selection: selection) {
+            ForEach(options, id: \.self) { option in Text(label(option)).tag(option) }
+        }
+        .pickerStyle(.segmented)
+        #if os(macOS)
+        picker
+        #else
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 8)
+                picker.labelsHidden().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                picker.labelsHidden()
+            }
+            .padding(.vertical, 4)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private func sectionHeader(_ title: String) -> some View {
+        #if os(iOS)
+        Text(title).font(.orbitSection).foregroundStyle(palette.text1).textCase(nil)
+        #else
+        Text(title)
+        #endif
+    }
+
+    @ViewBuilder
+    private func footnote(_ text: String) -> some View {
+        #if os(iOS)
+        Text(text).font(.orbitFootnote).foregroundStyle(palette.text2)
+        #else
+        Text(text)
+        #endif
     }
 
     /// The frame `resolution` gives with the current Picture choice and codec limits.
@@ -477,14 +599,18 @@ struct MoonlightStreamSettingsView: View {
         candidate.resolution = resolution
         return candidate.pixelSize(hostSupportsHEVC: hostSupportsHEVC).description
     }
+}
 
-    private func bitrateText(_ kbps: Int) -> String {
-        kbps % 1000 == 0 ? "\(kbps / 1000) Mbps" : String(format: "%.1f Mbps", Double(kbps) / 1000)
+/// iPhone and iPad: rows on `surface1` over the `bg0` page. The Mac keeps its native grouped rows.
+private struct OrbitStreamSettingsRowBackground: ViewModifier {
+    @Environment(\.orbitPalette) private var palette
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.listRowBackground(palette.surface1)
+        #else
+        content
+        #endif
     }
 }
-
 #endif
-
-enum MoonlightStreamSettingsCopy {
-    static let unlockBitrate = "Unlock bitrate limit allows up to 500 Mbps for a wired or fast Wi-Fi 6/7 home network. Sunshine on the PC and the network have to keep up, or the picture stutters."
-}
