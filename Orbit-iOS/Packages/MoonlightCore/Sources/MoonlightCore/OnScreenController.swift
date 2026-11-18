@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Landscape (iPhone and iPad held sideways): the controls hug the bottom corners like a gamepad's grips, so the
 /// middle of the picture stays clear. Left: LT and LB stacked above the left stick, the D-pad to its lower right.
-/// Right, mirrored: RT and RB above A/B/X/Y, the right stick to its lower left. View and Menu sit small at the
+/// Right, mirrored: RT and RB above A/B/X/Y (56–64 pt circles), the right stick to their lower left, under X. View and Menu sit small at the
 /// bottom centre. Portrait: two rows along the bottom edge (left stick and A/B/X/Y above the D-pad and the right
 /// stick), so the letterboxed picture above stays free.
 public struct MoonlightGamepadLayout: Equatable, Sendable {
@@ -28,8 +28,8 @@ public struct MoonlightGamepadLayout: Equatable, Sendable {
         let scale = min(1.3, max(0.8, min(area.width, area.height) / (landscape ? 350 : 370)))
         let stickRadius = 52 * scale
         let dpadSize = 108 * scale
-        let faceSize = 44 * scale            // one of A/B/X/Y
-        let faceOffset = 46 * scale          // from the cluster's centre to each button's centre
+        let faceSize = min(64, max(56, 56 * scale))   // one of A/B/X/Y: 56 pt on a phone, up to 64 on an iPad
+        let faceOffset = faceSize * 0.8               // from the cluster's centre to each button's centre (7 pt apart)
         let clusterSize = faceOffset * 2 + faceSize
         let shoulder = CGSize(width: 70 * scale, height: 32 * scale)
         let small = CGSize(width: 44 * scale, height: 28 * scale)
@@ -44,8 +44,11 @@ public struct MoonlightGamepadLayout: Equatable, Sendable {
         if landscape {
             dpadCenter = CGPoint(x: area.minX + stickRadius * 2 + gap + dpadSize / 2, y: area.maxY - dpadSize / 2)
             leftStickCenter = CGPoint(x: area.minX + stickRadius, y: area.maxY - dpadSize * 0.55 - stickRadius)
-            clusterCenter = CGPoint(x: area.maxX - clusterSize / 2, y: area.maxY - dpadSize * 0.55 - clusterSize / 2 + 8 * scale)
-            rightStickCenter = CGPoint(x: area.maxX - clusterSize - gap - stickRadius, y: area.maxY - stickRadius)
+            // The face buttons sit high enough for the right stick to tuck in under X, left of A (as on a gamepad),
+            // which keeps the stick out of the middle of the picture.
+            let clusterY = min(area.maxY - dpadSize * 0.55 - clusterSize / 2, area.maxY - stickRadius * 2 - gap / 2 - faceSize / 2)
+            clusterCenter = CGPoint(x: area.maxX - clusterSize / 2, y: clusterY)
+            rightStickCenter = CGPoint(x: clusterCenter.x - faceSize / 2 - gap - stickRadius, y: area.maxY - stickRadius)
         } else {
             dpadCenter = CGPoint(x: area.minX + dpadSize / 2, y: area.maxY - dpadSize / 2)
             rightStickCenter = CGPoint(x: area.maxX - stickRadius, y: area.maxY - stickRadius)
@@ -135,7 +138,22 @@ final class MoonlightOnScreenControllerView: UIView {
 
     private var layout = MoonlightGamepadLayout(frames: [:], scale: 1)
     private var layers: [Control: CAShapeLayer] = [:]
+    /// Each control's legend: a text layer (A, LB…) or a layer masked by a symbol or arrows, recoloured on press.
     private var labels: [Control: CALayer] = [:]
+
+    /// The look: translucent dark glass with a hairline, white legends, no colour. A pressed control inverts
+    /// (white fill, dark legend), like an active button in the stream's toolbar.
+    private enum Style {
+        static let fill = UIColor(white: 0.06, alpha: 0.40)
+        static let stroke = UIColor(white: 1, alpha: 0.22)
+        static let legend = UIColor(white: 1, alpha: 0.92)
+        static let pressedFill = UIColor(white: 0.96, alpha: 0.88)
+        static let pressedStroke = UIColor(white: 1, alpha: 0.95)
+        static let pressedLegend = UIColor(white: 0.06, alpha: 1)
+        static let knob = UIColor(white: 1, alpha: 0.30)
+        static let knobHeld = UIColor(white: 1, alpha: 0.55)
+        static let knobStroke = UIColor(white: 1, alpha: 0.5)
+    }
     private let leftKnob = CAShapeLayer()
     private let rightKnob = CAShapeLayer()
     private let dpadHighlight = CAShapeLayer()
@@ -157,16 +175,16 @@ final class MoonlightOnScreenControllerView: UIView {
         accessibilityElementsHidden = true
         for control in Control.allCases {
             let shape = CAShapeLayer()
-            shape.lineWidth = 1.5
+            shape.lineWidth = 1
             layer.addSublayer(shape)
             layers[control] = shape
         }
-        dpadHighlight.fillColor = UIColor.white.withAlphaComponent(0.42).cgColor
+        dpadHighlight.fillColor = Style.pressedFill.cgColor
         layer.addSublayer(dpadHighlight)
         for knob in [leftKnob, rightKnob] {
-            knob.fillColor = UIColor.white.withAlphaComponent(0.34).cgColor
-            knob.strokeColor = UIColor.white.withAlphaComponent(0.6).cgColor
-            knob.lineWidth = 1.5
+            knob.fillColor = Style.knob.cgColor
+            knob.strokeColor = Style.knobStroke.cgColor
+            knob.lineWidth = 1
             layer.addSublayer(knob)
         }
     }
@@ -260,6 +278,8 @@ final class MoonlightOnScreenControllerView: UIView {
 
     /// The control under `point`, with a little slack around each so thumbs do not miss.
     private func control(at point: CGPoint) -> Control? {
+        // A touch right on a face button is that button, even where the right stick's slack reaches it.
+        if let face = faceButton(at: point), distance(point, layout.frame(face).center) <= layout.frame(face).width / 2 { return face }
         for control in [Control.leftStick, .rightStick] {
             let frame = layout.frame(control)
             if frame.width > 0, distance(point, frame.center) <= frame.width / 2 * 1.3 { return control }
@@ -372,43 +392,50 @@ final class MoonlightOnScreenControllerView: UIView {
 
     private func labelLayer(for control: Control, in frame: CGRect, scale: CGFloat) -> CALayer? {
         let text: String
-        var color = UIColor.white.withAlphaComponent(0.85)
         switch control {
-        case .a: text = "A"; color = UIColor(red: 0.45, green: 0.85, blue: 0.4, alpha: 0.95)
-        case .b: text = "B"; color = UIColor(red: 0.95, green: 0.4, blue: 0.38, alpha: 0.95)
-        case .x: text = "X"; color = UIColor(red: 0.4, green: 0.62, blue: 1, alpha: 0.95)
-        case .y: text = "Y"; color = UIColor(red: 1, green: 0.82, blue: 0.3, alpha: 0.95)
+        case .a: text = "A"
+        case .b: text = "B"
+        case .x: text = "X"
+        case .y: text = "Y"
         case .leftBumper: text = "LB"
         case .rightBumper: text = "RB"
         case .leftTrigger: text = "LT"
         case .rightTrigger: text = "RT"
-        case .back: return symbolLayer("rectangle.on.rectangle", in: frame, pointSize: 12 * scale)
-        case .start: return symbolLayer("line.3.horizontal", in: frame, pointSize: 12 * scale)
+        case .back: return symbolLayer("rectangle.on.rectangle", in: frame, pointSize: 13 * scale)
+        case .start: return symbolLayer("line.3.horizontal", in: frame, pointSize: 13 * scale)
         case .dpad: return dpadArrows(in: frame)
         case .leftStick, .rightStick: return nil
         }
         let label = CATextLayer()
         label.string = text
-        label.font = UIFont.systemFont(ofSize: 10, weight: .bold)
-        label.fontSize = (control == .a || control == .b || control == .x || control == .y ? 18 : 13) * scale
-        label.foregroundColor = color.cgColor
+        let isFace = control == .a || control == .b || control == .x || control == .y
+        let size = (isFace ? 22 : 14) * scale
+        let base = UIFont.systemFont(ofSize: size, weight: .semibold)
+        label.font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
+        label.fontSize = size
+        label.foregroundColor = Style.legend.cgColor
         label.alignmentMode = .center
         label.contentsScale = window?.screen.scale ?? UIScreen.main.scale
-        let height = label.fontSize * 1.25
+        let height = size * 1.22
         label.frame = CGRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height)
         return label
     }
 
+    /// A layer in the legend colour, cut out by an SF Symbol, so a press can recolour it.
     private func symbolLayer(_ name: String, in frame: CGRect, pointSize: CGFloat) -> CALayer? {
         let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
         guard let image = UIImage(systemName: name, withConfiguration: configuration)?
-            .withTintColor(UIColor.white.withAlphaComponent(0.85), renderingMode: .alwaysOriginal) else { return nil }
+            .withTintColor(.white, renderingMode: .alwaysOriginal) else { return nil }
         let renderer = UIGraphicsImageRenderer(size: image.size)
         let flat = renderer.image { _ in image.draw(at: .zero) }
+        let mask = CALayer()
+        mask.contents = flat.cgImage
+        mask.contentsScale = flat.scale
+        mask.contentsGravity = .resizeAspect
+        mask.frame = CGRect(origin: .zero, size: image.size)
         let symbol = CALayer()
-        symbol.contents = flat.cgImage
-        symbol.contentsScale = flat.scale
-        symbol.contentsGravity = .resizeAspect
+        symbol.backgroundColor = Style.legend.cgColor
+        symbol.mask = mask
         symbol.frame = CGRect(x: frame.midX - image.size.width / 2, y: frame.midY - image.size.height / 2, width: image.size.width, height: image.size.height)
         return symbol
     }
@@ -416,9 +443,9 @@ final class MoonlightOnScreenControllerView: UIView {
     private func dpadArrows(in frame: CGRect) -> CALayer {
         let arrows = CAShapeLayer()
         arrows.frame = bounds
-        arrows.fillColor = UIColor.white.withAlphaComponent(0.7).cgColor
+        arrows.fillColor = Style.legend.withAlphaComponent(0.75).cgColor
         let path = UIBezierPath()
-        let size = frame.width * 0.09
+        let size = frame.width * 0.08
         let reach = frame.width * 0.36
         for (dx, dy) in [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)] {
             let tip = CGPoint(x: frame.midX + CGFloat(dx) * (reach + size), y: frame.midY + CGFloat(dy) * (reach + size))
@@ -444,8 +471,13 @@ final class MoonlightOnScreenControllerView: UIView {
             case .dpad, .leftStick, .rightStick: pressed = false
             default: pressed = held.contains(control)
             }
-            shape.fillColor = UIColor.white.withAlphaComponent(pressed ? 0.4 : 0.1).cgColor
-            shape.strokeColor = UIColor.white.withAlphaComponent(pressed ? 0.7 : 0.32).cgColor
+            shape.fillColor = (pressed ? Style.pressedFill : Style.fill).cgColor
+            shape.strokeColor = (pressed ? Style.pressedStroke : Style.stroke).cgColor
+            // The legend inverts with its button (the D-pad's arrows stay; its pressed arm lights up below).
+            if control != .dpad, let label = labels[control] {
+                let color = (pressed ? Style.pressedLegend : Style.legend).cgColor
+                if let text = label as? CATextLayer { text.foregroundColor = color } else { label.backgroundColor = color }
+            }
         }
         // Sticks: the knob follows the finger within the base; a clicked stick lights up.
         for (knob, control, offset, click) in [(leftKnob, Control.leftStick, leftOffset, MoonlightGamepadState.leftStickClick),
@@ -455,7 +487,7 @@ final class MoonlightOnScreenControllerView: UIView {
             let length = hypot(offset.dx, offset.dy)
             let limited = length > radius && length > 0 ? CGVector(dx: offset.dx / length * radius, dy: offset.dy / length * radius) : offset
             knob.position = CGPoint(x: frame.midX + limited.dx, y: frame.midY + limited.dy)
-            knob.fillColor = UIColor.white.withAlphaComponent(state.buttons & click != 0 ? 0.7 : 0.34).cgColor
+            knob.fillColor = (state.buttons & click != 0 ? Style.pressedFill : (length > 0 ? Style.knobHeld : Style.knob)).cgColor
         }
         // D-pad: the pressed arms light up.
         let dpad = layout.frame(.dpad)
