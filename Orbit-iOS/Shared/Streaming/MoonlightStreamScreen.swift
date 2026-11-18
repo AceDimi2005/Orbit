@@ -206,6 +206,8 @@ private struct MoonlightSessionLayer: View {
                         .orbitGlass(in: Capsule())
                         .padding(.horizontal, 24)
                         .padding(.bottom, 28)
+                    // The on-screen controller owns the bottom edge: the toast sits in the free middle instead.
+                    if showsController { Spacer() }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .allowsHitTesting(false)
@@ -364,9 +366,19 @@ private struct MoonlightSessionLayer: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
             #endif
+            // With the on-screen controller up, the statistics move to the top so they never cover its buttons.
+            if statsVisible && showsController {
+                HStack {
+                    MoonlightStatisticsPanel(statistics: session.statistics)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                if statsVisible { MoonlightStatisticsPanel(statistics: session.statistics).transition(.opacity) }
+                if statsVisible && !showsController { MoonlightStatisticsPanel(statistics: session.statistics).transition(.opacity) }
                 Spacer(minLength: 0)
                 #if !os(iOS)
                 if overlayVisible { hint.transition(.opacity) }
