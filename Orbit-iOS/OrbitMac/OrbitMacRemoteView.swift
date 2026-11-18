@@ -3,8 +3,8 @@ import SwiftUI
 
 // MARK: - Remote control page
 
-/// Remote control: a pointer-capturing trackpad surface plus keyboard, media,
-/// quick-action and gamepad cards. Cursor packets go through the view model's
+/// Remote control as modes (Trackpad · Keyboard · Media · Gamepad, ⌥⌘1–4): one mode on screen at a time,
+/// the pointer-capturing trackpad surface first. Cursor packets go through the view model's
 /// coalesced `/ws/input` path; keys, gamepad buttons and actions use HTTP.
 struct MacRemoteView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
