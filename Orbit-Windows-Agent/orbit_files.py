@@ -285,10 +285,22 @@ def _known_folder(identifier):
         ole.CoTaskMemFree(ctypes.cast(pointer, ctypes.c_void_p))
 
 
+def _with_space(row):
+    """Adds the drive's free and total bytes ("412 GB free of 1 TB" in the apps). A drive without media or one
+    Windows can't read keeps the row without them; the apps then show it without a bar."""
+    try:
+        usage = shutil.disk_usage(row["path"])
+    except (OSError, ValueError):
+        return row
+    if usage.total > 0:
+        row["freeBytes"], row["totalBytes"] = int(usage.free), int(usage.total)
+    return row
+
+
 def file_roots():
     roots, shortcuts = [], []
     if os.name != "nt":
-        return {"roots": [{"name": "Local files", "path": str(Path.home()), "kind": "drive"}], "shortcuts": []}
+        return {"roots": [_with_space({"name": "Local files", "path": str(Path.home()), "kind": "drive"})], "shortcuts": []}
     kernel = ctypes.windll.kernel32
     kernel.GetLogicalDrives.argtypes = []
     kernel.GetLogicalDrives.restype = ctypes.c_uint32
@@ -300,8 +312,8 @@ def file_roots():
             path = f"{chr(65 + index)}:\\"
             drive_type = kernel.GetDriveTypeW(path)
             if drive_type in (2, 3, 5, 6):
-                roots.append({"name": f"{chr(65 + index)}:", "path": path,
-                              "kind": "external" if drive_type == 2 else "drive"})
+                roots.append(_with_space({"name": f"{chr(65 + index)}:", "path": path,
+                                          "kind": "external" if drive_type == 2 else "drive"}))
     folders = [("Desktop", "b4bfcc3a-db2c-424c-b029-7fe99a87c641"),
                ("Downloads", "374de290-123f-4565-9164-39c4925e467b"),
                ("Documents", "fdd39ad0-238f-46af-adb4-6c85480369c7"),

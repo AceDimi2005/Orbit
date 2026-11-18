@@ -24,7 +24,8 @@ enum OrbitBottomActivity: Equatable {
 }
 
 /// App-wide activities that aren't the view model's: the short note after a cancel, and file transfers.
-/// Files will publish its uploads and downloads here (`begin`, `update`, `end`), with a cancel handler.
+/// Files publishes its uploads, downloads and operations here (`beginTransfer`, `updateTransfer`, `endTransfer`),
+/// with a cancel handler (Orbit/Files/PCFilesStore.swift).
 @MainActor
 final class OrbitActivityCenter: ObservableObject {
     static let shared = OrbitActivityCenter()
@@ -46,6 +47,15 @@ final class OrbitActivityCenter: ObservableObject {
 
     /// "Shutdown cancelled" for 2 seconds, then the accessory hides.
     func notePowerCancelled(_ message: String) {
+        note(message)
+    }
+
+    /// A finished transfer ("Uploaded Projects") for 2 seconds, with the same check mark.
+    func noteFinished(_ message: String) {
+        note(message)
+    }
+
+    private func note(_ message: String) {
         noteTask?.cancel()
         powerNote = message
         noteTask = Task { [weak self] in

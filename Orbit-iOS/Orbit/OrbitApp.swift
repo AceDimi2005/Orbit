@@ -37,6 +37,9 @@ struct OrbitApp: App {
             if ProcessInfo.processInfo.environment["ORBIT_KEYBAR_PREVIEW"] != nil {
                 // The stream's keyboard and its row of PC keys without a stream, for screenshots.
                 MoonlightKeyBarPreview()
+            } else if MoonlightStreamPreviewFlags.isEnabled {
+                // The stream overlay and on-screen controller over a black picture, no PC (MoonlightStreamScreen.swift).
+                MoonlightStreamOverlayPreview()
             } else {
                 ContentView()
             }

@@ -407,7 +407,7 @@ struct MoonlightFillScreenSetupView: View {
             }
             if !optimizeGameSettings {
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Optimize game settings", isOn: $optimizeGameSettings)
+                    Toggle("Match the stream's resolution", isOn: $optimizeGameSettings)
                     Text("Needed for Fill Screen: it lets Sunshine switch the virtual display to this size for each stream.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -608,8 +608,8 @@ struct MoonlightFillScreenManualSteps: View {
             step(2, "Add \(size.description) to the virtual display's resolutions, at the frame rate you stream at.")
             step(3, "In Sunshine's web UI, under Audio/Video, choose the virtual display as the display to stream and let Sunshine change its resolution to the one the client asks for.")
             step(4, optimizeGameSettings
-                 ? "Keep Optimize game settings on in Stream Settings: it is what lets Sunshine switch the display to this size."
-                 : "Turn on Optimize game settings in Stream Settings: without it Sunshine never switches the display to this size.")
+                 ? "Keep Match the stream's resolution on in Stream quality: it is what lets Sunshine switch the display to this size."
+                 : "Turn on Match the stream's resolution in Stream quality: without it Sunshine never switches the display to this size.")
             Text("On the PC, the Orbit companion's tray menu (Set up full-screen streaming) walks through the same steps. Change Sunshine's settings between streams: Sunshine restarts to apply them.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

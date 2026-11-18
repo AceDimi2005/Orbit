@@ -156,7 +156,11 @@ public final class MoonlightStreamSession: ObservableObject {
         box.streamConfig.fps = Int32(settings.frameRate)
         box.streamConfig.bitrate = Int32(bitrateKbps)
         box.streamConfig.packetSize = settings.packetSize.bytes
-        box.streamConfig.streamingRemotely = settings.packetSize == .remote ? STREAM_CFG_REMOTE : STREAM_CFG_AUTO
+        switch settings.packetSize {
+        case .auto: box.streamConfig.streamingRemotely = STREAM_CFG_AUTO
+        case .home: box.streamConfig.streamingRemotely = STREAM_CFG_LOCAL
+        case .remote: box.streamConfig.streamingRemotely = STREAM_CFG_REMOTE
+        }
         box.streamConfig.audioConfiguration = settings.audio.configuration
         box.streamConfig.supportedVideoFormats = settings.supportedVideoFormats
         box.streamConfig.clientRefreshRateX100 = Int32(MoonlightDeviceCapabilities.maximumFrameRate * 100)
