@@ -269,32 +269,66 @@ struct PCReadingTileView: View {
 
 // MARK: - Grid
 
-/// Tiles in two columns with a 12 pt gap; rows share their height and a lone last tile spans both columns.
-/// One column at accessibility text sizes.
+/// Tiles in two columns (three in the iPad's right column) with a 12 pt gap; rows share their height and a lone
+/// last tile spans the row. One column at accessibility text sizes.
 struct PCReadingsGrid: View {
     @ObservedObject var vm: OrbitViewModel
     let tiles: [PCReadingTile]
     var dimmed = false
+    var maxColumns = 2
     var onSelect: (PCReadingTile) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var columns: Int { dynamicTypeSize.isAccessibilitySize ? 1 : 2 }
-
+    private var columns: Int { dynamicTypeSize.isAccessibilitySize ? 1 : maxColumns }
     var body: some View {
+        Group {
+            if columns > 2 {
+                rows
+            } else {
+                grid
+            }
+        }
+        .animation(OrbitMotion.state, value: tiles)
+    }
+
+    private func rowTiles(from start: Int) -> [PCReadingTile] {
+        Array(tiles[start..<min(start + columns, tiles.count)])
+    }
+
+    private func tileButton(_ tile: PCReadingTile) -> some View {
+        Button { onSelect(tile) } label: {
+            PCReadingTileView(tile: tile, reading: PCTileReading.make(tile, vm: vm), dimmed: dimmed)
+        }
+        .buttonStyle(OrbitPlainPressStyle())
+    }
+
+    /// Two columns (iPhone): a lone last tile spans both.
+    private var grid: some View {
         Grid(horizontalSpacing: OrbitSpacing.item, verticalSpacing: OrbitSpacing.item) {
             ForEach(Array(stride(from: 0, to: tiles.count, by: columns)), id: \.self) { start in
                 GridRow {
-                    let row = Array(tiles[start..<min(start + columns, tiles.count)])
+                    let row = rowTiles(from: start)
                     ForEach(row) { tile in
-                        Button { onSelect(tile) } label: {
-                            PCReadingTileView(tile: tile, reading: PCTileReading.make(tile, vm: vm), dimmed: dimmed)
-                        }
-                        .buttonStyle(OrbitPlainPressStyle())
-                        .gridCellColumns(row.count == 1 ? columns : 1)
+                        tileButton(tile)
+                            .gridCellColumns(row.count == 1 ? columns : 1)
                     }
                 }
             }
         }
-        .animation(OrbitMotion.state, value: tiles)
+    }
+
+    /// Three columns (iPad): rows of equal-width tiles of one height; a short last row shares the width evenly.
+    private var rows: some View {
+        VStack(spacing: OrbitSpacing.item) {
+            ForEach(Array(stride(from: 0, to: tiles.count, by: columns)), id: \.self) { start in
+                HStack(spacing: OrbitSpacing.item) {
+                    ForEach(rowTiles(from: start)) { tile in
+                        tileButton(tile)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

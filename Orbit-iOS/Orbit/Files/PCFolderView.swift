@@ -31,6 +31,8 @@ struct PCFolderView: View {
     /// Presented from the List, not from inside the Add menu: a picker living in a Menu never appears.
     @State private var showPhotoPicker = false
     @State private var reloadID = UUID()
+    /// Files or folders from another app are being dragged over the list.
+    @State private var isDropTargeted = false
     /// Name / date / size / kind, direction and folders on top; kept between launches and folders.
     @AppStorage("orbit.files.sorting.v1") private var sorting: OrbitFileSorting = .standard
     /// Off (default, like iOS's "Transfer to Mac or PC: Automatic"): JPEG and H.264 that open anywhere on Windows.
@@ -62,6 +64,15 @@ struct PCFolderView: View {
         }
         .listStyle(.insetGrouped)
         .orbitListChrome()
+        // Drag and drop from other apps (Files, Photos, Safari…): files and whole folders upload into this folder
+        // through the same pipeline as + › Upload files / Upload a folder.
+        .onDrop(of: PCDroppedItem.acceptedTypes, isTargeted: $isDropTargeted) { providers in
+            guard canAct, !providers.isEmpty else { return false }
+            store.uploadDropped(providers, into: route.path)
+            return true
+        }
+        .overlay { dropHighlight }
+        .animation(OrbitMotion.quick, value: isDropTargeted)
         .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu { titleMenu }
@@ -105,6 +116,30 @@ struct PCFolderView: View {
             Text("Windows moves them to the Recycle Bin. Orbit never deletes anything permanently.")
         }
         .animation(OrbitMotion.state, value: selecting)
+    }
+
+    /// While a drag hovers: an accent outline around the list and what a drop will do.
+    @ViewBuilder private var dropHighlight: some View {
+        if isDropTargeted {
+            RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous)
+                .strokeBorder(canAct ? palette.accent : palette.text3, lineWidth: 2)
+                .padding(8)
+                .overlay(alignment: .top) {
+                    Label(canAct ? "Drop to upload to \(route.name)" : "Connect to upload", systemImage: "arrow.up.doc")
+                        .font(.orbitSubheadStrong)
+                        .foregroundStyle(palette.text1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .orbitGlass(in: Capsule())
+                        .padding(.top, 20)
+                        .padding(.horizontal, 24)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+        }
     }
 
     private var recycleTitle: String {

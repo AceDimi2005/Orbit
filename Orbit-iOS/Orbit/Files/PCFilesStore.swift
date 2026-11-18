@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A short message shown at the top of a Files screen: what went wrong, or what an upload changed on the way
 /// ("2 renamed because the name was already taken").
@@ -394,6 +395,35 @@ final class PCFilesStore: ObservableObject {
         }
     }
 
+    /// Files and folders dropped from another app (drag and drop, mostly on iPad). Each item is copied out of its
+    /// provider into a temporary folder first, because the provider's copy is gone once its callback returns, then
+    /// uploaded like items picked in the Files app (folders keep their structure).
+    func uploadDropped(_ providers: [NSItemProvider], into directory: String) {
+        guard !providers.isEmpty else { return }
+        let count = providers.count
+        begin("Preparing upload", detail: "Reading \(count) dropped item\(count == 1 ? "" : "s")…", progress: nil) { [weak self] client, id, generation in
+            guard let self else { return }
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("OrbitDrop-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: staging) }
+            var urls: [URL] = []
+            var unreadable = 0
+            for (index, provider) in providers.enumerated() {
+                guard !Task.isCancelled, self.isCurrent(id, generation) else { return }
+                self.publish(id, detail: .some(count > 1 ? "Reading \(index + 1) of \(count)" : "Reading the dropped item…"))
+                let folder = staging.appendingPathComponent("\(index)", isDirectory: true)
+                if let url = await PCDroppedItem.copy(provider, into: folder) { urls.append(url) } else { unreadable += 1 }
+            }
+            guard !Task.isCancelled, self.isCurrent(id, generation) else { return }
+            guard !urls.isEmpty else {
+                self.show("Orbit couldn't read what was dropped. Drop files or folders, or use + › Upload files.", isError: true)
+                return
+            }
+            let note = unreadable > 0 ? "\(unreadable) dropped item\(unreadable == 1 ? "" : "s") could not be read." : nil
+            await self.runUpload(urls, into: directory, client: client, id: id, generation: generation, note: note)
+        }
+    }
+
     private func runUpload(_ urls: [URL], into directory: String, client: OrbitAPIClient, id: UUID, generation: Int, note: String?) async {
         let destination = PCFilePaths.name(of: directory)
         do {
@@ -501,5 +531,43 @@ final class PCFilesStore: ObservableObject {
 
     private static func isCancellation(_ error: Error) -> Bool {
         error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+}
+
+// MARK: - Drag and drop
+
+/// One item dropped from another app, copied to a local file or folder that stays until the upload ends.
+enum PCDroppedItem {
+    /// The content types the Files tab accepts as a drop: folders, packages and anything that is a file.
+    static let acceptedTypes: [UTType] = [.folder, .package, .data]
+
+    static func copy(_ provider: NSItemProvider, into folder: URL) async -> URL? {
+        let types = provider.registeredContentTypes
+        guard let type = types.first(where: { $0.conforms(to: .folder) })
+                ?? types.first(where: { $0.conforms(to: .package) || $0.conforms(to: .data) }) else { return nil }
+        let suggested = provider.suggestedName
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, _ in
+                guard let url else { continuation.resume(returning: nil); return }
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let destination = folder.appendingPathComponent(name(for: url, suggested: suggested))
+                    try FileManager.default.copyItem(at: url, to: destination)
+                    continuation.resume(returning: destination)
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    /// The name the sending app gave the item ("IMG_0042" + ".jpeg"), else the delivered file's own name.
+    static func name(for url: URL, suggested: String?) -> String {
+        let suggested = suggested?.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let suggested, !suggested.isEmpty else { return url.lastPathComponent }
+        let ext = url.pathExtension
+        if ext.isEmpty || (suggested as NSString).pathExtension.lowercased() == ext.lowercased() { return suggested }
+        return suggested + "." + ext
     }
 }

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A2000000000000000000014C /* PCFilesRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000162 /* PCFilesRoot.swift */; };
+		A2000000000000000000014B /* PCPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000161 /* PCPages.swift */; };
 		A30000000000000000000107 /* OrbitWatchPCPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000160 /* OrbitWatchPCPage.swift */; };
 		A5000000000000000000010A /* TVSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015F /* TVSettingsTab.swift */; };
 		A50000000000000000000109 /* TVAudioTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000015E /* TVAudioTab.swift */; };
@@ -356,6 +358,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B20000000000000000000162 /* PCFilesRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCFilesRoot.swift; sourceTree = "<group>"; };
+		B20000000000000000000161 /* PCPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCPages.swift; sourceTree = "<group>"; };
 		B20000000000000000000160 /* OrbitWatchPCPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitWatchPCPage.swift; sourceTree = "<group>"; };
 		B2000000000000000000015F /* TVSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSettingsTab.swift; sourceTree = "<group>"; };
 		B2000000000000000000015E /* TVAudioTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVAudioTab.swift; sourceTree = "<group>"; };
@@ -648,6 +652,7 @@
 				B2000000000000000000014E /* PCFilesStore.swift */,
 				B2000000000000000000014F /* PCFilesComponents.swift */,
 				B20000000000000000000150 /* PCFolderView.swift */,
+				B20000000000000000000162 /* PCFilesRoot.swift */,
 			);
 			path = Files;
 			sourceTree = "<group>";
@@ -686,6 +691,7 @@
 				B2000000000000000000014A /* ReadingsGrid.swift */,
 				B2000000000000000000014B /* MetricDetailSheet.swift */,
 				B2000000000000000000014C /* ReadingsEditorView.swift */,
+				B20000000000000000000161 /* PCPages.swift */,
 			);
 			path = PC;
 			sourceTree = "<group>";
@@ -1240,6 +1246,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2000000000000000000014C /* PCFilesRoot.swift in Sources */,
+				A2000000000000000000014B /* PCPages.swift in Sources */,
 				A2000000000000000000014A /* DemoCoverArt.swift in Sources */,
 				A20000000000000000000149 /* WidgetsSettingsView.swift in Sources */,
 				A20000000000000000000148 /* GeneralSettingsView.swift in Sources */,

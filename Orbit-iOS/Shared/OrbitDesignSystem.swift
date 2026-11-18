@@ -851,6 +851,8 @@ struct OrbitRingStat: View {
 /// At accessibility text sizes it becomes rows with a small ring, the label and the value.
 struct OrbitRingCluster: View {
     var items: [OrbitRingItem]
+    /// The largest ring; each ring still fits its third of the width.
+    var maxDiameter: CGFloat = 104
     var onSelect: ((OrbitRingItem) -> Void)? = nil
     @Environment(\.orbitPalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -886,7 +888,7 @@ struct OrbitRingCluster: View {
         } else {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(items) { item in
-                    selectable(item) { OrbitRingStat(item: item) }
+                    selectable(item) { OrbitRingStat(item: item, maxDiameter: maxDiameter) }
                 }
             }
         }
