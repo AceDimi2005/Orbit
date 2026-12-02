@@ -41,12 +41,20 @@ class SettingsValidationTests(StoreMixin, unittest.TestCase):
 
     def test_defaults_when_nothing_was_saved(self):
         self.assertEqual(alerts.current_alerts(self.store), alerts.DEFAULT_ALERTS)
-        self.assertEqual(alerts.DEFAULT_ALERTS["temperature"], {"enabled": True, "cpu": 90, "gpu": 85, "forSeconds": 30})
+        self.assertEqual(alerts.DEFAULT_ALERTS["temperature"], {"enabled": True, "cpu": 90, "gpu": 85, "forSeconds": 30,
+                                                                "sustainedMinutes": 10})
+        self.assertEqual(alerts.DEFAULT_ALERTS["disk"], {"enabled": True, "minFreeGB": 10})
+        for kind in ("windowsUpdate", "crash"):
+            self.assertTrue(alerts.DEFAULT_ALERTS[kind]["enabled"])
+        # The digests are opt-in: an agent update never starts sending them by itself.
+        self.assertFalse(alerts.DEFAULT_ALERTS["firstDay"]["enabled"])
+        self.assertFalse(alerts.DEFAULT_ALERTS["weekly"]["enabled"])
 
     def test_put_is_a_full_replace_with_defaults_for_missing_keys(self):
         saved = alerts.save_alerts({"temperature": {"cpu": 95, "forSeconds": 10}, "downloads": {"enabled": False},
                                     "pcToasts": False, "futureKey": {"x": 1}}, self.store)
-        self.assertEqual(saved["temperature"], {"enabled": True, "cpu": 95, "gpu": 85, "forSeconds": 10})
+        self.assertEqual(saved["temperature"], {"enabled": True, "cpu": 95, "gpu": 85, "forSeconds": 10,
+                                               "sustainedMinutes": 10})
         self.assertFalse(saved["downloads"]["enabled"])
         self.assertFalse(saved["pcToasts"])
         self.assertNotIn("futureKey", saved)
@@ -68,6 +76,11 @@ class SettingsValidationTests(StoreMixin, unittest.TestCase):
             ({"downloads": {"enabled": 1}}, "true or false"),
             ({"tasks": "on"}, "must be an object"),
             ({"pcToasts": "no"}, "true or false"),
+            ({"temperature": {"sustainedMinutes": 121}}, "sustainedMinutes"),
+            ({"temperature": {"sustainedMinutes": 1.5}}, "sustainedMinutes"),
+            ({"disk": {"minFreeGB": 0}}, "between 1 and 1000 GB"),
+            ({"disk": {"minFreeGB": "lots"}}, "between 1 and 1000 GB"),
+            ({"weekly": {"enabled": "yes"}}, "true or false"),
         ]
         for body, words in cases:
             with self.subTest(body=body), self.assertRaises(ValueError) as refused:
@@ -78,12 +91,23 @@ class SettingsValidationTests(StoreMixin, unittest.TestCase):
         self.store.replace("alerts", {"temperature": {"cpu": "x", "gpu": 70, "forSeconds": 5}, "online": {"enabled": False},
                                       "pcToasts": "maybe", "tasks": []})
         current = alerts.current_alerts(self.store)
-        self.assertEqual(current["temperature"], {"enabled": True, "cpu": 90, "gpu": 70, "forSeconds": 5})
+        self.assertEqual(current["temperature"], {"enabled": True, "cpu": 90, "gpu": 70, "forSeconds": 5,
+                                                  "sustainedMinutes": 10})
         self.assertFalse(current["online"]["enabled"])
         self.assertTrue(current["pcToasts"])
         self.assertTrue(current["tasks"]["enabled"])
         self.assertFalse(alerts.kind_enabled("online", self.store))
         self.assertTrue(alerts.kind_enabled("downloads", self.store))
+
+    def test_first_day_report_is_armed_once_when_turned_on(self):
+        days = iter(["2026-12-01", "2026-12-05"])
+        alerts.save_alerts({}, self.store, day_of=lambda _: next(days))
+        self.assertNotIn("firstDayArmedDay", self.store.get("alertsState", {}) or {})
+        alerts.save_alerts({"firstDay": {"enabled": True}}, self.store, day_of=lambda _: next(days))
+        self.assertEqual(self.store.get("alertsState")["firstDayArmedDay"], "2026-12-01")
+        # A second phone setting up later doesn't move it.
+        alerts.save_alerts({"firstDay": {"enabled": True}}, self.store, day_of=lambda _: next(days))
+        self.assertEqual(self.store.get("alertsState")["firstDayArmedDay"], "2026-12-01")
 
     def test_pc_toasts_setting_is_the_one_orbit_notify_reads(self):
         import orbit_notify
@@ -112,8 +136,10 @@ class RouteTests(StoreMixin, unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), alerts.DEFAULT_ALERTS)
         self.assertEqual(response.headers["cache-control"], "no-store")
-        body = {"temperature": {"enabled": True, "cpu": 88, "gpu": 80, "forSeconds": 60}, "downloads": {"enabled": True},
-                "tasks": {"enabled": False}, "online": {"enabled": True}, "summary": {"enabled": True}, "pcToasts": True}
+        body = {"temperature": {"enabled": True, "cpu": 88, "gpu": 80, "forSeconds": 60, "sustainedMinutes": 5},
+                "downloads": {"enabled": True}, "tasks": {"enabled": False}, "online": {"enabled": True},
+                "summary": {"enabled": True}, "disk": {"enabled": True, "minFreeGB": 25}, "windowsUpdate": {"enabled": False},
+                "crash": {"enabled": True}, "firstDay": {"enabled": False}, "weekly": {"enabled": True}, "pcToasts": True}
         response = self.client.put("/api/alerts", json=body, headers=AUTH)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), body)
@@ -163,8 +189,16 @@ class TemperatureMonitorTests(unittest.TestCase):
         self.assertEqual((kind, title), ("temperature.high", "CPU is running hot"))
         self.assertIn("92 °C", body)
         self.assertIn("30 seconds", body)
+        # 2 °C over the threshold is a warning; 8 °C or more over it is critical (breaks through Focus).
+        self.assertEqual(self.emit.call_args.kwargs["level"], "active")
+        self.assertEqual(self.emit.call_args.kwargs["data"],
+                         {"sensor": "cpu", "temperature": 92.0, "threshold": 90, "critical": False})
+
+    def test_critical_readings_are_time_sensitive(self):
+        emitted = self.feed(31, cpu=98)
+        self.assertEqual(len(emitted), 1)
         self.assertEqual(self.emit.call_args.kwargs["level"], "timeSensitive")
-        self.assertEqual(self.emit.call_args.kwargs["data"], {"sensor": "cpu", "temperature": 92.0, "threshold": 90})
+        self.assertTrue(self.emit.call_args.kwargs["data"]["critical"])
 
     def test_a_dip_below_the_threshold_restarts_the_hold_time(self):
         self.feed(20, cpu=95)
@@ -184,11 +218,35 @@ class TemperatureMonitorTests(unittest.TestCase):
         self.assertEqual(len(self.feed(31, cpu=95)), 1)
         self.feed(5, cpu=80)  # re-armed
         # Hot again within the cooldown: waits for the 10 minutes to pass, then alerts once.
+        self.config["temperature"]["sustainedMinutes"] = 0  # only temperature.high here
         emitted = self.feed(alerts.COOLDOWN_SECONDS - 60, cpu=95, step=5.0)
         self.assertEqual(emitted, [])
         emitted = self.feed(120, cpu=95, step=5.0)
         self.assertEqual(len(emitted), 1)
         self.assertGreaterEqual(self.monitor.state("cpu")["lastAlert"] - 1000.0, alerts.COOLDOWN_SECONDS)
+
+    def test_sustained_heat_alerts_once_per_hot_streak(self):
+        self.config["temperature"]["sustainedMinutes"] = 5
+        emitted = self.feed(4 * 60, cpu=93, step=5.0)
+        self.assertEqual([event["kind"] for event in emitted], ["temperature.high"])
+        # Dips just under the threshold (not 5 °C under) don't end the hot streak.
+        emitted = self.feed(30, cpu=88, step=5.0) + self.feed(60, cpu=93, step=5.0)
+        sustained = [event for event in emitted if event["kind"] == "temperature.sustained"]
+        self.assertEqual(len(sustained), 1)
+        self.assertEqual(sustained[0]["level"], "timeSensitive")
+        self.assertEqual(sustained[0]["title"], "CPU has been hot for 5 minutes")
+        self.assertEqual(sustained[0]["data"]["sensor"], "cpu")
+        self.assertGreaterEqual(sustained[0]["data"]["seconds"], 300)
+        # Still hot: no repeat. Cooled down for real, then hot for 5 minutes again: one more.
+        self.assertEqual([e for e in self.feed(20 * 60, cpu=93, step=10.0) if e["kind"] == "temperature.sustained"], [])
+        self.feed(10, cpu=80, step=5.0)
+        again = [e for e in self.feed(6 * 60, cpu=93, step=5.0) if e["kind"] == "temperature.sustained"]
+        self.assertEqual(len(again), 1)
+
+    def test_sustained_heat_can_be_turned_off(self):
+        self.config["temperature"]["sustainedMinutes"] = 0
+        emitted = self.feed(30 * 60, cpu=93, step=10.0)
+        self.assertNotIn("temperature.sustained", [event["kind"] for event in emitted])
 
     def test_sensors_are_independent(self):
         emitted = self.feed(31, cpu=95, gpu=86)

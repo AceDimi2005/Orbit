@@ -3,11 +3,24 @@
 `GET /api/alerts` and `PUT /api/alerts` (main token, HTTPS only) read and replace the alert settings
 stored on the PC (settings section `alerts`), so every phone paired with this PC sees the same choices:
 
-    {"temperature": {"enabled": true, "cpu": 90, "gpu": 85, "forSeconds": 30},
+    {"temperature": {"enabled": true, "cpu": 90, "gpu": 85, "forSeconds": 30, "sustainedMinutes": 10},
      "downloads": {"enabled": true}, "tasks": {"enabled": true}, "online": {"enabled": true},
-     "summary": {"enabled": true}, "pcToasts": true}
+     "summary": {"enabled": true}, "disk": {"enabled": true, "minFreeGB": 10},
+     "windowsUpdate": {"enabled": true}, "crash": {"enabled": true},
+     "firstDay": {"enabled": false}, "weekly": {"enabled": false}, "pcToasts": true}
 
-PUT is a full replace: anything left out goes back to its default. Unknown keys are ignored.
+PUT is a full replace: anything left out goes back to its default. Unknown keys are ignored. The
+apps edit the object they read and send all of it back (OrbitJSON), so an older app keeps sections
+it does not know about.
+
+`disk`, `windowsUpdate` and `crash` are the PC health alerts of orbit_health_alerts; `firstDay` and
+`weekly` are the digests of orbit_insights. Turning `firstDay` on for the first time arms the
+"first day" report for today (alerts state `firstDayArmedDay`); it is sent the next morning.
+
+A temperature alert is `timeSensitive` when the reading is CRITICAL_MARGIN °C or more above its
+threshold, else `active`. `temperature.sustained` (timeSensitive) follows when a sensor stayed hot
+(never `HYSTERESIS_DEGREES` below its threshold) for `sustainedMinutes` (0 turns it off), once per
+hot streak.
 
 `TemperatureMonitor.observe(snapshot)` runs on every telemetry tick. A sensor (CPU or GPU) has to stay
 at or above its threshold for `forSeconds` before `temperature.high` is emitted. After an alert the
@@ -38,17 +51,26 @@ LOGGER = logging.getLogger("orbit.alerts")
 SECTION = "alerts"
 STATE_SECTION = "alertsState"
 DEFAULT_ALERTS = {
-    "temperature": {"enabled": True, "cpu": 90, "gpu": 85, "forSeconds": 30},
+    "temperature": {"enabled": True, "cpu": 90, "gpu": 85, "forSeconds": 30, "sustainedMinutes": 10},
     "downloads": {"enabled": True},
     "tasks": {"enabled": True},
     "online": {"enabled": True},
     "summary": {"enabled": True},
+    "disk": {"enabled": True, "minFreeGB": 10},
+    "windowsUpdate": {"enabled": True},
+    "crash": {"enabled": True},
+    "firstDay": {"enabled": False},
+    "weekly": {"enabled": False},
     "pcToasts": True,
 }
-KINDS = ("downloads", "tasks", "online", "summary")
+KINDS = ("downloads", "tasks", "online", "summary", "disk", "windowsUpdate", "crash", "firstDay", "weekly")
 TEMPERATURE_LIMITS = (40, 120)
 FOR_SECONDS_LIMITS = (0, 600)
+SUSTAINED_MINUTES_LIMITS = (0, 120)
+MIN_FREE_GB_LIMITS = (1, 1000)
 HYSTERESIS_DEGREES = 5.0
+# A reading this far above its threshold is critical: the alert breaks through Focus (timeSensitive).
+CRITICAL_MARGIN = 8.0
 COOLDOWN_SECONDS = 10 * 60
 # Ticks further apart than this (the agent paused, the PC slept) restart a "too hot" streak.
 MAX_SAMPLE_GAP_SECONDS = 20.0
@@ -111,6 +133,19 @@ def validate_alerts(body):
         if not _is_number(value) or not low_s <= value <= high_s or not float(value).is_integer():
             raise ValueError(f"forSeconds must be a whole number of seconds from {low_s} to {high_s}.")
         result["temperature"]["forSeconds"] = int(value)
+    if "sustainedMinutes" in temperature:
+        value = temperature["sustainedMinutes"]
+        low_m, high_m = SUSTAINED_MINUTES_LIMITS
+        if not _is_number(value) or not low_m <= value <= high_m or not float(value).is_integer():
+            raise ValueError(f"sustainedMinutes must be a whole number of minutes from {low_m} to {high_m}.")
+        result["temperature"]["sustainedMinutes"] = int(value)
+    disk = _check_section(body, "disk")
+    if "minFreeGB" in disk:
+        value = disk["minFreeGB"]
+        low_g, high_g = MIN_FREE_GB_LIMITS
+        if not _is_number(value) or not low_g <= value <= high_g:
+            raise ValueError(f"The low disk space alert must be between {low_g} and {high_g} GB.")
+        result["disk"]["minFreeGB"] = _whole(value)
     for kind in KINDS:
         section = _check_section(body, kind)
         if "enabled" in section:
@@ -162,15 +197,41 @@ def current_alerts(store=None):
 
 
 def kind_enabled(kind, store=None):
-    """Whether events of one family (`downloads`, `tasks`, `online`, `summary`, `temperature`) are on."""
+    """Whether events of one family (`downloads`, `tasks`, `online`, `summary`, `temperature`, `disk`,
+    `windowsUpdate`, `crash`, `firstDay`, `weekly`) are on."""
     alerts = current_alerts(store)
     section = alerts.get(kind)
     return bool(section.get("enabled", True)) if isinstance(section, dict) else True
 
 
-def save_alerts(body, store=None):
+def save_alerts(body, store=None, *, clock=time.time, day_of=None):
     validated = validate_alerts(body)
-    return _merged(_store(store).replace(SECTION, validated))
+    settings = _store(store)
+    saved = _merged(settings.replace(SECTION, validated))
+    arm_first_day(saved, settings, clock=clock, day_of=day_of)
+    return saved
+
+
+def _local_day(timestamp):
+    return time.strftime("%Y-%m-%d", time.localtime(timestamp))
+
+
+def arm_first_day(alerts, store=None, *, clock=time.time, day_of=None):
+    """The first time `firstDay` is on, today becomes the day the "first day" report covers (sent the
+    next morning by orbit_insights). Never re-armed: a second phone setting up later changes nothing."""
+    if not (alerts.get("firstDay") or {}).get("enabled"):
+        return None
+    settings = _store(store)
+    try:
+        state = settings.get(STATE_SECTION, {}) or {}
+        if isinstance(state, dict) and state.get("firstDayArmedDay"):
+            return None
+        day = (day_of or _local_day)(clock())
+        settings.update(STATE_SECTION, {"firstDayArmedDay": day})
+        return day
+    except Exception:
+        LOGGER.warning("Could not arm the first-day report", exc_info=True)
+        return None
 
 
 def _duration_text(seconds):
@@ -194,7 +255,8 @@ class TemperatureMonitor:
         self._cooldown = float(cooldown_seconds)
         self._hysteresis = float(hysteresis)
         self._lock = threading.Lock()
-        self._sensors = {name: {"since": None, "armed": True, "lastAlert": None, "lastSeen": None}
+        self._sensors = {name: {"since": None, "armed": True, "lastAlert": None, "lastSeen": None,
+                                "hotSince": None, "sustainedSent": False}
                          for name, _, _ in self.SENSORS}
 
     def state(self, sensor):
@@ -216,8 +278,11 @@ class TemperatureMonitor:
         temperature = config.get("temperature") or {}
         enabled = bool(temperature.get("enabled", True))
         hold = float(temperature.get("forSeconds", 30))
+        sustained_minutes = temperature.get("sustainedMinutes", 10)
+        sustained = float(sustained_minutes) * 60.0 if _is_number(sustained_minutes) and sustained_minutes > 0 else None
         now = float(self._clock())
         alerts = []
+        long_alerts = []
         with self._lock:
             for name, field, label in self.SENSORS:
                 state = self._sensors[name]
@@ -226,12 +291,26 @@ class TemperatureMonitor:
                 previous_seen, state["lastSeen"] = state["lastSeen"], now
                 if previous_seen is not None and now - previous_seen > MAX_SAMPLE_GAP_SECONDS:
                     state["since"] = None
+                    state["hotSince"] = None
                 if not _is_number(value) or not _is_number(threshold):
                     # A missing reading never counts towards (or against) a streak.
                     state["since"] = None
+                    state["hotSince"] = None
                     continue
                 value = float(value)
                 threshold = float(threshold)
+                # The sustained streak only ends once the sensor really cooled down (hysteresis), so a
+                # reading that hovers around the threshold still counts as one long hot spell.
+                if value <= threshold - self._hysteresis or not enabled:
+                    state["hotSince"] = None
+                    state["sustainedSent"] = False
+                elif value >= threshold:
+                    if state["hotSince"] is None:
+                        state["hotSince"] = now
+                    if (sustained is not None and not state["sustainedSent"]
+                            and now - state["hotSince"] >= sustained):
+                        state["sustainedSent"] = True
+                        long_alerts.append((name, label, value, threshold, now - state["hotSince"]))
                 if value < threshold:
                     state["since"] = None
                     if not state["armed"] and value <= threshold - self._hysteresis:
@@ -254,20 +333,38 @@ class TemperatureMonitor:
         emitted = []
         for name, label, value, threshold, held, hold in alerts:
             emitted.append(self._send(name, label, value, threshold, max(held, hold)))
+        for name, label, value, threshold, held in long_alerts:
+            emitted.append(self._send_sustained(name, label, value, threshold, held))
         return emitted
 
     def _send(self, sensor, label, value, threshold, held):
         emit = self._emit or orbit_events.emit
+        critical = value >= threshold + CRITICAL_MARGIN
         if held >= 1:
             body = (f"The {label} has been at {value:.0f} °C or more for {_duration_text(held)}. "
                     f"Your alert is set to {threshold:.0f} °C.")
         else:
             body = f"The {label} reached {value:.0f} °C. Your alert is set to {threshold:.0f} °C."
         try:
-            return emit("temperature.high", f"{label} is running hot", body, level="timeSensitive",
-                        data={"sensor": sensor, "temperature": round(value, 1), "threshold": _whole(threshold)})
+            return emit("temperature.high", f"{label} is running hot", body,
+                        level="timeSensitive" if critical else "active",
+                        data={"sensor": sensor, "temperature": round(value, 1), "threshold": _whole(threshold),
+                              "critical": critical})
         except Exception:
             LOGGER.exception("Could not record the %s temperature alert", label)
+            return None
+
+    def _send_sustained(self, sensor, label, value, threshold, held):
+        emit = self._emit or orbit_events.emit
+        body = (f"The {label} has stayed around {threshold:.0f} °C or more for {_duration_text(held)} "
+                f"(now {value:.0f} °C). Check the fans and airflow, or lower the game's settings.")
+        try:
+            return emit("temperature.sustained", f"{label} has been hot for {_duration_text(held)}", body,
+                        level="timeSensitive",
+                        data={"sensor": sensor, "temperature": round(value, 1), "threshold": _whole(threshold),
+                              "seconds": int(held)})
+        except Exception:
+            LOGGER.exception("Could not record the sustained %s temperature alert", label)
             return None
 
 
@@ -433,7 +530,9 @@ def create_alerts_router(verify_control, store_provider=None):
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         try:
-            return _merged(settings().replace(SECTION, validated))
+            saved = _merged(settings().replace(SECTION, validated))
+            arm_first_day(saved, settings())
+            return saved
         except (OSError, ValueError) as error:
             LOGGER.warning("Could not save the alert settings", exc_info=True)
             raise HTTPException(503, "The PC could not save these alert settings. Try again in a moment.") from error
