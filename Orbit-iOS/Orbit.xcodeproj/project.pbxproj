@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ADEC0F14D25BE8FBE2A1C5EA /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC01F3905A5570470CC227 /* OnboardingView.swift */; };
 		ADEC01088E8F613692938EF4 /* NotificationSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */; };
 		ADEC05C893EA35D3BCBC8460 /* OrbitTips.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC07FEA83495A9DFD4E100 /* OrbitTips.swift */; };
 		ADEC0531448AE310EF992A9C /* PCSetupHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC07E6C21885D248FF0848 /* PCSetupHelp.swift */; };
@@ -368,6 +369,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		BDEC01F3905A5570470CC227 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSetupView.swift; sourceTree = "<group>"; };
 		BDEC07FEA83495A9DFD4E100 /* OrbitTips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitTips.swift; sourceTree = "<group>"; };
 		BDEC07E6C21885D248FF0848 /* PCSetupHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCSetupHelp.swift; sourceTree = "<group>"; };
@@ -645,6 +647,7 @@
 		CDEC022C9A9791704CFA8C27 /* Onboarding */ = {
 			isa = PBXGroup;
 			children = (
+				BDEC01F3905A5570470CC227 /* OnboardingView.swift */,
 				BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */,
 				BDEC07FEA83495A9DFD4E100 /* OrbitTips.swift */,
 				BDEC07E6C21885D248FF0848 /* PCSetupHelp.swift */,
@@ -1280,6 +1283,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADEC0F14D25BE8FBE2A1C5EA /* OnboardingView.swift in Sources */,
 				ADEC01088E8F613692938EF4 /* NotificationSetupView.swift in Sources */,
 				ADEC05C893EA35D3BCBC8460 /* OrbitTips.swift in Sources */,
 				ADEC0531448AE310EF992A9C /* PCSetupHelp.swift in Sources */,
