@@ -174,11 +174,11 @@ HWiNFO vede mai mulți senzori decât celelalte surse (hotspot GPU, tensiuni, te
 
 1. Instalează [HWiNFO64](https://www.hwinfo.com/download/) și pornește-l (modul **Sensors-only** este suficient), în aceeași sesiune Windows ca agentul.
 2. În **Settings** din HWiNFO bifează **Shared Memory Support** și păstrează HWiNFO pornit. Opțiunea este oprită implicit.
-3. În Orbit, **Settings → Sensors → Sensor source** alege:
+3. În Orbit, **Settings → PC → Sensors & FPS → Sensor source** alege:
    - **Automatic** (implicit): HWiNFO când partajează date proaspete, altfel MSI Afterburner / LibreHardwareMonitor / senzorii sistemului, ca până acum.
    - **HWiNFO**: numai HWiNFO. Dacă HWiNFO nu partajează, citirile rămân goale și ecranul spune de ce, fără valori vechi.
    - **Standard**: nu folosește HWiNFO.
-4. **Settings → Sensors → All sensors** listează toți senzorii din HWiNFO, grupați, cu valori live.
+4. **Settings → PC → Sensors & FPS → All sensors** listează toți senzorii din HWiNFO, grupați, cu valori live.
 
 **Limita versiunii gratuite:** HWiNFO64 fără licență Pro oprește memoria partajată după aproximativ **12 ore** (apare o notificare în HWiNFO). Atunci Orbit afișează că HWiNFO nu mai partajează și, în modul Automatic, revine singur la celelalte surse. Pentru a continua: oprește și repornește **Shared Memory Support**, repornește HWiNFO sau folosește HWiNFO Pro. Citirile se consideră proaspete doar dacă HWiNFO și-a actualizat senzorii în ultimele ~10 secunde.
 
@@ -186,7 +186,7 @@ HWiNFO vede mai mulți senzori decât celelalte surse (hotspot GPU, tensiuni, te
 
 **API:** `GET /api/sensors` (token + HTTPS) întoarce sursa activă, starea HWiNFO și toți senzorii pe grupuri; `GET`/`PUT /api/sensors/source` citește și schimbă setarea (`auto`, `hwinfo`, `builtin`, salvată pe PC în `settings.json`, secțiunea `sensors`). Capacitățile `sensors` și `hwinfo` apar în `GET /api/capabilities`. `python check_monitoring.py` sau `python orbit_hwinfo.py` arată pe PC-ul real ce vede agentul.
 
-**Licență HWiNFO:** Orbit nu distribuie fișiere sau antete HWiNFO; deschide doar memoria partajată a unui HWiNFO instalat de utilizator. Condițiile HWiNFO pentru aplicații terțe care citesc memoria partajată au fost modificate de mai multe ori (vezi forumul HWiNFO); verifică-le înainte de a distribui o versiune care activează HWiNFO implicit.
+**Licență HWiNFO:** Orbit nu distribuie fișiere sau antete HWiNFO; deschide doar memoria partajată a unui HWiNFO instalat de utilizator. HWiNFO este gratuit pentru uz personal, necomercial, cu limita de 12 ore pe Shared Memory; utilizarea comercială sau fără limită necesită HWiNFO Pro ([hwinfo.com/licenses](https://www.hwinfo.com/licenses/)). Verifică termenii de licență înainte de a distribui o versiune care activează HWiNFO implicit.
 
 ## Volum fluid
 
