@@ -102,6 +102,11 @@ class HTTPSGateTests(TempStores):
         self.assertEqual(self.http.get("/api/status").status_code, 401)
         # Updates are applied over HTTPS only, even with the switch on.
         self.assertEqual(self.http.post("/api/update/apply", headers=AUTH).status_code, 426)
+        # The Sunshine web UI login and its PIN never travel over plain HTTP either.
+        self.assertEqual(self.http.post("/api/sunshine/credentials", headers=AUTH,
+                                        json={"username": "u", "password": "p"}).status_code, 426)
+        self.assertEqual(self.http.delete("/api/sunshine/credentials", headers=AUTH).status_code, 426)
+        self.assertEqual(self.http.post("/api/sunshine/pin", headers=AUTH, params={"pin": "1234"}).status_code, 426)
         security.set_legacy_http_allowed(False)
         self.assertEqual(self.http.get("/api/status", headers=AUTH).status_code, 426)
         self.assertEqual(self.settings.get("security"), {"allowLegacyHTTP": False})

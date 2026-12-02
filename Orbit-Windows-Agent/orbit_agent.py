@@ -1273,7 +1273,7 @@ class SunshineLogin(BaseModel):
     password: str
 
 
-@app.post("/api/sunshine/credentials")
+@app.post("/api/sunshine/credentials", dependencies=[Depends(require_https)])
 def save_sunshine_credentials(login: SunshineLogin, authorization: str = Header(None)):
     """Stores the Sunshine web UI login next to the agent token so `/api/sunshine/pin` can use it."""
     verify_token(authorization)
@@ -1287,7 +1287,7 @@ def save_sunshine_credentials(login: SunshineLogin, authorization: str = Header(
     return {"status": "saved", "canSubmitPin": True}
 
 
-@app.delete("/api/sunshine/credentials")
+@app.delete("/api/sunshine/credentials", dependencies=[Depends(require_https)])
 def delete_sunshine_credentials(authorization: str = Header(None)):
     verify_token(authorization)
     try:
@@ -1414,7 +1414,7 @@ def post_sunshine_pin(credentials, pin, name, client_address=None, timeout=10.0,
         raise HTTPException(status_code=409, detail="Sunshine did not accept the PIN. Start pairing in Orbit first, then try again.")
 
 
-@app.post("/api/sunshine/pin")
+@app.post("/api/sunshine/pin", dependencies=[Depends(require_https)])
 def submit_sunshine_pin(request: Request, pin: str = Query(..., min_length=4, max_length=4, pattern=r"^[0-9]{4}$"),
                         name: str = Query("Orbit", min_length=1, max_length=40), authorization: str = Header(None)):
     """Types the pairing PIN into Sunshine for the user (needs the saved web UI login).
