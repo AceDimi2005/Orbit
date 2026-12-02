@@ -1528,6 +1528,18 @@ app.include_router(create_display_mode_router(verify_token, require_https, DISPL
 register_feature("displayMode")
 
 
+# Every sensor HWiNFO shares, and the sensor source setting (orbit_hwinfo): GET /api/sensors, GET and
+# PUT /api/sensors/source. "hwinfo" is registered where HWiNFO can exist; whether it is live right now
+# is in the answer, not in the capability list.
+import orbit_hwinfo
+
+app.include_router(orbit_hwinfo.create_sensors_router(
+    verify_token, require_https, active_name=lambda: status_snapshot().get("sensorSource"), timestamp=timestamp))
+register_feature("sensors")
+if os.name == "nt":
+    register_feature("hwinfo")
+
+
 @app.websocket("/ws/stream")
 async def websocket_video_stream(websocket: WebSocket):
     if not authorized(websocket.headers.get("authorization")):

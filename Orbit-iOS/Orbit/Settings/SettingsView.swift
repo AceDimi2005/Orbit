@@ -53,6 +53,7 @@ struct SettingsView: View {
     @State private var showsStreamSettings = false
     @State private var showsPrivacy = false
     @State private var showsAcknowledgements = false
+    @State private var showsDemoSensors = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -77,6 +78,9 @@ struct SettingsView: View {
             }
             .navigationDestination(for: OrbitSettingsRoute.self) { route in
                 destination(route)
+            }
+            .navigationDestination(isPresented: $showsDemoSensors) {
+                MonitoringSourcesView(vm: vm)
             }
         }
         .sheet(isPresented: $showsPaywall) { OrbitProPaywallView() }
@@ -123,11 +127,13 @@ struct SettingsView: View {
     private var pcsSection: some View {
         Section {
             if vm.isDemoMode {
-                OrbitListRow(vm.metrics.hostname, systemImage: "desktopcomputer", showsChevron: false, glyphStyle: .settings) {
-                    OrbitStatusPill(.demo, text: String(localized: "Demo")).fixedSize()
+                Button { showsDemoSensors = true } label: {
+                    OrbitListRow(vm.metrics.hostname, systemImage: "desktopcomputer",
+                                 subtitle: String(localized: "Sensors & FPS"), glyphStyle: .settings) {
+                        OrbitStatusPill(.demo, text: String(localized: "Demo")).fixedSize()
+                    }
                 }
-                .listRowInsets(EdgeInsets())
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 58 }
+                .orbitSettingsRow()
             }
             ForEach(vm.savedPCs) { pc in
                 Button { path.append(.pc(pc.id)) } label: {

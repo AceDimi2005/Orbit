@@ -7,6 +7,7 @@ from orbit_hardware import IOCounterRates, detect_game, io_metrics, nvidia_metri
 
 
 def monitoring_report():
+    import orbit_hwinfo
     sensors = sensor_metrics()
     rates = IOCounterRates()
     io_metrics(rates)
@@ -25,9 +26,10 @@ def monitoring_report():
         "hardwareMonitorGpuTemp": sensors.get("gpuTemp"),
         "hardwareMonitorGpuSource": sensors.get("gpuSensorSource"),
         "nvidia": nvidia_metrics(),
+        "hwinfo": orbit_hwinfo.diagnose(),
         "network": traffic,
         "frames": frames,
-        "note": "Afterburner/RTSS are detected locally. Missing sensor/FPS sources stay null. This check does not install or start monitoring tools.",
+        "note": "Afterburner/RTSS/HWiNFO are detected locally. Missing sensor/FPS sources stay null. This check does not install or start monitoring tools.",
     }
 
 
