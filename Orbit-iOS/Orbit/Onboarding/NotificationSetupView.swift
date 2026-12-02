@@ -102,7 +102,7 @@ struct NotificationSetupView: View {
                     Text(line.text).font(.orbitSubhead).foregroundStyle(palette.text1)
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: line.icon).foregroundStyle(palette.accent)
+                    Image(systemName: line.icon).foregroundStyle(palette.accent).frame(width: 24)
                 }
             }
         }
@@ -194,7 +194,7 @@ struct NotificationSetupView: View {
         .padding(.vertical, OrbitSpacing.s)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(palette.bg0.opacity(0.94))
+        .background(palette.bg0.opacity(0.96).ignoresSafeArea(edges: .bottom))
     }
 
     // MARK: Actions

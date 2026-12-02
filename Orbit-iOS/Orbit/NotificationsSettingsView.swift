@@ -676,7 +676,9 @@ struct NotificationsSettingsView: View {
                         Spacer(minLength: 0)
                         if current == preset { Image(systemName: "checkmark").foregroundStyle(theme.accent) }
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityAddTraits(current == preset ? .isSelected : [])
             }
         } header: {
