@@ -12,7 +12,8 @@ a match the exe name is tidied ("Cyberpunk2077" → "Cyberpunk 2077"). The envir
 `ORBIT_STEAM_PATH`, `ORBIT_STEAM_LIBRARIES` (os.pathsep list) and `ORBIT_EPIC_MANIFESTS` replace
 the registry and default folders.
 
-`GET /api/summary?month=YYYY-MM` (main token, HTTPS only) answers
+`GET /api/summary?range=day|week|month[&date=YYYY-MM-DD]` answers the Summary page instead (see
+orbit_insights). `GET /api/summary?month=YYYY-MM` (main token, HTTPS only) answers
 `{"month", "playSeconds", "daysPlayed", "sessions", "topGame", "games": [...], "longestSession",
 "busiestDay", "peakCPUTemp", "peakGPUTemp", "energy": {"kWh", "cost", "currency"},
 "previous": {"month", "playSeconds", "kWh"}, "available": ["2026-09", "2026-10"]}`.
@@ -650,11 +651,15 @@ def create_summary_router(verify_control, require_encrypted, store_provider=None
                        dependencies=[Depends(verify_control), Depends(require_encrypted)])
 
     @router.get("/summary")
-    def get_summary(month: str | None = Query(default=None, max_length=16)):
+    def get_summary(month: str | None = Query(default=None, max_length=16),
+                    range_name: str | None = Query(default=None, alias="range", max_length=8),
+                    date: str | None = Query(default=None, max_length=16)):
         runtime = orbit_energy.current_runtime()
         if runtime is None:
             raise HTTPException(503, ("Monthly summaries are not running on the PC yet. Try again in a minute; "
                                      "if this keeps happening, restart Orbit PC Companion."))
+        if range_name is not None:
+            return _range_summary(runtime, range_name, date)
         try:
             year, number = parse_month(month) if month else parse_month(runtime.today()[:7])
         except ValueError as error:
@@ -666,5 +671,22 @@ def create_summary_router(verify_control, require_encrypted, store_provider=None
             return month_summary(runtime.ledger, year, number, price, day_of=runtime.day_of)
         except (sqlite3.Error, RuntimeError) as error:
             raise HTTPException(503, "The PC could not read its play history. Try again in a moment.") from error
+
+    def _range_summary(runtime, range_name, date):
+        """`?range=day|week|month[&date=YYYY-MM-DD]`: the Summary page (orbit_insights)."""
+        import orbit_insights
+        if range_name not in orbit_insights.RANGES:
+            raise HTTPException(422, "range must be day, week or month.")
+        anchor = orbit_insights.parse_day(date if date is not None else runtime.today())
+        if anchor is None:
+            raise HTTPException(422, "date must be a day such as 2026-12-01.")
+        store = store_provider() if store_provider is not None else None
+        price = orbit_energy.current_price(store)
+        try:
+            runtime.flush()
+            return orbit_insights.range_summary(runtime.ledger, range_name, anchor, price, now=runtime.now(),
+                                                day_of=runtime.day_of)
+        except (sqlite3.Error, RuntimeError) as error:
+            raise HTTPException(503, "The PC could not read its history. Try again in a moment.") from error
 
     return router

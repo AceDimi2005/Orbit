@@ -38,6 +38,8 @@ import orbit_alerts
 import orbit_downloads
 import orbit_energy
 import orbit_events
+import orbit_health_alerts
+import orbit_insights
 import orbit_input
 import orbit_library
 import orbit_links
@@ -357,7 +359,7 @@ async def lifespan(application):
         LOGGER.exception("The event log could not be opened; notifications from this PC are unavailable")
         event_log = None
     orbit_events.set_event_log(event_log)
-    orbit_energy.start(extra_trackers=(orbit_summary.GameTracker,), boot_mode=BOOT_MODE)
+    orbit_energy.start(extra_trackers=(orbit_summary.GameTracker, orbit_insights.HealthTracker), boot_mode=BOOT_MODE)
     STOP_EVENT.clear()
     threads = [threading.Thread(target=worker, daemon=True) for worker in (inventory_worker, telemetry_worker, sensor_worker, library_worker)]
     for thread in threads:
@@ -855,6 +857,7 @@ app.include_router(orbit_energy.create_energy_router(verify_token, require_https
 app.include_router(orbit_summary.create_summary_router(verify_token, require_https))
 register_feature("energy")
 register_feature("summary")
+register_feature("summaryRange")  # GET /api/summary?range=day|week|month (orbit_insights)
 
 
 @app.post("/api/input/gamepad")
@@ -1075,6 +1078,7 @@ def start_notification_features():
         deadline = time.monotonic() + 5
         for worker in workers:
             worker.join(max(0.1, deadline - time.monotonic()))
+        orbit_events.unregister_dispatcher(orbit_insights.count_alert)
         if push is not None:
             orbit_events.unregister_dispatcher(push.dispatch)
         orbit_push.set_shared_service(None)
@@ -1097,8 +1101,11 @@ def start_notification_features():
         orbit_power_after.set_shared_service(power)
         orbit_push.set_shared_service(push)
         orbit_events.register_dispatcher(push.dispatch)
+        orbit_events.register_dispatcher(orbit_insights.count_alert)
         wakers.extend((power.wake, push.wake))
         workers.extend(service.start(stop) for service in (downloads, tasks, power, push))
+        # Low disk space, Windows update waiting for a restart, unexpected shutdown (orbit_health_alerts).
+        workers.append(orbit_health_alerts.HealthWatcher().start(stop))
         orbit_alerts.announce_online()
     except Exception:
         LOGGER.exception("Notifications could not start; the rest of Orbit keeps working")
