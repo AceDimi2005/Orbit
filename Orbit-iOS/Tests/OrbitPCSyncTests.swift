@@ -207,6 +207,33 @@ enum OrbitPCSyncTests {
         check(storedTokens(fallbackStore) == ["fallback-token"], "without a keychain the token stays in KVS so sync keeps working")
         defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
 
+        // A PC removed while the iCloud switch is off loses its synced token at the next publish.
+        vault.refuses = false
+        let pendingStore = MemoryStore()
+        let later = item(id: "pend", token: "pending-token", updatedAt: 6_900)
+        OrbitPCCloudSync.now = { 7_000 }
+        OrbitPCCloudSync.publish(local: [later], to: pendingStore)
+        check(vault.tokens[OrbitPCCloudSync.identity(of: later)] == "pending-token", "pending PC's token is in the keychain")
+        OrbitPCCloudSync.isEnabled = { false }
+        OrbitPCCloudSync.now = { 7_050 }
+        OrbitPCCloudSync.publish(local: [], removing: [OrbitPCCloudSync.identity(of: later)], to: pendingStore)
+        OrbitPCCloudSync.isEnabled = { true }
+        OrbitPCCloudSync.now = { 7_100 }
+        OrbitPCCloudSync.publish(local: [], to: pendingStore)
+        check(vault.tokens[OrbitPCCloudSync.identity(of: later)] == nil, "a PC removed while sync was off loses its token")
+
+        // The tokens-moved flag waits until iCloud really holds no plaintext token: an empty (not yet downloaded)
+        // store doesn't count, so an older version's plaintext token arriving later is still taken out.
+        defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
+        let lateStore = MemoryStore()
+        OrbitPCCloudSync.publish(local: [], to: lateStore)
+        check(!defaults.bool(forKey: OrbitPCCloudSync.tokensMovedKey), "nothing downloaded yet: the flag stays off")
+        lateStore.values[OrbitPCCloudSync.itemsKey] = try! JSONEncoder().encode([secret])
+        check(OrbitPCCloudSync.publish(local: [], to: lateStore) && storedTokens(lateStore) == [""],
+              "an older version's plaintext token that arrives later is taken out")
+        check(defaults.bool(forKey: OrbitPCCloudSync.tokensMovedKey), "and only then the flag is set")
+        defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
+
         print("PASS: iCloud PC sync merge, .local → IPv4 normalisation, legacy payloads, fingerprint matching, token fill-in, no-op republish, removals, secondary addresses and the LAN/secondary route; tokens in iCloud Keychain")
     }
 }

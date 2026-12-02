@@ -291,7 +291,8 @@ enum OrbitPCCloudSync {
         let removedChanged = removed != storedRemoved
         let merged = merge(cloud: cloudItems(from: store), local: local, removed: removed)
         if !pending.isEmpty { localDefaults.removeObject(forKey: pendingRemovalsKey) }
-        for key in removing { tokens.remove(for: key) }
+        // PCs removed while sync was off (`pending`) lose their synced token too, not only today's removals.
+        for key in Set(removing).union(pending.keys) { tokens.remove(for: key) }
         // Tokens go to iCloud Keychain; one stays in the item only when the keychain refused it.
         let outgoing = merged.map { item -> OrbitSyncedPCItem in
             var copy = item
@@ -301,11 +302,17 @@ enum OrbitPCCloudSync {
         let stored = storedItems(in: store)
         // Tokens are left out of the comparison, so an older app that puts its token back into an item and a
         // newer one that takes it out do not rewrite iCloud in turn. Once per device, the tokens are taken out.
+        // The flag is set only once iCloud verifiably holds no plaintext token: not when the keychain refused one
+        // (it stays in the item) and not before iCloud has downloaded the items an older version wrote.
         let movesTokens = !localDefaults.bool(forKey: tokensMovedKey) && stored.contains { !$0.apiToken.isEmpty }
-        if !stored.isEmpty || !outgoing.isEmpty { localDefaults.set(true, forKey: tokensMovedKey) }
-        if !removedChanged, !movesTokens, equivalent(outgoing, stored, ignoringTokens: true) { return false }
+            && !equivalent(outgoing, stored)
+        if !removedChanged, !movesTokens, equivalent(outgoing, stored, ignoringTokens: true) {
+            if !stored.isEmpty, stored.allSatisfy({ $0.apiToken.isEmpty }) { localDefaults.set(true, forKey: tokensMovedKey) }
+            return false
+        }
         guard let data = try? JSONEncoder().encode(outgoing) else { return false }
         store.set(data, forKey: itemsKey)
+        if !outgoing.isEmpty, outgoing.allSatisfy({ $0.apiToken.isEmpty }) { localDefaults.set(true, forKey: tokensMovedKey) }
         if removedChanged, let removedData = try? JSONEncoder().encode(removed) { store.set(removedData, forKey: removedKey) }
         store.synchronize()
         return true
