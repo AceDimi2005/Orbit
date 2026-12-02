@@ -10,7 +10,7 @@ struct ClassicAppearanceSettingsView: View {
     @AppStorage("orbit.monochromeMetrics") private var monochromeMetrics = false
     @AppStorage("orbit.reduceGlow") private var reduceGlow = false
     @AppStorage("orbit.haptics") private var hapticsEnabled = true
-    @AppStorage("orbit.appIcon") private var selectedIcon: OrbitAppIcon = .classic
+    @AppStorage("orbit.appIcon") private var selectedIcon: OrbitAppIcon = .orbit
     @ObservedObject private var proStore = OrbitProStore.shared
     @State private var showPaywall = false
     @State private var iconError: String?
@@ -60,12 +60,17 @@ struct ClassicAppearanceSettingsView: View {
             .classicRow()
 
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 10) {
-                    ForEach(OrbitAppIcon.allCases) { icon in
-                        appIconTile(icon)
+                ForEach(OrbitAppIcon.Group.allCases) { group in
+                    Text(group == .current ? "Orbit" : "Classic")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 10) {
+                        ForEach(group == .current ? OrbitAppIcon.currentIcons : OrbitAppIcon.classicIcons) { icon in
+                            appIconTile(icon)
+                        }
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
                 if let iconError {
                     Text(iconError)
                         .font(.caption)
@@ -259,29 +264,18 @@ struct ClassicAppearanceSettingsView: View {
         } label: {
             VStack(spacing: 6) {
                 ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(icon.backgroundColor)
+                    // The real icon art (IconPreviews in Assets.xcassets), new Satelit and Classic alike.
+                    Image(icon.previewImageName)
+                        .resizable()
+                        .scaledToFit()
                         .frame(width: 54, height: 54)
-                        .overlay(
-                            ZStack {
-                                Circle()
-                                    .strokeBorder(icon.secondaryColor.opacity(0.45), lineWidth: 3.5)
-                                    .frame(width: 36, height: 36)
-                                Circle()
-                                    .trim(from: 0.08, to: 0.82)
-                                    .stroke(icon.primaryColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                                    .frame(width: 36, height: 36)
-                                    .rotationEffect(.degrees(-35))
-                                Circle()
-                                    .fill(LinearGradient(colors: [icon.primaryColor, icon.secondaryColor], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(width: 14, height: 14)
-                            }
-                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(isSelected ? icon.primaryColor : .white.opacity(0.14), lineWidth: isSelected ? 2.2 : 1)
+                                .strokeBorder(isSelected ? theme.classicAccent : .white.opacity(0.14), lineWidth: isSelected ? 2.2 : 1)
                         )
-                        .shadow(color: isSelected ? icon.primaryColor.opacity(0.45) : .clear, radius: 10)
+                        .shadow(color: isSelected ? theme.classicAccent.opacity(0.45) : .clear, radius: 10)
+                        .accessibilityHidden(true)
                     if locked {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 9, weight: .bold))
@@ -292,7 +286,7 @@ struct ClassicAppearanceSettingsView: View {
                     } else if isSelected {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(icon.primaryColor)
+                            .foregroundStyle(theme.classicAccent)
                             .background(Circle().fill(.black))
                             .offset(x: 4, y: -4)
                     }
