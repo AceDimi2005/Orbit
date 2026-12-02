@@ -145,11 +145,8 @@ struct SummaryDashboardView: View {
     private var rangePicker: some View {
         Picker("Period", selection: $range) {
             ForEach(OrbitSummaryRange.allCases) { item in
-                if item.isPro && !pro.isProUnlocked {
-                    Label(item.title, systemImage: "lock.fill").tag(item)
-                } else {
-                    Text(item.title).tag(item)
-                }
+                // A segmented picker drops images: the lock is spelled out.
+                Text(item.isPro && !pro.isProUnlocked ? "\(item.title) · Pro" : item.title).tag(item)
             }
         }
         .pickerStyle(.segmented)
@@ -245,7 +242,12 @@ struct SummaryDashboardView: View {
 
     private var lockedMonth: some View {
         ZStack {
-            if let shown { dashboard(shown, locked: true).blur(radius: 10).allowsHitTesting(false).accessibilityHidden(true) }
+            if let shown {
+                VStack(alignment: .leading, spacing: OrbitSpacing.xl) { dashboard(shown, locked: true) }
+                    .blur(radius: 10)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             VStack(spacing: OrbitSpacing.s) {
                 Image(systemName: "lock.fill").font(.system(size: 34, weight: .light)).foregroundStyle(palette.text2)
                 Text("Monthly Summary").font(.orbitSection).foregroundStyle(palette.text1)
@@ -296,7 +298,9 @@ struct SummaryDashboardView: View {
         let delta = value - previous
         let word = range == .day ? "yesterday" : range == .week ? "last week" : "last month"
         if abs(delta) < 300 { return "Same as \(word)" }
-        return (delta > 0 ? "+" : "−") + Self.duration(abs(delta)) + " vs \(word)"
+        // Short enough for a ring caption: minutes under an hour, else hours with one decimal.
+        let amount = abs(delta) < 3600 ? "\(abs(delta) / 60) min" : String(format: "%.1f h", Double(abs(delta)) / 3600)
+        return (delta > 0 ? "+" : "−") + amount + " vs \(word)"
     }
 
     // MARK: Timeline
