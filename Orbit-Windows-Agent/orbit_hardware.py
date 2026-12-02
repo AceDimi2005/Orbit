@@ -411,12 +411,38 @@ def _platform_sensor_metrics():
     return result
 
 
+def hwinfo_sensor_metrics():
+    """HWiNFO's readings when the sensor source setting allows it, else None (use the other sources).
+
+    "auto" takes HWiNFO only while its shared memory is live and fresh. "hwinfo" never falls back: when
+    HWiNFO is not sharing, the readings are empty and the status says why. "builtin" never asks HWiNFO.
+    """
+    import orbit_hwinfo
+    choice = orbit_hwinfo.current_choice()
+    if choice == "builtin" or os.name != "nt":
+        return None
+    state = orbit_hwinfo.source().poll()
+    if state.live:
+        return orbit_hwinfo.metrics_from(state.snapshot)
+    if choice == "hwinfo":
+        result = dict.fromkeys(SENSOR_FIELDS + GPU_SENSOR_FIELDS + ("gpuSensorName", "sensorSource", "sensorStatus"))
+        result["sensorStatus"] = state.message
+        return result
+    return None
+
+
 def sensor_metrics():
-    """Prefer Afterburner, retaining optional system/LHM sensor coverage.
+    """HWiNFO when chosen and live, otherwise prefer Afterburner, retaining optional system/LHM sensor coverage.
 
     CPU fields can fill gaps from explicitly identified monitor sensors. GPU
     fields always come from a single adapter/source, even when incomplete.
     """
+    try:
+        hwinfo = hwinfo_sensor_metrics()
+    except Exception:
+        hwinfo = None  # a HWiNFO problem must never take the other sensor sources down with it
+    if hwinfo is not None:
+        return hwinfo
     from orbit_afterburner import afterburner_metrics
     primary = afterburner_metrics() if os.name == "nt" else {}
     fallback = _platform_sensor_metrics()
