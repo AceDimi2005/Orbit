@@ -158,13 +158,18 @@ private class OrbitPinnedDelegate: NSObject, URLSessionDelegate, URLSessionTaskD
     private var rejection: String?
     var failureMessage: String? { lock.lock(); defer { lock.unlock() }; return rejection }
     private func reject(_ message: String) { lock.lock(); rejection = message; lock.unlock() }
+    private func clearRejection() { lock.lock(); rejection = nil; lock.unlock() }
     init(fingerprint: String) { self.fingerprint = fingerprint }
 
     private func authenticate(_ challenge: URLAuthenticationChallenge, completion: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust,
-              let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let certificate = certificates.first else {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
             completion(.performDefaultHandling, nil); return
+        }
+        // A server-trust challenge without a trust or a leaf certificate can't be pinned: fail closed.
+        guard let trust = challenge.protectionSpace.serverTrust,
+              let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let certificate = certificates.first else {
+            reject("The PC didn't present its certificate. Check that this is your PC, then pair it again in My PCs.")
+            completion(.cancelAuthenticationChallenge, nil); return
         }
         let der = SecCertificateCopyData(certificate) as Data
         let received = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
@@ -182,6 +187,8 @@ private class OrbitPinnedDelegate: NSObject, URLSessionDelegate, URLSessionTaskD
             reject("The PC certificate is invalid or expired. Check the PC and iPhone clocks, then verify the certificate in My PCs.")
             completion(.cancelAuthenticationChallenge, nil); return
         }
+        // A good handshake clears an older rejection, so a later unrelated error isn't reported as a bad certificate.
+        clearRejection()
         completion(.useCredential, URLCredential(trust: trust))
     }
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
