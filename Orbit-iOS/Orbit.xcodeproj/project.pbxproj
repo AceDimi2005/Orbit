@@ -300,6 +300,18 @@
 		A9000000000000000000DA53 /* OrbitPCDisplayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */; };
 		A9000000000000000000F0A1 /* SensorsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000F0A0 /* SensorsView.swift */; };
 		A9000000000000000000DA55 /* DisplayModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA54 /* DisplayModeView.swift */; };
+		A2C1A551C000000000000001 /* ClassicAppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000001 /* ClassicAppearanceSettingsView.swift */; };
+		A2C1A551C000000000000002 /* ClassicComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000002 /* ClassicComponents.swift */; };
+		A2C1A551C000000000000003 /* ClassicDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000003 /* ClassicDashboardView.swift */; };
+		A2C1A551C000000000000004 /* ClassicDesignFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000004 /* ClassicDesignFeedback.swift */; };
+		A2C1A551C000000000000005 /* ClassicDesignMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000005 /* ClassicDesignMode.swift */; };
+		A2C1A551C000000000000006 /* ClassicGameLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000006 /* ClassicGameLibraryView.swift */; };
+		A2C1A551C000000000000007 /* ClassicHelpAndSpecsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000007 /* ClassicHelpAndSpecsViews.swift */; };
+		A2C1A551C000000000000008 /* ClassicProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000008 /* ClassicProfilesView.swift */; };
+		A2C1A551C000000000000009 /* ClassicQuickRemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000009 /* ClassicQuickRemoteView.swift */; };
+		A2C1A551C00000000000000A /* ClassicRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C00000000000000A /* ClassicRootView.swift */; };
+		A2C1A551C00000000000000B /* ClassicSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C00000000000000B /* ClassicSettingsView.swift */; };
+		A2C1A551C00000000000000C /* ClassicToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C00000000000000C /* ClassicToolsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -593,6 +605,18 @@
 		B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitPCDisplayAudio.swift; sourceTree = "<group>"; };
 		B2000000000000000000F0A0 /* SensorsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorsView.swift; sourceTree = "<group>"; };
 		B2000000000000000000DA54 /* DisplayModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayModeView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000001 /* ClassicAppearanceSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicAppearanceSettingsView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000002 /* ClassicComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicComponents.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000003 /* ClassicDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDashboardView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000004 /* ClassicDesignFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignFeedback.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000005 /* ClassicDesignMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignMode.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000006 /* ClassicGameLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicGameLibraryView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000007 /* ClassicHelpAndSpecsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicHelpAndSpecsViews.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000008 /* ClassicProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicProfilesView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000009 /* ClassicQuickRemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicQuickRemoteView.swift; sourceTree = "<group>"; };
+		B2C1A551C00000000000000A /* ClassicRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicRootView.swift; sourceTree = "<group>"; };
+		B2C1A551C00000000000000B /* ClassicSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicSettingsView.swift; sourceTree = "<group>"; };
+		B2C1A551C00000000000000C /* ClassicToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicToolsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -837,6 +861,7 @@
 				B20000000000000000000168 /* OrbitNotificationPresets.swift */,
 				C20000000000000000000107 /* Insights */,
 				B2000000000000000000016B /* NotificationRulesSections.swift */,
+				C2C1A551C000000000000001 /* Classic */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -1039,6 +1064,25 @@
 				B80000000000000000000004 /* PrivacyInfo.xcprivacy */,
 			);
 			path = OrbitNotificationService;
+			sourceTree = "<group>";
+		};
+		C2C1A551C000000000000001 /* Classic */ = {
+			isa = PBXGroup;
+			children = (
+				B2C1A551C000000000000001 /* ClassicAppearanceSettingsView.swift */,
+				B2C1A551C000000000000002 /* ClassicComponents.swift */,
+				B2C1A551C000000000000003 /* ClassicDashboardView.swift */,
+				B2C1A551C000000000000004 /* ClassicDesignFeedback.swift */,
+				B2C1A551C000000000000005 /* ClassicDesignMode.swift */,
+				B2C1A551C000000000000006 /* ClassicGameLibraryView.swift */,
+				B2C1A551C000000000000007 /* ClassicHelpAndSpecsViews.swift */,
+				B2C1A551C000000000000008 /* ClassicProfilesView.swift */,
+				B2C1A551C000000000000009 /* ClassicQuickRemoteView.swift */,
+				B2C1A551C00000000000000A /* ClassicRootView.swift */,
+				B2C1A551C00000000000000B /* ClassicSettingsView.swift */,
+				B2C1A551C00000000000000C /* ClassicToolsView.swift */,
+			);
+			path = Classic;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1442,6 +1486,18 @@
 				A10000000000000000000003 /* ModelsAndServices.swift in Sources */,
 				A10000000000000000000004 /* LiquidGlassComponents.swift in Sources */,
 				A10000000000000000000002 /* ContentView.swift in Sources */,
+				A2C1A551C000000000000001 /* ClassicAppearanceSettingsView.swift in Sources */,
+				A2C1A551C000000000000002 /* ClassicComponents.swift in Sources */,
+				A2C1A551C000000000000003 /* ClassicDashboardView.swift in Sources */,
+				A2C1A551C000000000000004 /* ClassicDesignFeedback.swift in Sources */,
+				A2C1A551C000000000000005 /* ClassicDesignMode.swift in Sources */,
+				A2C1A551C000000000000006 /* ClassicGameLibraryView.swift in Sources */,
+				A2C1A551C000000000000007 /* ClassicHelpAndSpecsViews.swift in Sources */,
+				A2C1A551C000000000000008 /* ClassicProfilesView.swift in Sources */,
+				A2C1A551C000000000000009 /* ClassicQuickRemoteView.swift in Sources */,
+				A2C1A551C00000000000000A /* ClassicRootView.swift in Sources */,
+				A2C1A551C00000000000000B /* ClassicSettingsView.swift in Sources */,
+				A2C1A551C00000000000000C /* ClassicToolsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

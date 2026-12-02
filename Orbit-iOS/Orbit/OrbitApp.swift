@@ -42,10 +42,10 @@ struct OrbitApp: App {
                 // The stream overlay and on-screen controller over a black picture, no PC (MoonlightStreamScreen.swift).
                 MoonlightStreamOverlayPreview()
             } else {
-                ContentView()
+                ClassicDesignRootHost()
             }
             #else
-            ContentView()
+            ClassicDesignRootHost()
             #endif
         }
     }

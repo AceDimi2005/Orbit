@@ -66,6 +66,8 @@ struct AppearanceSettingsView: View {
                 Text("The planet-and-ring icons from earlier versions of Orbit.")
             }
             .orbitRow()
+
+            ClassicDesignToggleSection(style: .modern)
         }
         .listStyle(.insetGrouped)
         .orbitListChrome()

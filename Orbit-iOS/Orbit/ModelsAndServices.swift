@@ -571,6 +571,14 @@ final class OrbitViewModel: ObservableObject {
         runLiveActivitySelfTestIfAsked()
         #endif
     }
+    deinit {
+        monitoringTask?.cancel()
+        streamTask?.cancel()
+        streamWebSocket?.cancel(with: .goingAway, reason: nil)
+        pathMonitor.cancel()
+        if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) }
+        if let settingsSyncObserver { NotificationCenter.default.removeObserver(settingsSyncObserver) }
+    }
     /// Imports the PCs the Mac and Apple TV published to iCloud, keeps listening for their changes, and
     /// publishes this iPhone's PCs to iCloud, the App Group and the local network. Settings sync starts here too.
     private func startProfileSync() {
