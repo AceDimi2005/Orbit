@@ -454,8 +454,8 @@ struct OrbitProPaywallView: View {
                             )
                             proFeatureRow(
                                 icon: "paintpalette.fill",
-                                title: "8 Pro Themes and 5 App Icons",
-                                subtitle: "Cyberpunk, Solar Gold, Crimson, Matrix, Arctic, Sakura, Titanium and Deep Field, each with its own tinted look in the app, widgets and Live Activity, plus 5 Home Screen icons."
+                                title: "8 Pro Themes and 10 App Icons",
+                                subtitle: "Cyberpunk, Solar Gold, Crimson, Matrix, Arctic, Sakura, Titanium and Deep Field, each with its own tinted look in the app, widgets and Live Activity, plus 10 Home Screen icons: five new and five Classic."
                             )
                         }
                         .padding(18)

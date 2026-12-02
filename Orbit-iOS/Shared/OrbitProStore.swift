@@ -203,8 +203,8 @@ struct OrbitProUnlockView: View {
     var onClose: () -> Void
 
     private let features: [(String, String, String)] = [
-        ("paintpalette.fill", "6 exclusive themes", "Cyberpunk, Solar Gold, Crimson, Matrix, Arctic and Sakura."),
-        ("app.badge.checkmark", "5 alternate app icons", "On iPhone and iPad."),
+        ("paintpalette.fill", "8 exclusive themes", "Cyberpunk, Solar Gold, Crimson, Matrix, Arctic, Sakura, Titanium and Deep Field."),
+        ("app.badge.checkmark", "10 alternate app icons", "Five new and five Classic icons, on iPhone and iPad."),
         ("power.circle.fill", "Power widgets & Siri", "Wake, sleep and shut down from widgets, Control Center and Siri."),
         ("desktopcomputer", "Unlimited PCs", "Save and switch between every PC you own."),
         ("chart.xyaxis.line", "Session graphs", "History of FPS, temperatures and power."),

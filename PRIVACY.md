@@ -1,11 +1,11 @@
 # Orbit — Privacy Policy
 
-**Last Updated:** November 2026
+**Last Updated:** December 2026
 
 Orbit ("the App") is a local-network hardware telemetry and remote power companion for Windows PCs. We are committed to protecting your privacy.
 
 ## 1. Local-Only Communication
-Orbit communicates directly between your iPhone/iPad and your Windows PC over your own network (for example your home LAN) using encrypted HTTPS/TLS and a locally generated pairing token. **No telemetry data, hardware statistics, processes, files, or commands are ever transmitted to any external cloud servers.** The only exception is the optional instant notifications described in section 2, whose content is end-to-end encrypted.
+Orbit communicates directly between your iPhone/iPad and your Windows PC over your own network (for example your home LAN) using encrypted HTTPS/TLS and a locally generated pairing token. From Orbit PC Companion 4.7, the PC answers Orbit's requests over HTTPS only, and each device you pair gets its own key, which the PC stores only as a hash and which you can revoke from the PC without affecting your other devices. **No telemetry data, hardware statistics, processes, files, or commands are ever transmitted to any external cloud servers.** The only exception is the optional instant notifications described in section 2, whose content is end-to-end encrypted.
 
 ## 2. Data Collection & Third Parties
 - **No Personal Data Collected:** Orbit does not require creating an account and does not collect, store, or transmit personal information, usage analytics, or crash tracking to any third-party servers.
@@ -18,6 +18,7 @@ Orbit communicates directly between your iPhone/iPad and your Windows PC over yo
   - **Off by default:** nothing is sent to the relay until you turn notifications on. Without them, alerts are shown only when Orbit checks your PC over your network.
   - Cloudflare and Apple process this delivery information only as service providers for sending the notifications.
 - **Electricity prices (Orbit PC Companion):** To estimate what your PC costs to run, the Orbit PC Companion on your PC downloads public household electricity prices for your PC's country from Eurostat (`ec.europa.eu`). The request names only the country and the dataset; nothing about you or your PC is sent. You can enter your own price instead.
+- **HWiNFO sensors (Orbit PC Companion, optional):** If you choose HWiNFO as the sensor source, the Orbit PC Companion reads the sensor values HWiNFO shares in your PC's memory. They are read locally on your PC and shown only in Orbit on your own devices; nothing is sent to HWiNFO's developers or anyone else.
 
 ## 3. On-Device Storage
 Connection profiles (PC name, local IP address, port, MAC address for Wake-on-LAN, and pairing status), appearance preferences, and widget configurations are stored on your device using Apple's local `UserDefaults` and `App Group` container (`group.com.dimitrie.orbit`) so that Home Screen Widgets, Control Center Widgets, Live Activities, and Siri Shortcuts can communicate with your PC.
@@ -27,7 +28,7 @@ If you are signed in to iCloud, your saved PC profiles and, in Orbit 1.1 and lat
 You can also send your saved PCs from your iPhone to an Apple TV or Mac on the same Wi-Fi with Settings › Send PCs to Apple TV. Your iPhone is only visible on the network while that screen is open, the other device shows a 6-digit code that you type on the iPhone, and the PCs are sent encrypted to that device alone. Streaming identities used to pair with Sunshine never leave each device. You can turn this off with Sync with iCloud in Orbit's Settings (Orbit 1.1 and later) or for Orbit in your device's iCloud settings.
 
 ## 4. Permissions Used
-- **Local Network:** Used exclusively to connect to the Orbit Windows Companion running on your PC (`port 8765`) and to broadcast Wake-on-LAN magic packets (`UDP port 9`).
+- **Local Network:** Used exclusively to connect to the Orbit Windows Companion running on your PC (HTTPS on `port 8766`; `port 8765` is used only to find and pair the PC) and to broadcast Wake-on-LAN magic packets (`UDP port 9`).
 - **Notifications (Orbit 1.1 and later):** Used to show alerts from your PC. Instant delivery while Orbit is closed uses the encrypted relay described in section 2.
 - **Camera (Orbit 1.1 and later):** Used only on the Webcam screen, to show a preview and send the picture directly to your Windows PC over your network. Orbit does not record it or send it anywhere else.
 - **Photo Library (Add Only):** Used only when you explicitly choose to save a captured PC screenshot or downloaded media file to your iPhone's Photos library.
