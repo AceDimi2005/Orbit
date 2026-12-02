@@ -20,8 +20,9 @@ Phones read the log with `GET /api/events?since=<id>&limit=<1..200>` (main token
 - Events older than 7 days are never listed (they are deleted before each read).
 
 Event kinds: pc.online, download.finished, download.failed, downloads.allFinished,
-temperature.high, task.finished, power.scheduled, power.cancelled, power.executing,
-summary.ready, webcam.connected. Levels: passive, active, timeSensitive.
+temperature.high, temperature.sustained, task.finished, power.scheduled, power.cancelled,
+power.executing, summary.ready, webcam.connected, disk.low, windows.restartPending,
+pc.unexpectedShutdown, digest.firstDay, digest.weekly. Levels: passive, active, timeSensitive.
 """
 import copy
 from datetime import datetime, timezone
@@ -45,7 +46,8 @@ LEVELS = ("passive", "active", "timeSensitive")
 EVENT_KINDS = (
     "pc.online", "download.finished", "download.failed", "downloads.allFinished", "temperature.high",
     "task.finished", "power.scheduled", "power.cancelled", "power.executing", "summary.ready",
-    "webcam.connected",
+    "webcam.connected", "temperature.sustained", "disk.low", "windows.restartPending", "pc.unexpectedShutdown",
+    "digest.firstDay", "digest.weekly",
 )
 RETENTION_SECONDS = 7 * 24 * 60 * 60
 MAX_EVENTS = 1000

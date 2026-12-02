@@ -375,6 +375,7 @@ struct NotificationsSettingsView: View {
     @State private var timeSensitive: UNNotificationSetting?
     @State private var switchError: String?
     @State private var isSwitching = false
+    @State private var showsSetup = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.orbitTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -389,7 +390,12 @@ struct NotificationsSettingsView: View {
             phoneSection
             if enabled && !vm.isDemoMode { deliverySection }
             statusNotices
+            if features.has("alerts") { presetSection }
             if features.has("alerts") { alertKindsSection.id("alerts") }
+            if enabled { NotificationQuietHoursSection() }
+            if enabled, !vm.isDemoMode, vm.savedPCs.count > 1 {
+                NotificationPCsSection(profiles: vm.savedPCs, selectedID: vm.selectedPCID, deviceWord: deviceWord)
+            }
             if features.has("downloads") { downloadsSection.id("downloads") }
             if features.has("tasks") { tasksSection.id("tasks") }
         }
@@ -426,6 +432,9 @@ struct NotificationsSettingsView: View {
         .onDisappear { model.flushPendingAlerts() }
         .onChange(of: registrar.phases[vm.selectedPCID]) { _, _ in
             Task { await model.refreshPushStatus() }
+        }
+        .sheet(isPresented: $showsSetup, onDismiss: { Task { await refreshPermission(); await model.loadSettings() } }) {
+            NotificationSetupView()
         }
         .orbitAppearance()
     }
@@ -470,6 +479,11 @@ struct NotificationsSettingsView: View {
                 Label("Show PC alerts on this \(deviceWord)", systemImage: "bell.fill")
             }
             .disabled(isSwitching)
+            if !enabled, authorization == .notDetermined {
+                // Explain first, then ask iOS (never at launch).
+                Button { showsSetup = true } label: { Label("Set Up with a Preset…", systemImage: "wand.and.stars") }
+                    .font(.subheadline.weight(.semibold))
+            }
             if let switchError {
                 Text(switchError).font(.caption).foregroundStyle(.orange)
             }
@@ -639,6 +653,43 @@ struct NotificationsSettingsView: View {
         }
     }
 
+    // MARK: Presets
+
+    private var presetSection: some View {
+        let settings = model.alerts ?? .fallback
+        let current = model.alerts.flatMap(OrbitAlertPreset.matching)
+        return Section {
+            ForEach(OrbitAlertPreset.allCases) { preset in
+                Button {
+                    OrbitHaptics.selection()
+                    OrbitLocalAlerts.updateRules { $0.preset = preset.rawValue }
+                    model.updateAlerts(preset.applied(to: settings))
+                } label: {
+                    HStack(spacing: 12) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(preset.title).foregroundStyle(.primary)
+                                Text(preset.subtitle).font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } icon: { Image(systemName: preset.systemImage) }
+                        Spacer(minLength: 0)
+                        if current == preset { Image(systemName: "checkmark").foregroundStyle(theme.accent) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(current == preset ? .isSelected : [])
+            }
+        } header: {
+            Text("Preset")
+        } footer: {
+            Text(current == nil && model.alerts != nil ? "Custom: you changed alerts below. Pick a preset to start over." : "Sets the alerts below on \(pcName). You can still change each one.")
+        }
+        .disabled(model.alerts == nil || !isOnline)
+        .orbitRow()
+    }
+
     // MARK: Alert kinds
 
     private func alertBinding<T>(_ keyPath: WritableKeyPath<OrbitAlertSettings, T>) -> Binding<T> {
@@ -682,6 +733,30 @@ struct NotificationsSettingsView: View {
                         Text(Self.durationTitle(seconds)).tag(seconds)
                     }
                 }
+                if settings.raw["temperature"]?["sustainedMinutes"] != nil {
+                    Picker("Again if hot for", selection: alertBinding(\.sustainedMinutes)) {
+                        ForEach(Self.sustainedChoices(including: settings.sustainedMinutes), id: \.self) { minutes in
+                            Text(minutes == 0 ? "Off" : "\(minutes) min").tag(minutes)
+                        }
+                    }
+                }
+            }
+            if settings.has("disk") {
+                Toggle(isOn: alertBinding(\.disk)) { Label("A drive is almost full", systemImage: "externaldrive.badge.exclamationmark") }
+                if settings.disk {
+                    Stepper(value: alertBinding(\.minFreeGB), in: 1...1000, step: settings.minFreeGB < 10 ? 1 : 5) {
+                        LabeledContent("Less than", value: "\(settings.minFreeGB) GB free")
+                    }
+                }
+            }
+            if settings.has("crash") {
+                Toggle(isOn: alertBinding(\.crash)) { Label("The PC shut down unexpectedly", systemImage: "exclamationmark.triangle") }
+            }
+            if settings.has("windowsUpdate") {
+                Toggle(isOn: alertBinding(\.windowsUpdate)) { Label("Windows needs a restart", systemImage: "arrow.clockwise.circle") }
+            }
+            if settings.has("weekly") {
+                Toggle(isOn: alertBinding(\.weekly)) { Label("A summary every Monday", systemImage: "chart.bar.xaxis") }
             }
             Toggle(isOn: alertBinding(\.pcToasts)) { Label("Also show alerts on the PC", systemImage: "macwindow.badge.plus") }
             if let error = model.alertsError {
@@ -694,10 +769,15 @@ struct NotificationsSettingsView: View {
                 if model.isSavingAlerts { ProgressView().controlSize(.mini) }
             }
         } footer: {
-            Text("Saved on \(pcName), so every device that gets its alerts follows them. A temperature alert repeats at most every 10 minutes per sensor.")
+            Text("Saved on \(pcName), so every device that gets its alerts follows them. A temperature alert repeats at most every 10 minutes per sensor; one far over the limit, or heat that lasts, is marked urgent.")
         }
         .disabled(!editable)
         .orbitRow()
+    }
+
+    private static func sustainedChoices(including current: Int) -> [Int] {
+        let base = [0, 5, 10, 15, 30, 60]
+        return base.contains(current) || current < 0 ? base : (base + [current]).sorted()
     }
 
     /// What the PC accepts (`orbit_alerts.py`: 40–120 °C, 0–600 s).

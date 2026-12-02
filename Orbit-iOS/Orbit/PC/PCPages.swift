@@ -10,6 +10,7 @@ extension OrbitPCPage {
         case .display: String(localized: "Display")
         case .runningApps: String(localized: "Running apps")
         case .clipboard: String(localized: "Clipboard")
+        case .summary: String(localized: "Summary")
         case .sessions: String(localized: "Sessions")
         case .electricity: String(localized: "Electricity")
         case .monthlySummary: String(localized: "Monthly summary")
@@ -23,6 +24,7 @@ extension OrbitPCPage {
         case .display: "display"
         case .runningApps: "list.bullet.rectangle"
         case .clipboard: "doc.on.clipboard"
+        case .summary: "chart.bar.xaxis"
         case .sessions: "chart.xyaxis.line"
         case .electricity: "bolt"
         case .monthlySummary: "calendar"
@@ -50,6 +52,8 @@ struct PCPageView: View {
         case .display: DisplayModeView(vm: vm)
         case .runningApps: TaskManagerView(vm: vm)
         case .clipboard: ClipboardView(vm: vm)
+        // Day and Week are free; the page itself locks Month and the electricity cost (Orbit/Insights).
+        case .summary: SummaryDashboardView(vm: vm)
         case .sessions:
             OrbitProGate(title: "Session Graphs", message: "Recorded sessions with FPS, temperature and power history are part of Orbit Pro.") {
                 SessionHistoryView(vm: vm)

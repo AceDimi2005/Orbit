@@ -348,10 +348,26 @@ class EncryptionTests(unittest.TestCase):
             ({"kind": "pc.online", "level": "active"}, ("active", 3600, None, "offline")),
             ({"kind": "summary.ready", "level": "passive"}, ("passive", 604800, "summary", None)),
             ({"kind": "webcam.connected", "level": "active"}, ("active", 300, "webcam", None)),
+            ({"kind": "temperature.sustained", "level": "timeSensitive", "data": {"sensor": "cpu"}},
+             ("timeSensitive", 1800, "temperature.cpu.sustained", None)),
+            ({"kind": "disk.low", "level": "active", "data": {"drive": "C:"}}, ("active", 86400, "disk.C:", None)),
+            ({"kind": "windows.restartPending", "level": "passive"}, ("passive", 86400, "windowsUpdate", None)),
+            ({"kind": "pc.unexpectedShutdown", "level": "active"}, ("active", 21600, "unexpectedShutdown", None)),
+            ({"kind": "digest.weekly", "level": "passive"}, ("passive", 172800, "digest.weekly", None)),
+            ({"kind": "digest.firstDay", "level": "passive"}, ("passive", 172800, "digest.firstDay", None)),
         ]
         for event, expected in cases:
             with self.subTest(kind=event["kind"]):
                 self.assertEqual(push.delivery_policy(event), expected)
+
+    def test_digests_link_to_their_summary_and_everything_else_to_alerts(self):
+        event = {"id": 7, "kind": "digest.weekly", "title": "Your week", "body": "…", "ts": "2026-11-30T08:00:00Z",
+                 "data": {"range": "week", "date": "2026-11-23"}}
+        self.assertEqual(push.event_message(event, "PC")["link"], "orbit://digest?range=week&date=2026-11-23")
+        for data in ({"range": "year", "date": "2026-11-23"}, {"range": "week", "date": "next&x=1"}, None, "x"):
+            with self.subTest(data=data):
+                self.assertEqual(push.event_link({"kind": "digest.weekly", "data": data}), push.LINK)
+        self.assertEqual(push.event_link({"kind": "disk.low", "data": {"range": "day", "date": "2026-11-23"}}), push.LINK)
 
     def test_key_and_url_validation(self):
         self.assertEqual(push.decode_key(b64(KEY_A)), KEY_A)

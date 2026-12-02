@@ -81,11 +81,17 @@ struct OrbitAlertSettings: Equatable {
     var raw: OrbitJSON
 
     static let fallback = OrbitAlertSettings(raw: .object([
-        "temperature": .object(["enabled": .bool(true), "cpu": .number(90), "gpu": .number(85), "forSeconds": .number(30)]),
+        "temperature": .object(["enabled": .bool(true), "cpu": .number(90), "gpu": .number(85), "forSeconds": .number(30),
+                                "sustainedMinutes": .number(10)]),
         "downloads": .object(["enabled": .bool(true)]),
         "tasks": .object(["enabled": .bool(true)]),
         "online": .object(["enabled": .bool(true)]),
         "summary": .object(["enabled": .bool(true)]),
+        "disk": .object(["enabled": .bool(true), "minFreeGB": .number(10)]),
+        "windowsUpdate": .object(["enabled": .bool(true)]),
+        "crash": .object(["enabled": .bool(true)]),
+        "firstDay": .object(["enabled": .bool(false)]),
+        "weekly": .object(["enabled": .bool(false)]),
         "pcToasts": .bool(true)
     ]))
 
@@ -812,29 +818,56 @@ final class OrbitEventPoller {
 enum OrbitLocalAlerts {
     static let duplicateKey = OrbitPushContent.duplicateKey
 
+    /// Every alert can be opened or snoozed from its long-press menu; none changes anything on the PC except
+    /// "Cancel" on "sleeping in 60 s", which only stops a pending sleep or shutdown. Nothing destructive ever
+    /// runs from a notification: those need the app's own confirmation.
     static func categories() -> Set<UNNotificationCategory> {
         let cancel = UNNotificationAction(identifier: OrbitEventFeed.cancelPowerAction, title: "Cancel", options: [])
+        let open = UNNotificationAction(identifier: OrbitEventFeed.openAction, title: "Open",
+                                        options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app"))
+        let snooze = UNNotificationAction(identifier: OrbitEventFeed.snoozeAction, title: "Snooze for 1 Hour",
+                                          options: [], icon: UNNotificationActionIcon(systemImageName: "moon.zzz"))
+        let summary = UNNotificationAction(identifier: OrbitEventFeed.openAction, title: "Open Summary",
+                                           options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "chart.bar.xaxis"))
         return [
             UNNotificationCategory(identifier: OrbitEventFeed.powerScheduledCategory, actions: [cancel], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: OrbitEventFeed.eventCategory, actions: [], intentIdentifiers: [], options: [])
+            UNNotificationCategory(identifier: OrbitEventFeed.eventCategory, actions: [open, snooze], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: "Alert from your PC", options: []),
+            UNNotificationCategory(identifier: OrbitEventFeed.digestCategory, actions: [summary], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: "Your PC's summary", options: [])
         ]
+    }
+
+    /// This device's notification rules (quiet hours, snoozes, muted PCs), shared with the extension.
+    static var rules: OrbitNotificationRules { OrbitNotificationRules.load(from: OrbitPushStore.sharedDefaults ?? .standard) }
+
+    static func updateRules(_ change: (inout OrbitNotificationRules) -> Void) {
+        var current = rules
+        change(&current)
+        current.save(to: OrbitPushStore.sharedDefaults ?? .standard)
     }
 
     static func post(_ event: OrbitPCEvent, pcID: String, pcName: String, now: Date = Date()) async {
         // "Your summary is ready" is about an Orbit Pro screen: without Pro it would only advertise it.
         if event.kind == OrbitEnergyAPI.summaryReadyKind, await !OrbitProStore.shared.isProUnlocked { return }
+        let delivery = rules.delivery(kind: event.kind, level: event.level, pcID: pcID, now: now)
+        // Muted PC or snoozed alert: the poller simply doesn't post it (it's recorded as shown already).
+        if delivery == .hidden { return }
         let content = UNMutableNotificationContent()
         content.title = event.title.isEmpty ? pcName : event.title
         // Same grouping and subtitle as the pushes the extension shows for this PC.
         content.subtitle = pcName
         content.body = OrbitEventFeed.displayBody(event, now: now)
-        content.threadIdentifier = pcID
+        content.threadIdentifier = OrbitEventFeed.threadIdentifier(pcID: pcID, kind: event.kind)
         content.categoryIdentifier = OrbitEventFeed.notificationCategory(for: event.kind)
-        content.userInfo = ["link": OrbitPushCrypto.defaultLink, "pcID": pcID, "eventID": event.id, "kind": event.kind]
-        switch event.level {
-        case "passive": content.interruptionLevel = .passive
-        case "timeSensitive": content.interruptionLevel = .timeSensitive; content.sound = .default
-        default: content.interruptionLevel = .active; content.sound = .default
+        let link = OrbitEventFeed.digestLink(kind: event.kind, range: event.data?.range, date: event.data?.date) ?? OrbitPushCrypto.defaultLink
+        content.userInfo = ["link": link, "pcID": pcID, "eventID": event.id, "kind": event.kind]
+        content.relevanceScore = OrbitEventFeed.relevance(kind: event.kind, level: event.level)
+        content.interruptionLevel = OrbitPushContent.interruptionLevel(event.level)
+        if content.interruptionLevel != .passive { content.sound = .default }
+        if delivery == .quiet {
+            content.interruptionLevel = .passive
+            content.sound = nil
         }
         let request = UNNotificationRequest(identifier: OrbitEventFeed.notificationIdentifier(pcID: pcID, eventID: event.id), content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
@@ -888,13 +921,16 @@ final class OrbitNotificationRouter: ObservableObject {
     @Published var summaryRequest: OrbitSummaryRequest?
     /// `orbit://energy`: the Electricity Cost screen.
     @Published var showsEnergyCost = false
+    /// `orbit://digest?range=day|week|month&date=YYYY-MM-DD[&pc=<id>]` or a tapped digest: the Summary page.
+    @Published var digestRequest: OrbitDigestRequest?
 
-    func open(link: String?) {
+    func open(link: String?, pcID: String? = nil) {
         guard let link, let url = URL(string: link), url.scheme?.lowercased() == "orbit" else { return }
         switch url.host?.lowercased() {
         case "notifications": showsNotifications = true
         case "summary": summaryRequest = OrbitSummaryRequest(url: url)
         case "energy": showsEnergyCost = true
+        case "digest": digestRequest = OrbitDigestRequest(url: url, pcID: pcID)
         default: break
         }
     }
@@ -974,8 +1010,16 @@ final class OrbitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                 let background = OrbitBackgroundTask(name: "Cancel PC power action")
                 await OrbitLocalAlerts.cancelPower(pcID: pcID)
                 background.end()
-            case UNNotificationDefaultActionIdentifier:
-                OrbitNotificationRouter.shared.open(link: link ?? OrbitPushCrypto.defaultLink)
+            case UNNotificationDefaultActionIdentifier, OrbitEventFeed.openAction:
+                OrbitNotificationRouter.shared.open(link: link ?? OrbitPushCrypto.defaultLink, pcID: pcID)
+            case OrbitEventFeed.snoozeAction:
+                // This device only: the same kind of alert from this PC arrives silently for an hour.
+                if let pcID, let kind {
+                    OrbitLocalAlerts.updateRules {
+                        $0.snooze(pcID: pcID, category: OrbitEventFeed.category(of: kind),
+                                  until: Date().addingTimeInterval(OrbitNotificationRules.snoozeDuration))
+                    }
+                }
             default:
                 break
             }

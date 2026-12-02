@@ -369,6 +369,12 @@ These are exactly as DESIGN F1 specifies. The relay only checks the base64 shape
 
 1. **Plaintext.** Compact UTF-8 JSON:
    `{"v":1,"pc":"<hostname>","id":<eventID>,"kind":"<event kind>","title":"…","body":"…","ts":<epoch seconds>,"link":"orbit://notifications"}`.
+   - `link` is any `orbit://` link the tapped alert opens. It is `orbit://notifications` except for the
+     digests (`digest.firstDay`, `digest.weekly`), which carry `orbit://digest?range=day|week&date=YYYY-MM-DD`
+     (the Summary page for that day or week; agent 4.7). Apps accept only `orbit://` links and ignore any
+     other; apps older than the digests open nothing special for that host and just come to the front.
+   - Phones ignore fields they don't know, so a version-1 plaintext may grow optional fields without a
+     new `v`. Only the relay-visible sizes change (the plaintext is still padded to 128-byte blocks).
    - For the offline message use `"id":0,"kind":"pc.offline","title":"PC offline","body":"<hostname> stopped responding."`.
      Its `ts` is the upload time, not the time it is delivered.
 2. **Padding.** Right-pad with ASCII spaces to a multiple of **128 bytes**. Keep the padded plaintext
@@ -417,7 +423,12 @@ The Notification Service Extension:
 
 - reads `o`,
 - tries each stored key, with AAD = its own `deviceID`,
-- replaces the title and body.
+- replaces the title and body,
+- groups the alert by PC and kind (`thread-id` becomes `<pc profile id>.<category>`, so the relay's
+  `<channelId>` grouping is only what a phone that cannot decrypt shows),
+- applies the phone's own rules: during quiet hours, or for a PC or kind the user muted or snoozed for an
+  hour, the alert is made `passive` and silent (an extension cannot drop a push). The relay is not told
+  about any of this.
 
 If it cannot decrypt, the generic text stays.
 
@@ -453,7 +464,8 @@ The levels come from the event. Suggested TTLs and the logical collapse keys to 
 
 | Event kind | Level | `ttl` | Logical key → `collapseId` |
 |---|---|---|---|
-| `temperature.high` | timeSensitive | 900 | `temperature.cpu` / `temperature.gpu`, hashed |
+| `temperature.high` | active, or timeSensitive when ≥ 8 °C over the limit | 900 | `temperature.cpu` / `temperature.gpu`, hashed |
+| `temperature.sustained` | timeSensitive | 1800 | `temperature.<sensor>.sustained`, hashed |
 | `download.finished`, `download.failed` | active | 21600 | `download.<item id>`, hashed |
 | `downloads.allFinished` | active | 21600 | `downloads`, hashed |
 | `task.finished` | active | 21600 | `task.<task id>`, hashed |
@@ -461,6 +473,13 @@ The levels come from the event. Suggested TTLs and the logical collapse keys to 
 | `pc.online` | active | 3600 | the literal `offline`, **not** hashed (§5.10) |
 | `summary.ready` | passive | 604800 | `summary`, hashed |
 | `webcam.connected` | active | 300 | `webcam`, hashed |
+| `disk.low` | active | 86400 | `disk.<drive>`, hashed |
+| `windows.restartPending` | passive | 86400 | `windowsUpdate`, hashed |
+| `pc.unexpectedShutdown` | active | 21600 | `unexpectedShutdown`, hashed |
+| `digest.firstDay` / `digest.weekly` | passive | 172800 | `digest.firstDay` / `digest.weekly`, hashed |
+
+The kinds below `webcam.connected` came with agent 4.7. They need no relay change: the relay never sees a
+kind, and their levels, TTLs and collapse ids are inside the ranges of §5.5.
 
 For example, `collapse_id(collapse_key, "download.steam:620")` gives something like `c.Xq3v9TzL0bWk2dPa`.
 Never send the logical key itself.

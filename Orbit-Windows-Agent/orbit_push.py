@@ -102,7 +102,26 @@ _POLICY = {
     "power.cancelled": (600, lambda event: "power"),
     "summary.ready": (604800, lambda event: "summary"),
     "webcam.connected": (300, lambda event: "webcam"),
+    "temperature.sustained": (1800, lambda event: f"temperature.{(event.get('data') or {}).get('sensor') or 'cpu'}.sustained"),
+    "disk.low": (86400, lambda event: f"disk.{(event.get('data') or {}).get('drive') or 'drive'}"),
+    "windows.restartPending": (86400, lambda event: "windowsUpdate"),
+    "pc.unexpectedShutdown": (21600, lambda event: "unexpectedShutdown"),
+    "digest.firstDay": (172800, lambda event: "digest.firstDay"),
+    "digest.weekly": (172800, lambda event: "digest.weekly"),
 }
+_DIGEST_RANGES = ("day", "week", "month")
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def event_link(event):
+    """The Orbit link a tapped alert opens: a digest opens its summary, everything else the alerts screen."""
+    kind = event.get("kind") or ""
+    data = event.get("data") or {}
+    if kind.startswith("digest.") and isinstance(data, dict):
+        range_name, day = data.get("range"), data.get("date")
+        if range_name in _DIGEST_RANGES and isinstance(day, str) and _DAY.match(day):
+            return f"orbit://digest?range={range_name}&date={day}"
+    return LINK
 
 
 # -- Encryption ---------------------------------------------------------------------------------
@@ -148,7 +167,8 @@ def event_message(event, hostname):
     except (KeyError, TypeError, ValueError):
         timestamp = int(time.time())
     return {"v": 1, "pc": hostname, "id": event.get("id") or 0, "kind": event.get("kind"),
-            "title": event.get("title") or "", "body": event.get("body") or "", "ts": timestamp, "link": LINK}
+            "title": event.get("title") or "", "body": event.get("body") or "", "ts": timestamp,
+            "link": event_link(event)}
 
 
 def offline_message(hostname, now=None):

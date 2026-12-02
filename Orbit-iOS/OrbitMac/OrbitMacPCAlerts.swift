@@ -28,7 +28,9 @@ enum MacPCAlertPrefs {
         (.tasks, "A watched app finishes"),
         (.power, "A PC is about to sleep or shut down"),
         (.online, "A PC comes online"),
-        (.summary, "A monthly summary is ready")
+        (.summary, "A monthly summary is ready"),
+        (.health, "A PC has a problem: full disk, crash, update restart"),
+        (.digest, "Daily and weekly summaries")
     ]
 
     static func cursor(for pcID: String) -> Int? {
