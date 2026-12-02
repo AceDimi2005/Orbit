@@ -324,7 +324,8 @@ class DPAPITests(unittest.TestCase):
 
     def test_damaged_files_read_as_nothing(self):
         for content in ("", "{", "[]", json.dumps({"format": "dpapi-v1", "data": "!!"}),
-                        json.dumps({"format": "dpapi-v1", "data": base64.b64encode(b"other").decode()})):
+                        json.dumps({"format": "dpapi-v1", "data": base64.b64encode(b"other").decode()}),
+                        json.dumps({"format": "dpapi-v1", "data": 7}), json.dumps({"format": "dpapi-v1", "data": ["x"]})):
             self.path.write_text(content, encoding="utf-8")
             with self.subTest(content=content):
                 self.assertEqual(dpapi.read_json_secret(self.path, protector=fake_protect, unprotector=fake_unprotect)[0], None)

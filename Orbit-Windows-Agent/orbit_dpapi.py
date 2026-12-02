@@ -112,9 +112,12 @@ def read_json_secret(path, protector=None, unprotector=None):
         unprotect_function = unprotector or (unprotect if available() else None)
         if unprotect_function is None:
             return None, False
+        data = document.get("data")
+        if not isinstance(data, str):
+            return None, False
         try:
-            values = json.loads(unprotect_function(base64.b64decode(document.get("data") or "", validate=True)))
-        except (OSError, ValueError, binascii.Error, UnicodeDecodeError):
+            values = json.loads(unprotect_function(base64.b64decode(data, validate=True)))
+        except (OSError, ValueError, TypeError, binascii.Error, UnicodeDecodeError):
             return None, False
         return (values if isinstance(values, dict) else None), False
     values = {key: value for key, value in document.items() if key != "format"}
