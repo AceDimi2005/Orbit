@@ -26,6 +26,20 @@ enum OrbitPCTransfer {
     static let maxFrameBytes = 512 * 1024
     /// The iPhone keeps at most this many receivers waiting for a code; more connections are closed.
     static let maxWaitingReceivers = 4
+    /// A receiver must say hello this soon after connecting, or its slot is freed.
+    static let helloTimeout: TimeInterval = 5
+    /// A receiver showing a code is dropped after this long without the code being typed.
+    static let waitingLifetime: TimeInterval = 120
+    /// Connections one `start()` accepts. Each one is a fresh guess at the 6-digit code for an attacker in the middle,
+    /// so the count is capped; past half of it each new connection also waits a little longer.
+    static let maxAttempts = 16
+
+    /// The receiver's name as both sides put it in the transcript: one line, trimmed, at most 60 characters.
+    /// The sender and the receiver must use the same name, or the code and the key won't match.
+    static func cleanName(_ name: String?) -> String {
+        let trimmed = (name ?? "").filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? "Apple TV" : String(trimmed.prefix(60))
+    }
     static let codeLength = 6
 
     private static let label = Data("Orbit PC transfer v2".utf8)
@@ -162,6 +176,7 @@ final class OrbitPCTransferSender: @unchecked Sendable {
     private let onEvent: @Sendable (Event) -> Void
     private var listener: NWListener?
     private var sessions: [UUID: Session] = [:]
+    private var attempts = 0
 
     /// `advertises: false` (tests) listens on a port without announcing it.
     init(serviceName: String = "Orbit", advertises: Bool = true, onEvent: @escaping @Sendable (Event) -> Void) {
@@ -173,6 +188,7 @@ final class OrbitPCTransferSender: @unchecked Sendable {
     func start() {
         queue.async { [self] in
             guard self.listener == nil else { return }
+            self.attempts = 0
             let parameters = NWParameters.tcp
             parameters.includePeerToPeer = false
             guard let listener = try? NWListener(using: parameters) else {
@@ -223,9 +239,14 @@ final class OrbitPCTransferSender: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard listener != nil, sessions.count < OrbitPCTransfer.maxWaitingReceivers else {
+        guard listener != nil, sessions.count < OrbitPCTransfer.maxWaitingReceivers,
+              attempts < OrbitPCTransfer.maxAttempts else {
             connection.cancel()
             return
+        }
+        attempts += 1
+        if attempts == OrbitPCTransfer.maxAttempts {
+            onEvent(.failed(String(localized: "Too many devices tried to connect. Leave this screen and open it again to send your PCs.")))
         }
         let session = Session(link: OrbitPCTransferLink(connection))
         sessions[session.id] = session
@@ -237,7 +258,18 @@ final class OrbitPCTransferSender: @unchecked Sendable {
             default: break
             }
         }
-        connection.start(queue: queue)
+        // Past half the attempts, each new connection starts a little later (0.5 s more each time).
+        let delay = max(0, Double(attempts - OrbitPCTransfer.maxAttempts / 2)) * 0.5
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.sessions[session.id] != nil else { return connection.cancel() }
+            connection.start(queue: self.queue)
+        }
+        // An idle socket that never says hello doesn't keep its slot.
+        queue.asyncAfter(deadline: .now() + delay + OrbitPCTransfer.helloTimeout) { [weak self] in
+            guard let self, self.sessions[session.id] != nil, session.code == nil else { return }
+            session.link.cancel()
+            self.end(session)
+        }
     }
 
     private func begin(_ session: Session) {
@@ -254,7 +286,7 @@ final class OrbitPCTransferSender: @unchecked Sendable {
                     session.link.cancel()
                     return
                 }
-                let name = Self.cleanName(hello.name)
+                let name = OrbitPCTransfer.cleanName(hello.name)
                 let transcript = OrbitPCTransfer.transcript(commitment: commitment, receiverKey: keyData, receiverName: name, phoneKey: phoneKey)
                 let code = OrbitPCTransfer.code(shared: shared, transcript: transcript)
                 session.name = name
@@ -264,6 +296,12 @@ final class OrbitPCTransferSender: @unchecked Sendable {
                 session.link.send(OrbitPCTransferMessage(type: "key", publicKey: phoneKey.base64EncodedString()))
                 self.publishWaiting()
                 self.awaitDone(session)
+                // A code nobody types expires, so it can't be guessed at forever.
+                self.queue.asyncAfter(deadline: .now() + OrbitPCTransfer.waitingLifetime) { [weak owner = self] in
+                    guard let owner, owner.sessions[session.id] != nil, !session.isSending else { return }
+                    session.link.cancel()
+                    owner.end(session)
+                }
             }
         }
     }
@@ -290,11 +328,6 @@ final class OrbitPCTransferSender: @unchecked Sendable {
         let waiting = sessions.values.filter { $0.code != nil && !$0.isSending }
             .map { Receiver(id: $0.id, name: $0.name) }.sorted { $0.name < $1.name }
         onEvent(.waiting(waiting))
-    }
-
-    private static func cleanName(_ name: String?) -> String {
-        let trimmed = (name ?? "").filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? "Apple TV" : String(trimmed.prefix(60))
     }
 }
 
@@ -326,7 +359,8 @@ final class OrbitPCTransferReceiver: @unchecked Sendable {
     private var running = false
 
     init(deviceName: String, onEvent: @escaping @Sendable (Event) -> Void) {
-        self.deviceName = deviceName
+        // Normalized exactly as the iPhone does, since both put it in the transcript.
+        self.deviceName = OrbitPCTransfer.cleanName(deviceName)
         self.onEvent = onEvent
     }
 

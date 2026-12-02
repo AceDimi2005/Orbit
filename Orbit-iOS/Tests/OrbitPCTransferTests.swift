@@ -63,6 +63,8 @@ enum OrbitPCTransferTests {
         check(OrbitPCTransfer.codesMatch(" \(code.prefix(3)) \(code.suffix(3)) ", code), "spaces in the typed code are ignored")
         check(!OrbitPCTransfer.codesMatch(String(code.prefix(5)), code), "a short code never matches")
         check(!OrbitPCTransfer.codesMatch(wrongCode, code), "a wrong code never matches")
+        check(OrbitPCTransfer.cleanName(String(repeating: "x", count: 70)).count == 60, "names stop at 60 characters")
+        check(OrbitPCTransfer.cleanName("   ") == "Apple TV", "an empty name becomes Apple TV")
         print("ok: code, commitment and AES-GCM box")
 
         // 2. Over a real loopback connection (no Bonjour): a wrong code sends nothing, the right one delivers.
@@ -72,7 +74,8 @@ enum OrbitPCTransferTests {
         guard let port = sent.wait({ event -> UInt16? in if case .listening(let port) = event { return port }; return nil }) else {
             check(false, "the sender should listen"); return
         }
-        let receiver = OrbitPCTransferReceiver(deviceName: "Living Room") { received.append($0) }
+        // Padded on purpose: both sides must normalize the name the same way, or the code and key differ.
+        let receiver = OrbitPCTransferReceiver(deviceName: "  Living Room \n") { received.append($0) }
         receiver.connect(to: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!))
         guard let shown = received.wait({ event -> String? in if case .code(let code) = event { return code }; return nil }) else {
             check(false, "the receiver should show a code"); return
