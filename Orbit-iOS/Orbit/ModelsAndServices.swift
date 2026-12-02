@@ -1361,8 +1361,8 @@ final class OrbitViewModel: ObservableObject {
             do { _ = try await request("/api/sunshine/launch", method: "POST", query: [URLQueryItem(name: "app", value: game.title)]) }
             catch { if generation == version { statusLog = "Could not launch: \(error.localizedDescription)" }; return }
         }
-        guard version == generation, !Task.isCancelled else { return }
-        if autoOpenMoonlight { openNativeMoonlight() }
+        // Streaming is built into Orbit now: the old "Open Moonlight after Launch on PC" setting is gone from
+        // Settings, so a value left on from an older version no longer sends people to the Moonlight app.
     }
     func openDesktopPreview() { isShowingStreamView = true }
     func openNativeMoonlight() {

@@ -17,6 +17,7 @@ Orbit communicates directly between your iPhone/iPad and your Windows PC over yo
   - **Retention:** the relay deletes your PC's channel and device tokens when you turn notifications off, after 90 days without contact from your PC, after 7 days if the PC never connects, and immediately when Apple reports that Orbit was removed from the device.
   - **Off by default:** nothing is sent to the relay until you turn notifications on. Without them, alerts are shown only when Orbit checks your PC over your network.
   - Cloudflare and Apple process this delivery information only as service providers for sending the notifications.
+- **Electricity prices (Orbit PC Companion):** To estimate what your PC costs to run, the Orbit PC Companion on your PC downloads public household electricity prices for your PC's country from Eurostat (`ec.europa.eu`). The request names only the country and the dataset; nothing about you or your PC is sent. You can enter your own price instead.
 
 ## 3. On-Device Storage
 Connection profiles (PC name, local IP address, port, MAC address for Wake-on-LAN, and pairing status), appearance preferences, and widget configurations are stored on your device using Apple's local `UserDefaults` and `App Group` container (`group.com.dimitrie.orbit`) so that Home Screen Widgets, Control Center Widgets, Live Activities, and Siri Shortcuts can communicate with your PC.
