@@ -91,7 +91,7 @@ with patch.object(orbit_desktop, "ICONS", registry), patch.object(orbit_processe
     assert processes["processes"][0]["iconID"] == spotify, "the same executable has one icon ID everywhere"
     with patch.object(orbit_agent, "API_TOKEN", "check-only-token-with-more-than-24-characters"), \
          patch.object(orbit_agent, "ICONS", registry):
-        client = TestClient(orbit_agent.app)
+        client = TestClient(orbit_agent.app, base_url="https://testserver")
         reply = client.get(f"/api/icons?ids={spotify},{discord},{'0' * 32}",
                            headers={"Authorization": "Bearer check-only-token-with-more-than-24-characters"})
         client.close()

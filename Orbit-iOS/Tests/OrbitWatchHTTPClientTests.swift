@@ -104,14 +104,14 @@ private struct OrbitWatchHTTPClientTests {
     static func main() async throws {
         try invalidConnectionsNeverReachTheNetwork()
         try await pinnedHTTPSAndFullCursorContract()
-        try await explicitLegacyHTTPAndImmutableDestination()
+        try await neverPlainHTTPAndImmutableDestination()
         try await onlyMissingCompatibleEndpointsCanFallback()
         try await errorsAndAmbiguousFailuresNeverReplayClicks()
         try await acknowledgementIsRequired()
         try await malformedRequestsAreRejectedBeforeSending()
         try await deckButtonsRunOnceWithPlainErrors()
         try await presentationActionsRunOnceWithPlainErrors()
-        print("PASS: Watch HTTP target validation, HTTPS pin selection, immutable destination, exact cursor fields, explicit legacy HTTP, bounded legacy fallback, auth/desktop errors, refused redirects, no timeout replay, PC acknowledgement, deck button runs and slide show actions")
+        print("PASS: Watch HTTP target validation, HTTPS pin selection, immutable destination, exact cursor fields, never plain HTTP, bounded legacy fallback, auth/desktop errors, refused redirects, no timeout replay, PC acknowledgement, deck button runs and slide show actions")
     }
 
     static func invalidConnectionsNeverReachTheNetwork() throws {
@@ -153,9 +153,16 @@ private struct OrbitWatchHTTPClientTests {
         precondition(values(request) == ["dx": "0", "dy": "0", "click": "right", "scroll": "-3", "hscroll": "2", "drag": "down", "normX": "0.25", "normY": "0.75"])
     }
 
-    static func explicitLegacyHTTPAndImmutableDestination() async throws {
+    static func neverPlainHTTPAndImmutableDestination() async throws {
+        // Without a pinned certificate nothing is sent: the token would cross the network in plain HTTP.
+        do {
+            _ = try client(target(host: "first-pc.local", agentPort: 9000, fingerprint: ""))
+            preconditionFailure("an unpinned target must be refused")
+        } catch let error as OrbitWatchHTTPError {
+            precondition(error == .insecureConnection)
+        }
         MockWatchURLProtocol.store.prepare([MockHTTPResult(), MockHTTPResult()])
-        var selectedPC = target(host: "first-pc.local", agentPort: 9000, fingerprint: "")
+        var selectedPC = target(host: "first-pc.local", securePort: 9443)
         let connection = try client(selectedPC)
         selectedPC = target(host: "second-pc.local", token: "other-token")
         try await connection.sendCursor(.init(dx: 12, dy: -4))
@@ -163,7 +170,7 @@ private struct OrbitWatchHTTPClientTests {
         precondition(selectedPC.host == "second-pc.local")
         let requests = MockWatchURLProtocol.store.requests
         precondition(requests.count == 2)
-        precondition(requests.allSatisfy { $0.url?.host == "first-pc.local" && $0.url?.port == 9000 && $0.url?.scheme == "http" })
+        precondition(requests.allSatisfy { $0.url?.host == "first-pc.local" && $0.url?.port == 9443 && $0.url?.scheme == "https" })
         precondition(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer paired-test-token" })
         precondition(requests[1].httpMethod == "GET")
     }

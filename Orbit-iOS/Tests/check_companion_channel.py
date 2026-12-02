@@ -25,7 +25,6 @@ import orbit_updater
 
 TOKEN = "check-only-token-with-more-than-24-characters"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-RAW = "https://raw.githubusercontent.com/AceDimi2005/Orbit/"
 
 
 def swift_block(text, header):
@@ -44,10 +43,13 @@ def swift_block(text, header):
 
 
 def github(main, beta):
+    """Fake GitHub with one stable release and one pre-release (agent 4.7+: tagged releases only)."""
+    def release(version, prerelease):
+        return {"tag_name": f"pc-v{version}", "name": f"Orbit PC Companion {version}", "body": "", "prerelease": prerelease,
+                "html_url": f"https://github.com/AceDimi2005/Orbit/releases/tag/pc-v{version}", "assets": []}
     replies = {
-        "https://api.github.com/repos/AceDimi2005/Orbit/releases?per_page=20": b"[]",
-        RAW + "main/Orbit-Windows-Agent/orbit_agent.py": f'AGENT_VERSION = "{main}"\n'.encode(),
-        RAW + "beta/Orbit-Windows-Agent/orbit_agent.py": f'AGENT_VERSION = "{beta}"\n'.encode(),
+        "https://api.github.com/repos/AceDimi2005/Orbit/releases?per_page=20":
+            json.dumps([release(main, False), release(beta, True)]).encode(),
     }
 
     def opener(request, timeout=6.0):
@@ -65,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix="orbit-channel-") as directory:
     orbit_settings.set_shared_store(orbit_settings.SettingsStore(temporary / "settings.json"))
     replies = {}
     # No lifespan (no `with TestClient`): nothing starts in the background and the token stays patched.
-    client = TestClient(orbit_agent.app)
+    client = TestClient(orbit_agent.app, base_url="https://testserver")
     with patch.object(orbit_agent, "API_TOKEN", TOKEN), patch.object(orbit_agent, "AGENT_VERSION", "4.6.0b1"), \
          patch.dict(orbit_agent.STATE, {"agentVersion": "4.6.0b1"}):
         with patch.object(orbit_updater, "urlopen", github(main="4.5.2", beta="4.6.0b2")):
@@ -83,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix="orbit-channel-") as directory:
     assert (stable["channel"], stable["updateAvailable"], stable["latestVersion"]) == ("stable", False, "4.5.2"), stable
     assert stable["currentVersionDisplay"] == "4.6.0 beta 1" and stable["currentIsPrerelease"], stable
     assert (beta["channel"], beta["updateAvailable"], beta["latestVersion"]) == ("beta", True, "4.6.0b2"), beta
-    assert beta["downloadUrl"].endswith("/zip/refs/heads/beta"), beta
+    assert beta["downloadUrl"] is None and beta["signed"] is False, beta  # unsigned: release page only
 
     expected = {text: {"display": orbit_updater.display_version(text),
                        "isPrerelease": orbit_updater.is_prerelease(text)} for text in VERSIONS}
