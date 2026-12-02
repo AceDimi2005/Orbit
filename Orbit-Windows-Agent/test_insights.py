@@ -303,6 +303,11 @@ class RouteTests(InsightsCase):
             self.assertEqual(client.get("/api/summary", params={"range": "year"}, headers=headers).status_code, 422)
             self.assertEqual(client.get("/api/summary", params={"range": "day", "date": "2026-02-30"},
                                         headers=headers).status_code, 422)
+            # Far dates are refused, not a 500 from date overflow.
+            for far in ("9999-12-31", "0001-01-01", "1999-12-31", "2101-01-01"):
+                for range_name in ("day", "week", "month"):
+                    self.assertEqual(client.get("/api/summary", params={"range": range_name, "date": far},
+                                                headers=headers).status_code, 422, (far, range_name))
             # Without range the monthly summary keeps its own shape.
             self.assertIn("month", client.get("/api/summary", headers=headers).json())
             self.assertIn("summaryRange", client.get("/api/capabilities", headers=headers).json()["features"])

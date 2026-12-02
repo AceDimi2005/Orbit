@@ -109,10 +109,13 @@ def format_duration(seconds):
 # -- Periods ------------------------------------------------------------------------------------
 
 def parse_day(value):
+    """A `YYYY-MM-DD` date in 2000-2100 (like orbit_energy.parse_month), else None. Far dates would overflow
+    the week and month arithmetic and the local-time conversions."""
     try:
-        return Date.fromisoformat(value) if isinstance(value, str) and len(value) == 10 else None
+        day = Date.fromisoformat(value) if isinstance(value, str) and len(value) == 10 else None
     except ValueError:
         return None
+    return day if day is not None and 2000 <= day.year <= 2100 else None
 
 
 def period(range_name, anchor):

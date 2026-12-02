@@ -679,7 +679,7 @@ def create_summary_router(verify_control, require_encrypted, store_provider=None
             raise HTTPException(422, "range must be day, week or month.")
         anchor = orbit_insights.parse_day(date if date is not None else runtime.today())
         if anchor is None:
-            raise HTTPException(422, "date must be a day such as 2026-12-01.")
+            raise HTTPException(422, "date must be a day between 2000 and 2100, such as 2026-12-01.")
         store = store_provider() if store_provider is not None else None
         price = orbit_energy.current_price(store)
         try:
