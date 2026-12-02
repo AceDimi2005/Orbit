@@ -50,7 +50,8 @@ LOGGER = logging.getLogger("orbit.hwinfo")
 
 MAPPING_NAME = "Global\\HWiNFO_SENS_SM2"
 SIGNATURE = 0x53695748  # the bytes "HWiS" read as a little-endian u32
-SIGNATURE_CLOSED_TEXT = b"DEAD"  # what HWiNFO writes when it deactivates the mapping
+SIGNATURE_CLOSED_BYTES = (b"DEAD", b"DAED")  # ASCII "DEAD" or C multi-char 'DEAD' (little-endian)
+SIGNATURE_CLOSED_VALUES = (0, 0xDEADDEAD, 0xDEADBEEF)
 SOURCE_NAME = "HWiNFO"
 SETTINGS_SECTION = "sensors"
 SOURCE_CHOICES = ("auto", "hwinfo", "builtin")
@@ -165,13 +166,13 @@ def _sensor_kind(name):
     lowered = name.casefold()
     if lowered.startswith("cpu [#"):
         return "cpu"
-    if lowered.startswith("gpu [#"):
+    if re.match(r"^(?:[di])?gpu \[#", lowered):
         return "gpu"
     if lowered.startswith(("drive:", "s.m.a.r.t.:", "smart:")):
         return "drive"
     if lowered.startswith("network:"):
         return "network"
-    if lowered.startswith("memory timings") or lowered.startswith("dimm"):
+    if lowered.startswith("memory timings") or re.match(r"^(?:ddr\d+\s+)?dimm\b", lowered):
         return "memory"
     return "other"
 
@@ -204,7 +205,7 @@ def _parse(data):
     (signature, version, revision, poll_time, sensor_offset, sensor_size, sensor_count,
      reading_offset, reading_size, reading_count) = _HEADER.unpack_from(data)
     if signature != SIGNATURE:
-        closed = bytes(data[:4]) == SIGNATURE_CLOSED_TEXT or signature in (0, 0xDEADDEAD)
+        closed = bytes(data[:4]) in SIGNATURE_CLOSED_BYTES or signature in SIGNATURE_CLOSED_VALUES
         raise HWiNFOError("inactive", _MESSAGES["inactive"]) if closed else HWiNFOError("error", _MESSAGES["error"])
     if version < 1:
         raise HWiNFOError("error", _MESSAGES["error"])
@@ -446,22 +447,24 @@ def _rows(snapshot):
 
 def _adapter_rank(name):
     lowered = name.casefold()
+    if lowered.startswith("igpu ["):
+        return 2
     if "nvidia" in lowered:
         return 0
-    if any(token in lowered for token in ("radeon rx", "radeon pro", "radeon vii", "arc ", "instinct")):
+    if lowered.startswith("dgpu [") or any(token in lowered for token in ("radeon rx", "radeon pro", "radeon vii", "arc ", "instinct")):
         return 1
     return 2  # integrated (UHD, Iris, "Radeon Graphics", Vega)
 
 
 def _gpu_name(sensor_name):
-    return re.sub(r"^gpu \[#\d+\]:\s*", "", sensor_name, flags=re.IGNORECASE).strip().rstrip(":").strip()
+    return re.sub(r"^(?:[di])?gpu \[#\d+\]:\s*", "", sensor_name, flags=re.IGNORECASE).strip().rstrip(":").strip()
 
 
 def _select_gpu(rows):
     """Rows of one display adapter (never a mix); lowest rank first, then lowest `[#n]`."""
     adapters = {}
     for row in rows:
-        match = re.match(r"^gpu \[#(\d+)\]", row.sensor_key)
+        match = re.match(r"^(?:[di])?gpu \[#(\d+)\]", row.sensor_key)
         if match:
             adapters.setdefault(int(match[1]), []).append(row)
     if not adapters:
@@ -524,12 +527,15 @@ def metrics_from(snapshot):
         result["gpuTemp"] = _first(kind(gpu, _TEMP), ("gpu temperature", "gpu core temperature", "gpu edge temperature"), _celsius)
         usage = _first(kind(gpu, _USAGE, "%"), ("gpu core load", "gpu utilization", "gpu d3d usage"))
         result["gpuUsage"] = usage if usage is not None and 0 <= usage <= 100 else None
-        result["gpuPowerWatts"] = _first(kind(gpu, _POWER, "w"), ("total graphics power", "gpu card power", "gpu power",
-                                                                   "gpu chip power", "gpu asic power"))
-        fan = _first(kind(gpu, _FAN, "%") + kind(gpu, _USAGE, "%"), ("gpu fan", "gpu fan1", "gpu fan 1"))
+        result["gpuPowerWatts"] = _first(kind(gpu, _POWER, "w"), ("total board power (tbp)", "total board power",
+                                                                   "total graphics power (tgp)", "total graphics power",
+                                                                   "gpu card power", "gpu power", "gpu chip power",
+                                                                   "gpu asic power", "gpu ppt (sustained)"))
+        fan = _first(kind(gpu, _FAN, "%") + kind(gpu, _USAGE, "%") + kind(gpu, _OTHER, "%"),
+                     ("gpu fan", "gpu fan1", "gpu fan 1", "gpu fan pwm"))
         result["gpuFanPercent"] = fan if fan is not None and 0 <= fan <= 100 else None
         sizes = [(row, _SCALE[_unit(row)]) for row in gpu if _unit(row) in _SCALE]
-        used = _first_size(sizes, ("gpu memory allocated", "gpu d3d memory dedicated"))
+        used = _first_size(sizes, ("gpu memory allocated", "gpu d3d memory dedicated", "gpu memory usage"))
         result["vramUsedGB"] = round(used, 2) if used is not None else None
         total = _first_size(sizes, ("gpu memory total", "gpu memory size"))
         result["vramTotalGB"] = round(total, 2) if total is not None else None
@@ -576,6 +582,12 @@ def summary_from(snapshot):
         key = wanted.get(row.label_key)
         if key and row.type == _VOLT and key not in voltages and _unit(row) == "v":
             voltages[key] = round(row.value, 3)
+    if "vcore" not in voltages:
+        vcore = _first([r for r in cpu if r.type == _VOLT and _unit(r) == "v"],
+                       ("vcore", "cpu core voltage", "cpu core voltage (svi2 tfn)",
+                        "cpu vddcr_vdd voltage (svi3 tfn)"))
+        if vcore is not None:
+            voltages["vcore"] = round(vcore, 3)
     out["voltages"] = voltages
     out["fans"] = [{"name": r.reading.label, "rpm": round(r.value)} for r in rows
                    if r.type == _FAN and _unit(r) == "rpm"][:16]
@@ -615,9 +627,15 @@ def source_status(state, choice, active_name=None):
         active = "hwinfo"
     else:
         active = "builtin" if choice == "auto" else "none"
+    if active == "hwinfo":
+        resolved_name = SOURCE_NAME
+    elif active == "none":
+        resolved_name = None
+    else:
+        resolved_name = None if active_name == SOURCE_NAME else active_name
     snapshot = state.snapshot
     return {
-        "setting": choice, "active": active, "activeName": active_name,
+        "setting": choice, "active": active, "activeName": resolved_name,
         "hwinfo": {"available": live, "state": state.code, "message": state.message,
                    "help": HELP_ENABLE if not live else None,
                    "pollAgeSeconds": state.poll_age, "version": snapshot.version if snapshot else None,

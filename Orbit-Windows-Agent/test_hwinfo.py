@@ -142,7 +142,9 @@ class ParsingTests(unittest.TestCase):
             "tiny": (b"\0" * 10, "error"),
             "bad signature": (build(SENSORS, READINGS, signature=0x12345678), "error"),
             "closed": (build(SENSORS, READINGS, signature=0xDEADDEAD), "inactive"),
+            "closed deadbeef": (build(SENSORS, READINGS, signature=0xDEADBEEF), "inactive"),
             "closed text": (b"DEAD" + good[4:], "inactive"),
+            "closed c multichar": (b"DAED" + good[4:], "inactive"),
             "zeroed": (b"\0" * 4096, "inactive"),
             "truncated": (good[:-100], "error"),
             "no poll time": (build(SENSORS, READINGS, poll_time=0), "stale"),
@@ -232,6 +234,36 @@ class MappingTests(unittest.TestCase):
         m = hwinfo.metrics_from(hwinfo._parse(build(sensors, readings)))
         self.assertEqual((m["cpuTemp"], m["cpuPowerWatts"], m["cpuClockMHz"]), (71.0, 140.0, 5000.0))
         self.assertEqual((m["gpuTemp"], m["gpuUsage"], m["gpuPowerWatts"]), (60.0, 50.0, 260.0))
+
+    def test_hwinfo_v8_dgpu_igpu_tbp_pwm_dimm_and_cpu_vcore(self):
+        sensors = [
+            (1, 0, "CPU [#0]: AMD Ryzen 9 7900X: Enhanced"),
+            (2, 0, "DDR5 DIMM [#1]: G.Skill F5-6000"),
+            (3, 0, "iGPU [#0]: AMD Radeon 610M"),
+            (4, 1, "dGPU [#1]: AMD Radeon RX 7800 XT"),
+        ]
+        readings = [
+            (TEMP, 0, 1, "CPU (Tctl/Tdie)", "°C", 53.0),
+            (VOLT, 0, 2, "CPU VDDCR_VDD Voltage (SVI3 TFN)", "V", 1.22),
+            (TEMP, 1, 3, "DIMM Temperature", "°C", 38.0),
+            (TEMP, 2, 4, "GPU Temperature", "°C", 46.0),
+            (TEMP, 3, 5, "GPU Temperature", "°C", 41.0),
+            (TEMP, 3, 6, "GPU Hot Spot Temperature", "°C", 51.0),
+            (POWER, 3, 7, "Total Graphics Power (TGP)", "W", 29.5),
+            (POWER, 3, 8, "Total Board Power (TBP)", "W", 50.9),
+            (USAGE, 3, 9, "GPU Utilization", "%", 12.0),
+            (OTHER, 3, 10, "GPU Fan PWM", "%", 35.0),
+            (OTHER, 3, 11, "GPU D3D Memory Dedicated", "MB", 1024.0),
+        ]
+        snap = hwinfo._parse(build(sensors, readings))
+        self.assertEqual([s.kind for s in snap.sensors], ["cpu", "memory", "gpu", "gpu"])
+        m = hwinfo.metrics_from(snap)
+        self.assertEqual(m["gpuSensorName"], "AMD Radeon RX 7800 XT (user)")
+        self.assertEqual((m["gpuTemp"], m["gpuPowerWatts"], m["gpuUsage"], m["gpuFanPercent"], m["vramUsedGB"]),
+                         (41.0, 50.9, 12.0, 35.0, 1.0))
+        s = hwinfo.summary_from(snap)
+        self.assertEqual(s["gpuHotspotTemp"], 51.0)
+        self.assertEqual(s["voltages"], {"vcore": 1.22})
 
     def test_fahrenheit_is_converted_and_out_of_range_values_dropped(self):
         sensors = [(1, 0, "CPU [#0]: X")]
@@ -504,13 +536,15 @@ class EndpointTests(StoreCase):
         hwinfo.set_source(live_source())
         reply = self.client.put("/api/sensors/source", headers=self.HEADERS, json={"source": "builtin"})
         self.assertEqual(reply.status_code, 200)
-        self.assertEqual((reply.json()["setting"], reply.json()["active"]), ("builtin", "builtin"))
+        self.assertEqual((reply.json()["setting"], reply.json()["active"], reply.json()["activeName"]),
+                         ("builtin", "builtin", None))  # never claims HWiNFO right after switching away
         self.assertEqual(hwinfo.current_choice(), "builtin")
         self.assertEqual(self.client.get("/api/sensors/source", headers=self.HEADERS).json()["setting"], "builtin")
         reply = self.client.put("/api/sensors/source", headers=self.HEADERS, json={"source": "hwinfo"})
-        self.assertEqual(reply.json()["active"], "hwinfo")
+        self.assertEqual((reply.json()["active"], reply.json()["activeName"]), ("hwinfo", "HWiNFO"))
         hwinfo.set_source(dead_source())
-        self.assertEqual(self.client.get("/api/sensors/source", headers=self.HEADERS).json()["active"], "none")
+        dead_reply = self.client.get("/api/sensors/source", headers=self.HEADERS).json()
+        self.assertEqual((dead_reply["active"], dead_reply["activeName"]), ("none", None))
 
     def test_invalid_source_changes_are_refused(self):
         for body in ({"source": "other"}, {}, {"source": 7}, {"source": None}):
