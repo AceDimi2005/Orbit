@@ -191,6 +191,7 @@
 		A20000000000000000000080 /* MoonlightClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000080 /* MoonlightClient.swift */; };
 		A20000000000000000000081 /* MoonlightViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000081 /* MoonlightViews.swift */; };
 		A20000000000000000000085 /* OrbitPCSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000085 /* OrbitPCSync.swift */; };
+		A2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift */; };
 		A9000000000000000000C5A2 /* OrbitSettingsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000C5A1 /* OrbitSettingsSync.swift */; };
 		A9000000000000000000AE72 /* OrbitReviewPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000AE71 /* OrbitReviewPrompt.swift */; };
 		A9000000000000000000AE73 /* OrbitReviewPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000AE71 /* OrbitReviewPrompt.swift */; };
@@ -231,6 +232,7 @@
 		A50000000000000000000080 /* MoonlightClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000080 /* MoonlightClient.swift */; };
 		A50000000000000000000081 /* MoonlightViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000081 /* MoonlightViews.swift */; };
 		A50000000000000000000085 /* OrbitPCSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000085 /* OrbitPCSync.swift */; };
+		A5000000000000000000F0A1 /* OrbitLocalPCTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift */; };
 		A5000000000000000000008A /* OrbitAppIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000008A /* OrbitAppIcons.swift */; };
 		A50000000000000000000089 /* OrbitProStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000089 /* OrbitProStore.swift */; };
 		A50000000000000000000087 /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
@@ -264,6 +266,7 @@
 		A60000000000000000000080 /* MoonlightClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000080 /* MoonlightClient.swift */; };
 		A60000000000000000000081 /* MoonlightViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000081 /* MoonlightViews.swift */; };
 		A60000000000000000000085 /* OrbitPCSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000085 /* OrbitPCSync.swift */; };
+		A6000000000000000000F0A1 /* OrbitLocalPCTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift */; };
 		A6000000000000000000008A /* OrbitAppIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000008A /* OrbitAppIcons.swift */; };
 		A60000000000000000000089 /* OrbitProStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000089 /* OrbitProStore.swift */; };
 		A60000000000000000000087 /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
@@ -501,6 +504,7 @@
 		B20000000000000000000080 /* MoonlightClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightClient.swift; sourceTree = "<group>"; };
 		B20000000000000000000081 /* MoonlightViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightViews.swift; sourceTree = "<group>"; };
 		B20000000000000000000085 /* OrbitPCSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitPCSync.swift; sourceTree = "<group>"; };
+		B2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitLocalPCTransfer.swift; sourceTree = "<group>"; };
 		B2000000000000000000C5A1 /* OrbitSettingsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitSettingsSync.swift; sourceTree = "<group>"; };
 		B2000000000000000000AE71 /* OrbitReviewPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitReviewPrompt.swift; sourceTree = "<group>"; };
 		B2000000000000000000AE74 /* OrbitReviewPromptHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitReviewPromptHost.swift; sourceTree = "<group>"; };
@@ -825,6 +829,7 @@
 				B20000000000000000000080 /* MoonlightClient.swift */,
 				B20000000000000000000081 /* MoonlightViews.swift */,
 				B20000000000000000000085 /* OrbitPCSync.swift */,
+				B2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift */,
 				B2000000000000000000C5A1 /* OrbitSettingsSync.swift */,
 				B2000000000000000000AE71 /* OrbitReviewPrompt.swift */,
 				B2000000000000000000AE74 /* OrbitReviewPromptHost.swift */,
@@ -1346,6 +1351,7 @@
 				A20000000000000000000080 /* MoonlightClient.swift in Sources */,
 				A20000000000000000000081 /* MoonlightViews.swift in Sources */,
 				A20000000000000000000085 /* OrbitPCSync.swift in Sources */,
+				A2000000000000000000F0A1 /* OrbitLocalPCTransfer.swift in Sources */,
 				A2000000000000000000008A /* OrbitAppIcons.swift in Sources */,
 				A2000000000000000000008B /* OrbitError.swift in Sources */,
 				A20000000000000000000089 /* OrbitProStore.swift in Sources */,
@@ -1458,6 +1464,7 @@
 				A50000000000000000000080 /* MoonlightClient.swift in Sources */,
 				A50000000000000000000081 /* MoonlightViews.swift in Sources */,
 				A50000000000000000000085 /* OrbitPCSync.swift in Sources */,
+				A5000000000000000000F0A1 /* OrbitLocalPCTransfer.swift in Sources */,
 				A5000000000000000000008A /* OrbitAppIcons.swift in Sources */,
 				A50000000000000000000089 /* OrbitProStore.swift in Sources */,
 				A50000000000000000000087 /* OrbitProEntitlement.swift in Sources */,
@@ -1525,6 +1532,7 @@
 				A60000000000000000000080 /* MoonlightClient.swift in Sources */,
 				A60000000000000000000081 /* MoonlightViews.swift in Sources */,
 				A60000000000000000000085 /* OrbitPCSync.swift in Sources */,
+				A6000000000000000000F0A1 /* OrbitLocalPCTransfer.swift in Sources */,
 				A6000000000000000000008A /* OrbitAppIcons.swift in Sources */,
 				A60000000000000000000089 /* OrbitProStore.swift in Sources */,
 				A60000000000000000000087 /* OrbitProEntitlement.swift in Sources */,

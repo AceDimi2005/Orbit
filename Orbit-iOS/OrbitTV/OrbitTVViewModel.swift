@@ -329,8 +329,9 @@ final class OrbitTVViewModel: ObservableObject {
     @Published var discoveredPCs: [TVDiscoveredPC] = []
     @Published var isScanningNetwork: Bool = false
     @Published var isProbingManualHost: Bool = false
-    @Published var isSyncingFromiPhone: Bool = false
     @Published var iPhoneSyncStatusMessage: String?
+    /// Settings › Import from iPhone (`startPCTransfer()`).
+    @Published private(set) var pcTransferState: TVPCTransferState = .idle
     @Published var activePairingTarget: TVDiscoveredPC?
     @Published var pairingPIN: String = ""
     @Published var isPairingInProgress: Bool = false
@@ -348,7 +349,7 @@ final class OrbitTVViewModel: ObservableObject {
     private var activeHandshake: OrbitPairingHandshake?
     private var pollTask: Task<Void, Never>?
     private var browser: NWBrowser?
-    private var iphoneBrowser: NWBrowser?
+    private var pcTransferReceiver: OrbitPCTransferReceiver?
     private var appActive: Bool = true
     private var hasSyncedExtras: Bool = false
 
@@ -936,97 +937,55 @@ final class OrbitTVViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Automatic & 1-Click Sync from iPhone (iCloud + LAN Bonjour _orbit-iphone._tcp)
+    // MARK: - PCs from the iPhone: iCloud, or the code-confirmed local transfer
 
+    /// Takes the PCs the iPhone and the Mac published to iCloud (unless "Sync with iCloud" is off on this Apple TV).
+    /// The iPhone no longer serves its PCs to anyone on the network (security review, Dec 2026): a local copy
+    /// goes through `startPCTransfer()` and a code shown here.
     func syncFromiPhone(silent: Bool = false) async {
-        if !silent {
-            isSyncingFromiPhone = true
-            iPhoneSyncStatusMessage = "Searching for your paired PC on iPhone (iCloud & Local Wi-Fi)…"
-        }
-
-        // 1. Check iCloud Key-Value Store (unless "Sync with iCloud" is off on this Apple TV)
-        if OrbitCloudSyncSwitch.isOn { NSUbiquitousKeyValueStore.default.synchronize() }
-        if OrbitCloudSyncSwitch.isOn, let icloudData = NSUbiquitousKeyValueStore.default.data(forKey: "orbit.syncedPCs.v1"),
+        guard OrbitCloudSyncSwitch.isOn else { return }
+        NSUbiquitousKeyValueStore.default.synchronize()
+        if let icloudData = NSUbiquitousKeyValueStore.default.data(forKey: "orbit.syncedPCs.v1"),
            let items = try? JSONDecoder().decode([TVSyncedPCItem].self, from: icloudData),
            !items.isEmpty {
             importSyncedPCItems(items, source: "iCloud / iPhone")
-            isSyncingFromiPhone = false
-            return
-        }
-
-        // 2. Check Shared App Group
-        if let groupData = UserDefaults(suiteName: "group.com.dimitrie.orbit")?.data(forKey: "orbit.syncedPCs.v1"),
-           let items = try? JSONDecoder().decode([TVSyncedPCItem].self, from: groupData),
-           !items.isEmpty {
-            importSyncedPCItems(items, source: "iPhone App Group")
-            isSyncingFromiPhone = false
-            return
-        }
-
-        // 3. Check Simulator host bridge if testing on same Mac
-        #if targetEnvironment(simulator)
-        if let simData = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/orbit_synced_pcs.json")),
-           let items = try? JSONDecoder().decode([TVSyncedPCItem].self, from: simData),
-           !items.isEmpty {
-            importSyncedPCItems(items, source: "iPhone")
-            isSyncingFromiPhone = false
-            return
-        }
-        #endif
-
-        // 4. Browse local Wi-Fi network for iPhone running Orbit (_orbit-iphone._tcp)
-        startiPhoneBonjourSync(silent: silent)
-    }
-
-    private func startiPhoneBonjourSync(silent: Bool) {
-        iphoneBrowser?.cancel()
-        let params = NWParameters()
-        params.includePeerToPeer = true
-        let nw = NWBrowser(for: .bonjour(type: "_orbit-iphone._tcp", domain: nil), using: params)
-        iphoneBrowser = nw
-
-        nw.browseResultsChangedHandler = { [weak self] results, _ in
-            guard let self else { return }
-            for res in results {
-                self.fetchSyncedPCsFromiPhoneEndpoint(res.endpoint)
-            }
-        }
-        nw.start(queue: .main)
-
-        if !silent {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(5))
-                guard let self, self.isSyncingFromiPhone else { return }
-                self.isSyncingFromiPhone = false
-                if self.savedPCs.isEmpty {
-                    self.iPhoneSyncStatusMessage = "Open the Orbit app on your iPhone (on the same Wi-Fi) and press 'Sync PC from iPhone' again."
-                }
-            }
         }
     }
 
-    nonisolated private func fetchSyncedPCsFromiPhoneEndpoint(_ endpoint: NWEndpoint) {
-        let conn = NWConnection(to: endpoint, using: .tcp)
-        conn.stateUpdateHandler = { [weak self] state in
-            if case .ready = state {
-                conn.receive(minimumIncompleteLength: 2, maximumLength: 65536) { [weak self] data, _, _, _ in
-                    conn.cancel()
-                    guard let data,
-                          let items = try? JSONDecoder().decode([TVSyncedPCItem].self, from: data),
-                          !items.isEmpty else { return }
-                    Task { @MainActor [weak self] in
-                        self?.importSyncedPCItems(items, source: "iPhone on Local Wi-Fi")
-                        self?.isSyncingFromiPhone = false
-                    }
-                }
-            } else if case .failed = state {
-                conn.cancel()
-            }
+    /// Settings › Import from iPhone: looks for the iPhone's "Send PCs to Apple TV" screen and shows the code to type there.
+    func startPCTransfer() {
+        pcTransferReceiver?.stop()
+        let receiver = OrbitPCTransferReceiver(deviceName: UIDevice.current.name) { [weak self] event in
+            Task { @MainActor in self?.handlePCTransfer(event) }
         }
-        conn.start(queue: .global())
+        pcTransferReceiver = receiver
+        pcTransferState = .searching
+        receiver.start()
     }
 
-    private func importSyncedPCItems(_ items: [TVSyncedPCItem], source: String) {
+    func stopPCTransfer() {
+        pcTransferReceiver?.stop()
+        pcTransferReceiver = nil
+        pcTransferState = .idle
+    }
+
+    private func handlePCTransfer(_ event: OrbitPCTransferReceiver.Event) {
+        guard pcTransferReceiver != nil else { return }
+        switch event {
+        case .searching: pcTransferState = .searching
+        case .code(let code): pcTransferState = .code(code)
+        case .interrupted: pcTransferState = .interrupted
+        case .failed(let message): pcTransferState = .failed(message)
+        case .received(let items):
+            pcTransferReceiver = nil
+            let count = importSyncedPCItems(items, source: "your iPhone")
+            pcTransferState = .done(count == 0 ? "These PCs were already on this Apple TV."
+                                    : "Added \(count) PC\(count == 1 ? "" : "s") from your iPhone.")
+        }
+    }
+
+    @discardableResult
+    private func importSyncedPCItems(_ items: [TVSyncedPCItem], source: String) -> Int {
         let removed = OrbitPCCloudSync.removed()
         var importedCount = 0
         var preferredSelectedID: String?
@@ -1061,7 +1020,7 @@ final class OrbitTVViewModel: ObservableObject {
             importedCount += 1
         }
 
-        guard importedCount > 0 else { return }
+        guard importedCount > 0 else { return 0 }
         persistSavedPCs()
 
         if !savedPCs.contains(where: { $0.id == selectedPCID }), let sel = preferredSelectedID ?? savedPCs.first?.id {
@@ -1076,6 +1035,7 @@ final class OrbitTVViewModel: ObservableObject {
         statusBanner = "Synced \(pcName) from \(source) · Connecting…"
         hasSyncedExtras = false
         Task { await refreshMetrics() }
+        return importedCount
     }
 
     // MARK: - Bonjour Discovery & 6-Digit PIN Pairing

@@ -6,6 +6,8 @@ import SwiftUI
 enum OrbitSettingsRoute: Hashable {
     case pc(String)
     case addPC
+    /// Code-confirmed, encrypted copy of the saved PCs to an Apple TV or Mac nearby.
+    case sendToAppleTV
     case appearance, notifications, liveActivity, widgets, watch, general
 
     /// `pc` (the selected PC), `appearance`, `notifications`, `live-activity`, `widgets`, `watch`, `general`.
@@ -136,6 +138,12 @@ struct SettingsView: View {
                 .orbitSettingsRow()
             }
             addPCRow
+            if !vm.savedPCs.isEmpty {
+                Button { path.append(.sendToAppleTV) } label: {
+                    OrbitListRow(String(localized: "Send PCs to Apple TV"), systemImage: "appletv", glyphStyle: .settings)
+                }
+                .orbitSettingsRow()
+            }
         } header: {
             OrbitSettingsHeader(String(localized: "PCs"))
         } footer: {
@@ -319,6 +327,7 @@ struct SettingsView: View {
         switch route {
         case .pc(let id): PCDetailSettingsView(vm: vm, pcID: id)
         case .addPC: PCDetailSettingsView(vm: vm, pcID: nil)
+        case .sendToAppleTV: SendPCsToAppleTVView()
         case .appearance: AppearanceSettingsView()
         case .notifications: NotificationsSettingsView(vm: vm)
         case .liveActivity: LiveActivitySettingsView(vm: vm)

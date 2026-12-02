@@ -203,7 +203,7 @@ final class OrbitMacViewModel: ObservableObject {
     @Published var iPhoneSyncMessage: String?
     var handshake: OrbitPairingHandshake?
     var browser: NWBrowser?
-    var iphoneBrowser: NWBrowser?
+    var pcTransferReceiver: OrbitPCTransferReceiver?
     var pairingAttempt = UUID()
 
     /// The PC's custom buttons (OrbitMacDeckView.swift).

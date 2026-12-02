@@ -43,6 +43,7 @@ struct TVSettingsTab: View {
                 switch route {
                 case let .pc(id): TVPCDetailPage(pcID: id, path: $path)
                 case .addPC: TVAddPCPage()
+                case .importFromiPhone: TVImportFromiPhonePage()
                 case let .secondaryIP(id):
                     if let pc = vm.savedPCs.first(where: { $0.id == id }) { TVSecondaryIPEditor(pc: pc) }
                 case .about: TVAboutPage()
@@ -75,11 +76,9 @@ struct TVSettingsTab: View {
                     }
                 }
             }
-            Button {
-                Task { await vm.syncFromiPhone(silent: false) }
-            } label: {
-                TVSettingsRow(title: vm.isSyncingFromiPhone ? "Importing from iPhone…" : "Import from iPhone",
-                              subtitle: vm.iPhoneSyncStatusMessage ?? "Copies the PCs paired in Orbit on your iPhone, through iCloud or the same Wi-Fi.")
+            NavigationLink(value: TVSettingsRoute.importFromiPhone) {
+                TVSettingsRow(title: "Import from iPhone",
+                              subtitle: vm.iPhoneSyncStatusMessage ?? "Copies the PCs paired in Orbit on your iPhone. This Apple TV shows a code to type on the iPhone.")
             }
             NavigationLink(value: TVSettingsRoute.addPC) {
                 TVSettingsRow(title: "Add a PC", subtitle: "Find it on this network, or enter its address. The PC shows a 6-digit code.")
@@ -109,8 +108,65 @@ struct TVSettingsTab: View {
 enum TVSettingsRoute: Hashable {
     case pc(String)
     case addPC
+    case importFromiPhone
     case secondaryIP(String)
     case about
+}
+
+/// Where Settings › Import from iPhone stands.
+enum TVPCTransferState: Equatable {
+    case idle, searching, interrupted
+    case code(String)
+    case done(String)
+    case failed(String)
+}
+
+/// Settings › Import from iPhone: finds the iPhone's "Send PCs to Apple TV" screen and shows the 6-digit code to type
+/// there. The PCs arrive encrypted with a key only this Apple TV and that iPhone know (`OrbitLocalPCTransfer.swift`).
+struct TVImportFromiPhonePage: View {
+    @EnvironmentObject var vm: OrbitTVViewModel
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        VStack(spacing: 40) {
+            Image(systemName: "iphone.and.arrow.forward")
+                .font(.system(size: 80, weight: .medium))
+                .foregroundStyle(palette.text2)
+            switch vm.pcTransferState {
+            case .code(let code):
+                Text("Type this code on your iPhone")
+                    .font(.title3)
+                Text(String(code.prefix(3)) + " " + String(code.suffix(3)))
+                    .font(.system(size: 120, weight: .bold, design: .rounded).monospacedDigit())
+                    .accessibilityLabel(Text(code.map(String.init).joined(separator: " ")))
+            case .done(let message):
+                Text(message).font(.title3)
+            case .failed(let message):
+                Text(message).font(.title3).foregroundStyle(palette.danger)
+                Button("Try Again") { vm.startPCTransfer() }
+            case .interrupted:
+                ProgressView()
+                Text("Your iPhone stopped sending. Open Send PCs to Apple TV on it again.")
+                    .font(.title3)
+            case .idle, .searching:
+                ProgressView()
+                Text("On your iPhone, open Orbit › Settings › Send PCs to Apple TV.")
+                    .font(.title3)
+            }
+            Text("Keep both on the same Wi-Fi. Your PCs travel encrypted, only to the device showing the code.")
+                .font(.callout)
+                .foregroundStyle(palette.text2)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 1100)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Import from iPhone")
+        .onAppear {
+            vm.startPCTransfer()
+            Task { await vm.syncFromiPhone(silent: true) }
+        }
+        .onDisappear { vm.stopPCTransfer() }
+    }
 }
 
 /// A Settings row: the title, an optional line under it and a value on the right.

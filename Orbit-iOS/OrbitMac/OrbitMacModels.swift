@@ -661,7 +661,7 @@ struct MacDiscoveredPC: Identifiable, Equatable, Hashable {
     var agentVersion: String
 }
 
-/// Payload published by the iPhone app over iCloud KVS, the App Group and `_orbit-iphone._tcp`.
+/// Saved PC as the iPhone publishes it to iCloud KVS or sends it through `OrbitPCTransferSender`.
 /// Shared with iPhone and Apple TV through iCloud; see Shared/OrbitPCSync.swift.
 typealias MacSyncedPCItem = OrbitSyncedPCItem
 

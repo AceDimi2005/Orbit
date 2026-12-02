@@ -266,21 +266,22 @@ struct MacPCsView: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     iPhoneHint("icloud", "Same Apple Account", "Sign in to iCloud on both devices; the pairing syncs through iCloud Key-Value Storage.")
-                    iPhoneHint("wifi", "Same Wi-Fi", "Or open Orbit on your iPhone on this network; the Mac finds it over Bonjour and copies the pairing.")
+                    iPhoneHint("wifi", "Same Wi-Fi", "Or open Settings › Send PCs to Apple TV in Orbit on your iPhone, then type the code this Mac shows. The pairing travels encrypted.")
                 }
                 Spacer(minLength: 8)
-                Button { Task { await vm.syncFromiPhone(silent: false) } } label: {
+                Button {
+                    if vm.isSyncingFromiPhone { vm.stopPCTransfer() } else { Task { await vm.syncFromiPhone(silent: false) } }
+                } label: {
                     HStack(spacing: 6) {
                         if vm.isSyncingFromiPhone {
                             ProgressView().controlSize(.small)
                         } else {
                             Image(systemName: "square.and.arrow.down")
                         }
-                        Text(vm.isSyncingFromiPhone ? "Looking…" : "Import from iPhone")
+                        Text(vm.isSyncingFromiPhone ? "Stop" : "Import from iPhone")
                     }
                 }
                 .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-                .disabled(vm.isSyncingFromiPhone)
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .help("Import paired PCs from your iPhone (⇧⌘I)")
             }
@@ -304,17 +305,19 @@ struct MacPCsView: View {
     }
 
     private func syncNoticeTitle(_ message: String) -> String {
-        if message.hasPrefix("Imported") { return "Import complete" }
+        if message.hasPrefix("Imported") || message.hasPrefix("These PCs") { return "Import complete" }
         if message.hasPrefix("No iPhone") { return "No iPhone found" }
+        if message.hasPrefix("Type ") { return "Code for your iPhone" }
         return "Looking for your iPhone"
     }
     private func syncNoticeIcon(_ message: String) -> String {
-        if message.hasPrefix("Imported") { return "checkmark.circle.fill" }
+        if message.hasPrefix("Imported") || message.hasPrefix("These PCs") { return "checkmark.circle.fill" }
         if message.hasPrefix("No iPhone") { return "exclamationmark.triangle.fill" }
+        if message.hasPrefix("Type ") { return "number.circle.fill" }
         return "antenna.radiowaves.left.and.right"
     }
     private func syncNoticeTint(_ message: String) -> Color {
-        if message.hasPrefix("Imported") { return .mint }
+        if message.hasPrefix("Imported") || message.hasPrefix("These PCs") { return .mint }
         if message.hasPrefix("No iPhone") { return .orange }
         return theme.accent
     }
