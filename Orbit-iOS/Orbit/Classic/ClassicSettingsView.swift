@@ -10,7 +10,7 @@ struct ClassicSettingsView: View {
     var isPresentedAsSheet = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.orbitTheme) private var theme
-    @State private var isConnecting = false
+    @State private var isShowingManualSetup = false
     @State private var isShowingDashboardCustomization = false
     @State private var isShowingDiscovery = false
     @State private var isShowingProPaywall = false
@@ -187,6 +187,7 @@ struct ClassicSettingsView: View {
             .sheet(isPresented: $isShowingProPaywall) {
                 OrbitProPaywallView()
             }
+            .sheet(isPresented: $isShowingManualSetup) { ManualPCSetupView(vm: vm) }
             .sheet(isPresented: $isShowingPrivacy) {
                 OrbitPrivacyPolicyView()
             }
@@ -304,33 +305,17 @@ struct ClassicSettingsView: View {
         return vm.metrics.updateChannel ?? vm.agentUpdateChannel
     }
 
+    /// Manual setup is the shared, tested flow (address, token and the PC's certificate SHA-256, which the
+    /// HTTPS-only PC Companion 4.7 needs); nothing is saved until the PC answers.
     private var connectionSection: some View {
         Section("Manual Connection") {
-            DisclosureGroup {
-                labeledField("PC Address", placeholder: "192.168.1.100", text: $vm.pcIP)
-                    .onChange(of: vm.pcIP) { _, _ in vm.recalculateBroadcastIfNeeded() }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Access Token").font(.caption).foregroundStyle(.secondary)
-                    SecureField("Paste token", text: $vm.apiToken)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedField)
+            Button { isShowingManualSetup = true } label: {
+                settingsRow("Set Up a PC Manually", icon: "network", tint: .blue)
+            }
+            if !vm.savedPCs.isEmpty {
+                NavigationLink { SendPCsToAppleTVView() } label: {
+                    settingsRow("Send PCs to Apple TV", icon: "appletv", tint: .gray)
                 }
-                portField("HTTPS Port", value: $vm.securePort)
-                portField("HTTP Port", value: $vm.agentPort)
-                Button {
-                    focusedField = false
-                    isConnecting = true
-                    vm.saveCurrentConnection()
-                    Task { await vm.connect(); isConnecting = false }
-                } label: {
-                    HStack {
-                        Label(isConnecting ? "Connecting…" : "Save & Connect", systemImage: "network")
-                        Spacer()
-                        if isConnecting { ProgressView() }
-                    }
-                }
-                .disabled(isConnecting || !vm.isConfigured)
-            } label: {
-                settingsRow("Connection & Ports", icon: "network", tint: .blue)
             }
         }
         .classicRow()
