@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A20000000000000000000151 /* NotificationRulesSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000016B /* NotificationRulesSections.swift */; };
 		ADEC01088E8F613692938EF4 /* NotificationSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */; };
 		A20000000000000000000150 /* SummaryDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000016A /* SummaryDashboardView.swift */; };
 		A2000000000000000000014F /* OrbitRangeSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000169 /* OrbitRangeSummary.swift */; };
@@ -368,6 +369,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B2000000000000000000016B /* NotificationRulesSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRulesSections.swift; sourceTree = "<group>"; };
 		BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSetupView.swift; sourceTree = "<group>"; };
 		B2000000000000000000016A /* SummaryDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummaryDashboardView.swift; sourceTree = "<group>"; };
 		B20000000000000000000169 /* OrbitRangeSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitRangeSummary.swift; sourceTree = "<group>"; };
@@ -813,6 +815,7 @@
 				C20000000000000000000106 /* Settings */,
 				B20000000000000000000168 /* OrbitNotificationPresets.swift */,
 				C20000000000000000000107 /* Insights */,
+				B2000000000000000000016B /* NotificationRulesSections.swift */,
 			);
 			path = Orbit;
 			sourceTree = "<group>";
@@ -1290,6 +1293,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A20000000000000000000151 /* NotificationRulesSections.swift in Sources */,
 				ADEC01088E8F613692938EF4 /* NotificationSetupView.swift in Sources */,
 				A20000000000000000000150 /* SummaryDashboardView.swift in Sources */,
 				A2000000000000000000014F /* OrbitRangeSummary.swift in Sources */,

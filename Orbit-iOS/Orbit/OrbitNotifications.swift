@@ -81,11 +81,17 @@ struct OrbitAlertSettings: Equatable {
     var raw: OrbitJSON
 
     static let fallback = OrbitAlertSettings(raw: .object([
-        "temperature": .object(["enabled": .bool(true), "cpu": .number(90), "gpu": .number(85), "forSeconds": .number(30)]),
+        "temperature": .object(["enabled": .bool(true), "cpu": .number(90), "gpu": .number(85), "forSeconds": .number(30),
+                                "sustainedMinutes": .number(10)]),
         "downloads": .object(["enabled": .bool(true)]),
         "tasks": .object(["enabled": .bool(true)]),
         "online": .object(["enabled": .bool(true)]),
         "summary": .object(["enabled": .bool(true)]),
+        "disk": .object(["enabled": .bool(true), "minFreeGB": .number(10)]),
+        "windowsUpdate": .object(["enabled": .bool(true)]),
+        "crash": .object(["enabled": .bool(true)]),
+        "firstDay": .object(["enabled": .bool(false)]),
+        "weekly": .object(["enabled": .bool(false)]),
         "pcToasts": .bool(true)
     ]))
 
