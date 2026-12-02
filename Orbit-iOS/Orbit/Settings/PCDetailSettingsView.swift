@@ -17,6 +17,8 @@ struct PCDetailSettingsView: View {
     @State private var confirmsRemove = false
     @State private var showsSensors = false
     @State private var isCopyingNetwork = false
+    @State private var isTesting = false
+    @State private var saveError: String?
     @FocusState private var focused: Bool
 
     private var isNew: Bool { pcID == nil }
@@ -65,9 +67,9 @@ struct PCDetailSettingsView: View {
                 .orbitToolbarIcon()
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Save", action: save)
+                Button(isNew ? (isTesting ? String(localized: "Testing…") : String(localized: "Test & Save")) : String(localized: "Save"), action: save)
                     .fontWeight(.semibold)
-                    .disabled(!valid)
+                    .disabled(!valid || isTesting)
                     .orbitToolbarIcon()
             }
         }
@@ -92,6 +94,9 @@ struct PCDetailSettingsView: View {
             .orbitRow()
 
             connectionSection
+            if let saveError {
+                Section { note(saveError, isError: true) }.orbitRow()
+            }
             wakeSection
             if !isNew {
                 companionSection
@@ -177,6 +182,8 @@ struct PCDetailSettingsView: View {
             && (1...65535).contains(draft.agentPort) && (1...65535).contains(draft.securePort) && (1...65535).contains(draft.wolPort)
             && !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && fingerprintValid && secondaryValid
+            // A new PC needs its certificate: Orbit tests the encrypted connection before saving it.
+            && (!isNew || OrbitAPIClient.validFingerprint(draft.certificateFingerprint))
     }
 
     // MARK: Wake-on-LAN
@@ -362,8 +369,24 @@ struct PCDetailSettingsView: View {
 
     private func save() {
         focused = false
+        if isNew {
+            // A new PC is saved only once it answered with these details (never an untested draft).
+            isTesting = true; saveError = nil
+            Task {
+                defer { isTesting = false }
+                do {
+                    try await vm.verifyAndSaveManualPC(draft, token: token)
+                    OrbitHaptics.success()
+                    dismiss()
+                } catch {
+                    OrbitHaptics.error()
+                    saveError = error.localizedDescription
+                }
+            }
+            return
+        }
         // The PC in use reconnects with the new details; another saved PC just keeps them.
-        guard vm.savePC(draft, token: token, select: isNew || isSelected) else { return }
+        guard vm.savePC(draft, token: token, select: isSelected) else { return }
         OrbitHaptics.success()
         if isNew {
             dismiss()

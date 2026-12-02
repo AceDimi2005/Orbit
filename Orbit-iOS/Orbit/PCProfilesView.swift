@@ -278,10 +278,12 @@ extension OrbitViewModel {
         guard !isDemoMode else { throw OrbitError(message: "Connect a real PC to use Files, clipboard, mixer and session history.") }
         return try OrbitAPIClient(host: connectionHost(), port: securePort, token: apiToken, fingerprint: certificateFingerprint)
     }
-    /// Free users can keep one PC; Orbit Pro removes the limit.
+    /// Free users can keep one PC; Orbit Pro removes the limit. Only PCs that were paired or tested (they have a
+    /// certificate) count: an unfinished entry left by older versions never takes the free PC.
     var canAddNewPC: Bool {
-        OrbitProEntitlement.canAddPC(existingCount: savedPCs.count, isUnlocked: OrbitProStore.shared.isProUnlocked)
+        OrbitProEntitlement.canAddPC(existingCount: countedPCs, isUnlocked: OrbitProStore.shared.isProUnlocked)
     }
+    var countedPCs: Int { savedPCs.filter { OrbitAPIClient.validFingerprint($0.certificateFingerprint) }.count }
 
     @discardableResult
     func savePC(_ profile: SavedPC, token: String, select: Bool = true) -> Bool {

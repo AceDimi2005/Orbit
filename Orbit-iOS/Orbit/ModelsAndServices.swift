@@ -541,13 +541,9 @@ final class OrbitViewModel: ObservableObject {
     var isConfigured: Bool { !cleanHost().isEmpty && !apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...65535).contains(agentPort) }
     init() {
         showOnboarding = !hasCompletedOnboarding
-        if savedPCs.isEmpty && isConfigured {
-            let profile = SavedPC(name: "My PC", address: cleanHost(), agentPort: agentPort, securePort: securePort,
-                                  certificateFingerprint: certificateFingerprint, macAddress: pcMAC,
-                                  subnetMask: subnetMask, broadcastAddress: wolTargetIP, wolPort: wolPort, autoCalcBroadcast: autoCalcBroadcast)
-            selectedPCID = profile.id; UserDefaults.standard.set(profile.id, forKey: "selectedPCID")
-            savedPCs = [profile]; PCProfileStore.save(savedPCs); PCProfileStore.saveToken(apiToken, for: profile.id)
-        }
+        // No profile is made from loose connection settings here any more: they may be an untested draft (older
+        // versions saved the manual setup fields on every keystroke). A connection that really answers is saved by
+        // `refreshMetrics` (`saveCurrentConnection`) the first time it does.
         loadOverrides()
         loadDashboardConfiguration()
         activitySubscription = activity.$isActive.sink { [weak self] value in
