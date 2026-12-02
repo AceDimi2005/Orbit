@@ -27,10 +27,20 @@ extension Color {
 // MARK: - Theme accents
 
 /// One theme's accent. `dark` fills rings, bars, sliders, toggles and the selected tab, and in dark mode it is also
-/// the text accent; `light` is the darker text accent for light mode. Themes change nothing but this.
+/// the text accent; `light` is the darker text accent for light mode. Free themes change nothing but this; the Orbit
+/// Pro themes also carry `surfaceHue`, a hue mixed very lightly into the background and surfaces (see `OrbitPalette`)
+/// so each one keeps a look of its own, as the themes people bought did before the redesign.
 struct OrbitThemeAccent: Equatable, Sendable {
     let dark: UInt32
     let light: UInt32
+    /// The hue tinting `bg0` and the surfaces in dark mode; nil keeps the neutral near black (free themes, Deep Field).
+    let surfaceHue: UInt32?
+
+    init(dark: UInt32, light: UInt32, surfaceHue: UInt32? = nil) {
+        self.dark = dark
+        self.light = light
+        self.surfaceHue = surfaceHue
+    }
 
     var darkColor: Color { Color(orbitRGB: dark) }
     var lightColor: Color { Color(orbitRGB: light) }
@@ -48,13 +58,13 @@ struct OrbitThemeAccent: Equatable, Sendable {
         case "ember": OrbitThemeAccent(dark: 0xFF9F5A, light: 0xB04F0F)
         case "graphite": OrbitThemeAccent(dark: 0xC7CBD1, light: 0x4A4F57)
         case "signal": OrbitThemeAccent(dark: 0xFF7A1A, light: 0xB84A00)
-        case "cyberpunk": OrbitThemeAccent(dark: 0xFF3D9A, light: 0xC2136B)
-        case "solarGold": OrbitThemeAccent(dark: 0xFFCC4D, light: 0x8A6500)
-        case "crimson": OrbitThemeAccent(dark: 0xFF5A5F, light: 0xC4262E)
-        case "matrix": OrbitThemeAccent(dark: 0x4CE38A, light: 0x137A3E)
-        case "arctic": OrbitThemeAccent(dark: 0xA9C7FF, light: 0x3D5FA8)
-        case "sakura": OrbitThemeAccent(dark: 0xFFA3C8, light: 0xB23A73)
-        case "titanium": OrbitThemeAccent(dark: 0xD4CCBF, light: 0x6B6458)
+        case "cyberpunk": OrbitThemeAccent(dark: 0xFF3D9A, light: 0xC2136B, surfaceHue: 0xB8467F)
+        case "solarGold": OrbitThemeAccent(dark: 0xFFCC4D, light: 0x8A6500, surfaceHue: 0xB08A3A)
+        case "crimson": OrbitThemeAccent(dark: 0xFF5A5F, light: 0xC4262E, surfaceHue: 0xB04A4E)
+        case "matrix": OrbitThemeAccent(dark: 0x4CE38A, light: 0x137A3E, surfaceHue: 0x3F9A66)
+        case "arctic": OrbitThemeAccent(dark: 0xA9C7FF, light: 0x3D5FA8, surfaceHue: 0x5F7FB8)
+        case "sakura": OrbitThemeAccent(dark: 0xFFA3C8, light: 0xB23A73, surfaceHue: 0xB86A8C)
+        case "titanium": OrbitThemeAccent(dark: 0xD4CCBF, light: 0x6B6458, surfaceHue: 0x9A9080)
         case "deepField": OrbitThemeAccent(dark: 0x8C8AFF, light: 0x4E49D6)
         default: .orbit
         }
@@ -175,10 +185,13 @@ struct OrbitPalette: Equatable, Sendable {
         self.isDark = isDark
         if isDark {
             let oled = background == .black
-            bg0 = Color(orbitRGB: oled ? 0x000000 : 0x0E0E10)
-            surface1 = Color(orbitRGB: oled ? 0x121214 : 0x18181B)
-            surface2 = Color(orbitRGB: oled ? 0x1C1C1F : 0x232327)
-            surface3 = Color(orbitRGB: oled ? 0x26262A : 0x2C2C31)
+            // Pro themes: a deep, low-saturation tint of the theme's hue mixed into the neutral base, a little more on
+            // the surfaces than on the page. With the Black background the page stays black and the tint is minimal.
+            let hue = accent.surfaceHue
+            bg0 = Color(orbitRGB: OrbitPalette.tinted(oled ? 0x000000 : 0x0E0E10, hue, oled ? 0 : 0.06))
+            surface1 = Color(orbitRGB: OrbitPalette.tinted(oled ? 0x121214 : 0x18181B, hue, oled ? 0.03 : 0.08))
+            surface2 = Color(orbitRGB: OrbitPalette.tinted(oled ? 0x1C1C1F : 0x232327, hue, oled ? 0.035 : 0.09))
+            surface3 = Color(orbitRGB: OrbitPalette.tinted(oled ? 0x26262A : 0x2C2C31, hue, oled ? 0.04 : 0.10))
             hairline = Color(orbitRGB: 0xFFFFFF, opacity: oled ? 0.10 : 0.08)
             separator = Color(orbitRGB: 0xFFFFFF, opacity: 0.10)
             text1 = Color(orbitRGB: 0xF5F5F7)
@@ -221,6 +234,18 @@ struct OrbitPalette: Equatable, Sendable {
 
     /// Dark, near black, Orbit cyan: what a view sees before `.orbitAppearance()` sets the real one.
     static let standard = OrbitPalette()
+
+    /// `base` with `amount` (0…1) of `hue` mixed in, per sRGB channel; `base` itself when there is no hue.
+    static func tinted(_ base: UInt32, _ hue: UInt32?, _ amount: Double) -> UInt32 {
+        guard let hue, amount > 0 else { return base }
+        func channel(_ value: UInt32, _ shift: UInt32) -> Double { Double((value >> shift) & 0xFF) }
+        var result: UInt32 = 0
+        for shift: UInt32 in [16, 8, 0] {
+            let mixed = channel(base, shift) * (1 - amount) + channel(hue, shift) * amount
+            result |= UInt32(min(255, max(0, mixed.rounded()))) << shift
+        }
+        return result
+    }
 
     /// The fill for a load reading: the accent, `warning` from 85 %, `danger` from 95 %. `nil` stays the accent.
     func loadTint(_ fraction: Double?) -> Color {
@@ -581,12 +606,16 @@ private struct OrbitButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Disabled buttons stay legible (WCAG AA): a neutral capsule with `text2`, not a faded white one.
+    private var disabledForeground: Color { kind == .text ? palette.text3 : palette.text2 }
+
     private var fill: Color {
+        if !isEnabled, kind != .text { return surfaceLevel > 0 ? palette.surface3 : palette.surface2 }
         switch kind {
-        case .primary: palette.primaryFill
-        case .secondary: surfaceLevel > 0 ? palette.surface3 : palette.surface2
-        case .destructive: palette.danger
-        case .text: .clear
+        case .primary: return palette.primaryFill
+        case .secondary: return surfaceLevel > 0 ? palette.surface3 : palette.surface2
+        case .destructive: return palette.danger
+        case .text: return .clear
         }
     }
 
@@ -618,12 +647,12 @@ private struct OrbitButtonBody: View {
                     .contentShape(Capsule())
             }
         }
-        .foregroundStyle(foreground)
+        .foregroundStyle(isEnabled ? foreground : disabledForeground)
         .lineLimit(1)
         .minimumScaleFactor(0.85)
         .allowsTightening(true)
         .scaleEffect(pressed && !reduceMotion ? OrbitMotion.pressScale : 1)
-        .opacity(!isEnabled ? OrbitMotion.disabledOpacity : (pressed ? OrbitMotion.pressOpacity : 1))
+        .opacity(isEnabled ? (pressed ? OrbitMotion.pressOpacity : 1) : 1)
         .animation(OrbitMotion.quick, value: pressed)
         .sensoryFeedback(.impact(weight: .light), trigger: pressed) { _, isDown in
             haptic && isDown && OrbitHapticsPreference.isEnabled
