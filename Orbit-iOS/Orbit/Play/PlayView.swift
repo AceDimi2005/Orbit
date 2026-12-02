@@ -109,6 +109,9 @@ struct PlayView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     SecondScreenLeftOnBanner(vm: vm, host: sunshine)
                         .padding(.horizontal, gutter)
+                    OrbitTipSequence(tips: [PlayTip()])
+                        .padding(.horizontal, gutter)
+                        .padding(.bottom, OrbitSpacing.s)
                     if showsOffline {
                         offlineState
                     }

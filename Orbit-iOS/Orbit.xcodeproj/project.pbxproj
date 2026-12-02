@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ADEC01088E8F613692938EF4 /* NotificationSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */; };
+		ADEC05C893EA35D3BCBC8460 /* OrbitTips.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC07FEA83495A9DFD4E100 /* OrbitTips.swift */; };
+		ADEC0531448AE310EF992A9C /* PCSetupHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC07E6C21885D248FF0848 /* PCSetupHelp.swift */; };
 		ADEC02DE6037550EADCC13EF /* OrbitDemoFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC09B5BC15A3E432871F9A /* OrbitDemoFrame.swift */; };
 		ADEC0218B74D61978E0033FB /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		ADEC04AE61AC04F7829545CD /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
@@ -365,6 +368,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSetupView.swift; sourceTree = "<group>"; };
+		BDEC07FEA83495A9DFD4E100 /* OrbitTips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitTips.swift; sourceTree = "<group>"; };
+		BDEC07E6C21885D248FF0848 /* PCSetupHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCSetupHelp.swift; sourceTree = "<group>"; };
 		BDEC09B5BC15A3E432871F9A /* OrbitDemoFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDemoFrame.swift; sourceTree = "<group>"; };
 		B20000000000000000000166 /* OrbitMacSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacSnapshot.swift; sourceTree = "<group>"; };
 		B20000000000000000000165 /* OrbitMacPowerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPowerView.swift; sourceTree = "<group>"; };
@@ -639,6 +645,9 @@
 		CDEC022C9A9791704CFA8C27 /* Onboarding */ = {
 			isa = PBXGroup;
 			children = (
+				BDEC03A5A4B9218DA0C3CF52 /* NotificationSetupView.swift */,
+				BDEC07FEA83495A9DFD4E100 /* OrbitTips.swift */,
+				BDEC07E6C21885D248FF0848 /* PCSetupHelp.swift */,
 				BDEC09B5BC15A3E432871F9A /* OrbitDemoFrame.swift */,
 			);
 			path = Onboarding;
@@ -1271,6 +1280,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADEC01088E8F613692938EF4 /* NotificationSetupView.swift in Sources */,
+				ADEC05C893EA35D3BCBC8460 /* OrbitTips.swift in Sources */,
+				ADEC0531448AE310EF992A9C /* PCSetupHelp.swift in Sources */,
 				ADEC02DE6037550EADCC13EF /* OrbitDemoFrame.swift in Sources */,
 				A2000000000000000000014C /* PCFilesRoot.swift in Sources */,
 				A2000000000000000000014B /* PCPages.swift in Sources */,

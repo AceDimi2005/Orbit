@@ -409,6 +409,7 @@ struct DeckView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     if isEmbedded { statusLine } else { headerCard }
+                    OrbitTipSequence(tips: [DeckTip()])
                     notices
                     content
                     footer

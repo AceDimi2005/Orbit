@@ -119,6 +119,9 @@ struct PCView: View {
 
     @ViewBuilder
     private var online: some View {
+        // First-run tips (Orbit/Onboarding/OrbitTips.swift): the rings and Power, then the Live Activity and widgets.
+        OrbitTipSequence(tips: [PCOverviewTip(), LiveActivityWidgetsTip()])
+            .padding(.top, OrbitSpacing.m)
         onlineHero(ringDiameter: 104)
 
         if vm.metrics.telemetryAvailable != false {

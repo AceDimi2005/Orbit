@@ -5,6 +5,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var vm: OrbitViewModel
     @AppStorage(OrbitCloudSyncSwitch.key) private var iCloudSyncOn = true
     @AppStorage("orbit.haptics") private var hapticsEnabled = true
+    @State private var tipsReset = false
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
@@ -38,6 +39,20 @@ struct GeneralSettingsView: View {
                     OrbitListRow(String(localized: "Run the setup again"), systemImage: "arrow.counterclockwise", showsChevron: false, glyphStyle: .settings)
                 }
                 .orbitSettingsRow()
+                Button {
+                    OrbitTips.showAgain()
+                    OrbitHaptics.success()
+                    tipsReset = true
+                } label: {
+                    OrbitListRow(String(localized: "Show tips again"), systemImage: "lightbulb", showsChevron: false, glyphStyle: .settings) {
+                        if tipsReset {
+                            Image(systemName: "checkmark").foregroundStyle(palette.positive).accessibilityLabel("Done")
+                        }
+                    }
+                }
+                .orbitSettingsRow()
+            } footer: {
+                Text("Tips explain each tab once, the first time you open it.")
             }
             .orbitRow()
         }
