@@ -309,6 +309,52 @@ private struct OrbitWatchPowerComplicationView: View {
     private var palette: OrbitPalette { entry.palette }
 
     var body: some View {
+        if OrbitProEntitlement.cachedIsUnlocked {
+            controls
+        } else {
+            locked
+        }
+    }
+
+    /// Without Orbit Pro (as the iPhone last reported it) the complication only opens the Watch app's power page.
+    @ViewBuilder
+    private var locked: some View {
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "lock.fill")
+                    .font(.title3.weight(.semibold))
+                    .widgetAccentable()
+            }
+            .accessibilityLabel("Orbit Power needs Orbit Pro")
+            .widgetURL(URL(string: "orbitwatch://power"))
+        case .accessoryCorner:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "lock.fill")
+                    .font(.body.weight(.semibold))
+                    .widgetAccentable()
+            }
+            .widgetLabel { Text("Orbit Pro") }
+            .widgetURL(URL(string: "orbitwatch://power"))
+        default:
+            VStack(alignment: .leading, spacing: 2) {
+                Label("Orbit Power", systemImage: "lock.fill")
+                    .font(.caption2.weight(.semibold))
+                Text("Unlock Orbit Pro in Orbit on iPhone to wake, sleep or shut down from the watch face.")
+                    .font(.caption2)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .widgetURL(URL(string: "orbitwatch://power"))
+        }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
         switch family {
         case .accessoryCircular:
             Button(intent: OrbitWakePCIntent()) {

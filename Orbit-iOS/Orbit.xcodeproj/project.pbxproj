@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ADEC0218B74D61978E0033FB /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
+		ADEC04AE61AC04F7829545CD /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000166 /* OrbitMacSnapshot.swift */; };
 		A60000000000000000000113 /* OrbitMacPowerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000165 /* OrbitMacPowerView.swift */; };
 		A60000000000000000000112 /* OrbitMacPlayComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000164 /* OrbitMacPlayComponents.swift */; };
@@ -1402,6 +1404,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADEC04AE61AC04F7829545CD /* OrbitProEntitlement.swift in Sources */,
 				A30000000000000000000107 /* OrbitWatchPCPage.swift in Sources */,
 				A30000000000000000000106 /* OrbitDesignSystem.swift in Sources */,
 				A30000000000000000000105 /* OrbitWatchPresentation.swift in Sources */,
@@ -1425,6 +1428,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADEC0218B74D61978E0033FB /* OrbitProEntitlement.swift in Sources */,
 				A40000000000000000000102 /* OrbitDesignSystem.swift in Sources */,
 				A40000000000000000000101 /* OrbitBrandMark.swift in Sources */,
 				A40000000000000000000100 /* OrbitPowerIntents.swift in Sources */,
