@@ -397,6 +397,7 @@ struct MonitoringSourcesView: View {
                 NavigationLink { FPSSetupView(vm: vm) } label: { Label("Set up Afterburner & RTSS", systemImage: "slider.horizontal.3") }
             }
             .orbitRow()
+            SensorSourceSection(vm: vm)
             Section("Network & Game FPS") {
                 LabeledContent("Adapter", value: vm.metrics.networkInterface ?? "Auto")
                 LabeledContent("Download", value: traffic(vm.metrics.networkDownloadMBps))

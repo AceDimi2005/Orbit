@@ -282,6 +282,7 @@
 		A9000000000000000000DA51 /* OrbitPCDisplayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */; };
 		A9000000000000000000DA52 /* OrbitPCDisplayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */; };
 		A9000000000000000000DA53 /* OrbitPCDisplayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */; };
+		A9000000000000000000F0A1 /* SensorsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000F0A0 /* SensorsView.swift */; };
 		A9000000000000000000DA55 /* DisplayModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA54 /* DisplayModeView.swift */; };
 /* End PBXBuildFile section */
 
@@ -563,6 +564,7 @@
 		B80000000000000000000004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xcprivacy; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B80000000000000000000005 /* OrbitNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OrbitNotificationService.entitlements; sourceTree = "<group>"; };
 		B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitPCDisplayAudio.swift; sourceTree = "<group>"; };
+		B2000000000000000000F0A0 /* SensorsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorsView.swift; sourceTree = "<group>"; };
 		B2000000000000000000DA54 /* DisplayModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayModeView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -747,6 +749,7 @@
 				B2000000000000000000000E /* SessionHistoryView.swift */,
 				B2000000000000000000000D /* DesktopToolsView.swift */,
 				B2000000000000000000DA54 /* DisplayModeView.swift */,
+				B2000000000000000000F0A0 /* SensorsView.swift */,
 				B2000000000000000000000C /* PCFilesView.swift */,
 				B2000000000000000000000B /* PCProfilesView.swift */,
 				B2000000000000000000000A /* OrbitAPIClient.swift */,
@@ -1301,6 +1304,7 @@
 				A20000000000000000000124 /* OrbitDesignSystem.swift in Sources */,
 				A20000000000000000000123 /* OrbitFileTransfer.swift in Sources */,
 				A9000000000000000000DA55 /* DisplayModeView.swift in Sources */,
+				A9000000000000000000F0A1 /* SensorsView.swift in Sources */,
 				A9000000000000000000DA51 /* OrbitPCDisplayAudio.swift in Sources */,
 				A9000000000000000000C5A2 /* OrbitSettingsSync.swift in Sources */,
 				A9000000000000000000AE72 /* OrbitReviewPrompt.swift in Sources */,
