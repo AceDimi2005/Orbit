@@ -26,8 +26,8 @@ enum OrbitSidebarItem: Hashable {
 
 /// Where an `orbit://` link lands. Widgets, the Live Activity, Siri and Shortcuts, notifications, the Watch and other
 /// apps open these, so every host that ever shipped keeps landing somewhere sensible. Any app or web page can open
-/// an `orbit://` link, so nothing destructive runs straight from one: power links open the Power sheet on its
-/// confirmation step.
+/// an `orbit://` link, so nothing that changes the PC runs straight from one: power links open the Power sheet on its
+/// confirmation step, and `wake` asks first.
 enum OrbitLink: Equatable {
     /// `remote`, `library`/`play`, `files`; `dashboard`, `pc`, `tools` and unknown hosts land on the PC tab.
     case tab(OrbitTab)
@@ -48,7 +48,7 @@ enum OrbitLink: Equatable {
     case page(OrbitPCPage)
     /// `summary` and `energy`: opened by `OrbitNotificationRouter` (Monthly summary, Electricity).
     case insight
-    /// Wake-on-LAN for the selected PC (harmless, so it runs).
+    /// Wake-on-LAN for the selected PC, after the user confirms (any app or web page can open the link).
     case wake
     /// `shutdown`, `sleep`, `restart`: the Power sheet on that action's confirmation step.
     case power(host: String)

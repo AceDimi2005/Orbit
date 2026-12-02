@@ -5,6 +5,8 @@ import UIKit
 struct ContentView: View {
     @State private var isShowingProFromURL = false
     @State private var deckLink: OrbitDeckLink?
+    /// `orbit://wake` waits for a tap: any app or web page can open the link (security review, Dec 2026).
+    @State private var confirmsLinkedWake = false
     @State private var isShowingPresentation = false
     @State private var showsWebcamFromURL = false
     @StateObject private var vm = OrbitViewModel()
@@ -95,6 +97,12 @@ struct ContentView: View {
         .sheet(item: $notificationRouter.summaryRequest) { request in MonthlySummarySheet(vm: vm, request: request) }
         .sheet(isPresented: $notificationRouter.showsEnergyCost) { EnergyCostSheet(vm: vm) }
         .onOpenURL { url in open(url) }
+        .alert("Wake \(vm.selectedPCName)?", isPresented: $confirmsLinkedWake) {
+            Button("Cancel", role: .cancel) {}
+            Button("Wake") { Task { await vm.wakePC() } }
+        } message: {
+            Text("A link asked Orbit to turn on this PC with Wake-on-LAN.")
+        }
         // The App Store rating prompt (OrbitReviewPrompt.swift): never over demo mode, onboarding, a stream or
         // live session (presentation remote, webcam, desktop preview) or Windows' countdown with its Cancel.
         // Alerts, the paywall and Orbit being in the background are checked by the prompter itself.
@@ -230,7 +238,7 @@ struct ContentView: View {
         case .insight: OrbitNotificationRouter.shared.open(link: url.absoluteString)
         case .wake:
             select(.pc)
-            Task { await vm.wakePC() }
+            confirmsLinkedWake = true
         case .power(let host):
             // Any app or web page can open an orbit:// link, so these open the Power sheet on its confirmation step.
             select(.pc)
