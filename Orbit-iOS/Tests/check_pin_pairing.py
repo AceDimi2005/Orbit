@@ -80,7 +80,7 @@ let package = Package(name: "OrbitPairingProbe", platforms: [.macOS(.v13)],
             codes.put(code)
             return dismissed.set
 
-        manager = PairingManager(fingerprint, lambda host: {
+        manager = PairingManager(fingerprint, lambda host, device_name=None: {
             "hostname": "Test PC", "ipAddress": "127.0.0.1", "agentPort": 8765,
             "securePort": port, "macAddress": "02:00:00:00:00:01",
             "subnetMask": "255.0.0.0", "broadcastAddress": "127.255.255.255",

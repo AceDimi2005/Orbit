@@ -36,6 +36,8 @@ struct OrbitWatchControlTarget: Equatable, Sendable {
 enum OrbitWatchHTTPError: LocalizedError, Equatable {
     case invalidTarget
     case invalidFingerprint
+    /// The PC has no pinned certificate: the token would travel in plain HTTP, so nothing is sent.
+    case insecureConnection
     case invalidRequest
     case invalidResponse
     case responseTooLarge
@@ -62,6 +64,8 @@ enum OrbitWatchHTTPError: LocalizedError, Equatable {
             return "Open Orbit on iPhone and check this PC's address, ports and pairing token."
         case .invalidFingerprint:
             return "The PC certificate fingerprint is invalid. Pair this PC again in Orbit on iPhone."
+        case .insecureConnection:
+            return "This PC has no verified encrypted connection. Pair it again with Find my PC in Orbit on iPhone."
         case .invalidRequest:
             return "This PC command is invalid."
         case .invalidResponse:
@@ -133,9 +137,10 @@ final class OrbitWatchHTTPClient: @unchecked Sendable {
             throw OrbitWatchHTTPError.invalidTarget
         }
         guard target.fingerprint.isEmpty || target.hasSecureTLS else {
-            // A malformed pin must never select plaintext HTTP.
             throw OrbitWatchHTTPError.invalidFingerprint
         }
+        // Never plain HTTP: the token would cross the network readable, and PC Companion 4.7+ refuses it.
+        guard target.hasSecureTLS else { throw OrbitWatchHTTPError.insecureConnection }
         self.target = target
         authentication = OrbitWatchHTTPDelegate(target: target)
         let safeConfiguration = configuration.copy() as! URLSessionConfiguration
@@ -187,9 +192,9 @@ final class OrbitWatchHTTPClient: @unchecked Sendable {
             throw OrbitWatchHTTPError.invalidRequest
         }
         var components = URLComponents()
-        components.scheme = target.hasSecureTLS ? "https" : "http"
+        components.scheme = "https"
         components.host = target.host
-        components.port = target.hasSecureTLS ? target.securePort : target.agentPort
+        components.port = target.securePort
         components.path = path
         components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url, url.host?.lowercased() == target.host.lowercased() else {

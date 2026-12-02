@@ -63,7 +63,7 @@ with patch.object(agent, 'API_TOKEN', TOKEN), patch.object(agent, 'sunshine_entr
     capabilities = agent.get_capabilities(f'Bearer {TOKEN}')
 
 with patch.object(agent, 'API_TOKEN', TOKEN):
-    client = TestClient(agent.app)
+    client = TestClient(agent.app, base_url="https://testserver")
     missing_route = client.get('/api/does-not-exist', headers={'Authorization': f'Bearer {TOKEN}'})
     wrong_method = client.delete('/api/status', headers={'Authorization': f'Bearer {TOKEN}'})
     bad_volume = client.post('/api/volume', headers={'Authorization': f'Bearer {TOKEN}'})

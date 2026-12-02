@@ -187,7 +187,7 @@ class CountdownRouteTests(unittest.TestCase):
                         patch.object(agent.subprocess, "run")):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.client = TestClient(agent.app)
+        self.client = TestClient(agent.app, base_url="https://testserver")
         self.addCleanup(self.client.close)
 
     def recording_runner(self, arguments):
@@ -258,7 +258,7 @@ class CountdownRouteTests(unittest.TestCase):
                 self.assertEqual(self.client.post("/api/action/shutdown", headers=headers).status_code, 401)
                 self.assertEqual(self.client.post("/api/power/cancel", headers=headers).status_code, 401)
         self.assertEqual(self.windows.calls, [])
-        # TestClient speaks plain HTTP: Cancel works wherever Shut Down does.
+        # Cancel works wherever Shut Down does.
         self.client.post("/api/action/shutdown", headers=AUTH)
         self.assertEqual(self.client.post("/api/power/cancel", headers=AUTH).status_code, 200)
 

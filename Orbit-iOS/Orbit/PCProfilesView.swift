@@ -57,49 +57,148 @@ struct SavedPC: Codable, Identifiable, Equatable {
     }
 }
 
+/// Publishes the saved PCs to iCloud (when Sync with iCloud is on) after every change.
+///
+/// Security review, Dec 2026: this no longer runs an always-on `_orbit-iphone._tcp` listener that handed the PCs and
+/// their tokens to anyone on the network, no longer copies them into the App Group, and no longer writes the simulator
+/// dump in /tmp. A local copy to an Apple TV or Mac now goes through `SendPCsToAppleTVView` (code-confirmed, encrypted).
 final class OrbitAppleTVSyncBroadcaster: @unchecked Sendable {
     static let shared = OrbitAppleTVSyncBroadcaster()
-    private var listener: NWListener?
-    private let queue = DispatchQueue(label: "com.dimitrie.orbit.tvsync")
-    private var latestPayloadData = Data("[]".utf8)
+
+    /// The saved PCs with their tokens, as another device imports them.
+    static func currentItems() -> [OrbitSyncedPCItem] {
+        let selectedID = UserDefaults.standard.string(forKey: "selectedPCID") ?? ""
+        return PCProfileStore.load().map { $0.syncedItem(token: PCProfileStore.token($0.id), selected: $0.id == selectedID) }
+    }
 
     /// `removing` lists the sync identities of PCs the user just deleted here, so other devices drop them too.
     func publishCurrentProfiles(removing: [String] = []) {
-        let profiles = PCProfileStore.load()
-        let selectedID = UserDefaults.standard.string(forKey: "selectedPCID") ?? ""
-        let items = profiles.map { $0.syncedItem(token: PCProfileStore.token($0.id), selected: $0.id == selectedID) }
-        guard let encoded = try? JSONEncoder().encode(items) else { return }
-        queue.async {
-            self.latestPayloadData = encoded
+        // iCloud Key-Value Store: merged with what the Mac and Apple TV published, written only on change.
+        OrbitPCCloudSync.publish(local: Self.currentItems(), removing: removing)
+        // Older builds kept a copy with tokens in the App Group; nothing reads it any more.
+        UserDefaults(suiteName: "group.com.dimitrie.orbit")?.removeObject(forKey: "orbit.syncedPCs.v1")
+    }
+}
+
+/// Settings › PCs › Send PCs to Apple TV: the only time the iPhone advertises `_orbit-iphone._tcp`.
+@MainActor
+final class OrbitPCTransferModel: ObservableObject {
+    @Published private(set) var receivers: [OrbitPCTransferSender.Receiver] = []
+    @Published private(set) var status: String?
+    @Published private(set) var statusIsError = false
+    @Published private(set) var isSending = false
+    private var sender: OrbitPCTransferSender?
+
+    func start() {
+        guard sender == nil else { return }
+        let sender = OrbitPCTransferSender(serviceName: "Orbit") { [weak self] event in
+            Task { @MainActor in self?.handle(event) }
         }
-        // 1. iCloud Key-Value Store: merged with what the Mac and Apple TV published, written only on change.
-        OrbitPCCloudSync.publish(local: items, removing: removing)
-        // 2. Shared App Group UserDefaults
-        UserDefaults(suiteName: "group.com.dimitrie.orbit")?.set(encoded, forKey: "orbit.syncedPCs.v1")
-        // 3. Simulator host bridge for testing iPhone + Apple TV simulators on the same Mac
-        #if targetEnvironment(simulator)
-        try? encoded.write(to: URL(fileURLWithPath: "/tmp/orbit_synced_pcs.json"), options: .atomic)
-        #endif
-        startBonjourServerIfNeeded()
+        self.sender = sender
+        sender.start()
     }
 
-    func startBonjourServerIfNeeded() {
-        queue.async {
-            guard self.listener == nil else { return }
-            let params = NWParameters.tcp
-            params.includePeerToPeer = true
-            guard let nwListener = try? NWListener(using: params) else { return }
-            nwListener.service = NWListener.Service(name: "Orbit-iPhone-Sync", type: "_orbit-iphone._tcp")
-            nwListener.newConnectionHandler = { [weak self] connection in
-                guard let self else { return }
-                connection.start(queue: self.queue)
-                let data = self.latestPayloadData
-                connection.send(content: data, isComplete: true, completion: .contentProcessed { _ in
-                    connection.cancel()
-                })
+    func stop() {
+        sender?.stop()
+        sender = nil
+        receivers = []
+        isSending = false
+    }
+
+    func send(code: String) {
+        guard let sender, !isSending else { return }
+        isSending = true
+        status = nil
+        sender.send(code: code, items: OrbitAppleTVSyncBroadcaster.currentItems())
+    }
+
+    private func handle(_ event: OrbitPCTransferSender.Event) {
+        switch event {
+        case .listening: break
+        case .waiting(let list): receivers = list
+        case .sent(let name, let count):
+            isSending = false
+            statusIsError = false
+            status = count == 1 ? String(localized: "Sent 1 PC to \(name).") : String(localized: "Sent \(count) PCs to \(name).")
+            OrbitHaptics.success()
+        case .codeDidNotMatch:
+            isSending = false
+            statusIsError = true
+            status = String(localized: "That code doesn't match. Check the code on your Apple TV and type it again.")
+            OrbitHaptics.warning()
+        case .failed(let message):
+            isSending = false
+            statusIsError = true
+            status = message
+        }
+    }
+}
+
+struct SendPCsToAppleTVView: View {
+    @StateObject private var model = OrbitPCTransferModel()
+    @State private var code = ""
+    @FocusState private var codeFocused: Bool
+    @Environment(\.orbitPalette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        List {
+            Section {
+                Text("On your Apple TV or Mac, open Orbit and choose Import from iPhone in Settings. It shows a 6-digit code: type it here. Your PCs and their access are sent encrypted, only to the device showing that code.")
+                    .font(.orbitSubhead)
+                    .foregroundStyle(palette.text2)
             }
-            nwListener.start(queue: self.queue)
-            self.listener = nwListener
+            .orbitRow()
+
+            Section {
+                TextField(String(localized: "6-digit code"), text: $code)
+                    .keyboardType(.numberPad)
+                    .font(.system(.title2, design: .rounded).monospacedDigit().weight(.semibold))
+                    .focused($codeFocused)
+                    .disabled(model.isSending)
+                    .onChange(of: code) { _, typed in
+                        let digits = String(OrbitPCTransfer.normalizedCode(typed).prefix(OrbitPCTransfer.codeLength))
+                        if digits != typed { code = digits; return }
+                        if digits.count == OrbitPCTransfer.codeLength { model.send(code: digits) }
+                    }
+                    .accessibilityLabel(Text("Code shown on your Apple TV"))
+            } header: {
+                OrbitSettingsHeader(String(localized: "Code"))
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    if model.isSending {
+                        Text("Sending…")
+                    } else if let status = model.status {
+                        Text(status).foregroundStyle(model.statusIsError ? palette.danger : palette.text2)
+                    }
+                    Text(waitingText)
+                }
+            }
+            .orbitRow()
+        }
+        .listStyle(.insetGrouped)
+        .orbitListChrome()
+        .navigationTitle("Send PCs to Apple TV")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            model.start()
+            codeFocused = true
+        }
+        .onDisappear { model.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            // Advertise only while this screen is in front of the user.
+            if phase == .active { model.start() } else { model.stop() }
+        }
+        .onChange(of: model.isSending) { _, sending in
+            if !sending { code = "" }
+        }
+    }
+
+    private var waitingText: String {
+        switch model.receivers.count {
+        case 0: return String(localized: "Looking for an Apple TV or Mac on this Wi-Fi…")
+        case 1: return String(localized: "\(model.receivers[0].name) is showing a code.")
+        default: return String(localized: "\(model.receivers.map(\.name).joined(separator: ", ")) are showing codes.")
         }
     }
 }

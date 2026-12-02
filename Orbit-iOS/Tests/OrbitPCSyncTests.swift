@@ -9,6 +9,25 @@ final class MemoryStore: OrbitSyncedKeyValueStore {
     func synchronize() -> Bool { true }
 }
 
+/// In-memory iCloud Keychain; `refuses` behaves like a keychain that rejects every write (unsigned builds).
+final class MemoryVault: OrbitPCTokenVault {
+    var tokens: [String: String] = [:]
+    var refuses = false
+    func token(for identity: String) -> String? { tokens[identity] }
+    func store(_ token: String, for identity: String) -> Bool {
+        guard !refuses else { return false }
+        tokens[identity] = token
+        return true
+    }
+    func remove(for identity: String) { tokens[identity] = nil }
+}
+
+func storedTokens(_ store: MemoryStore) -> [String] {
+    guard let data = store.values[OrbitPCCloudSync.itemsKey],
+          let items = try? JSONDecoder().decode([OrbitSyncedPCItem].self, from: data) else { return [] }
+    return items.map(\.apiToken)
+}
+
 func check(_ condition: Bool, _ message: String, file: StaticString = #file, line: UInt = #line) {
     if !condition { print("FAIL: \(message) (\(file):\(line))"); exit(1) }
 }
@@ -25,6 +44,13 @@ func item(id: String = "pc-1", name: String = "PC2-Dimitrie", address: String = 
 @main
 enum OrbitPCSyncTests {
     static func main() {
+        // Sections 1–6 cover the merge itself, with a keychain that refuses (tokens stay in the items, as before).
+        let refusing = MemoryVault()
+        refusing.refuses = true
+        OrbitPCCloudSync.tokens = refusing
+        let defaults = UserDefaults(suiteName: "orbit-pc-sync-tests")!
+        defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
+        OrbitPCCloudSync.localDefaults = defaults
         // 1. A Bonjour `.local` address becomes the numeric IPv4, the name stays as the fallback.
         let normalized = OrbitPCCloudSync.normalized(item(address: "orbit-ce5f12ab34cd.local", lastKnownIPv4: "192.168.1.196"))
         check(normalized.address == "192.168.1.196", "address should switch to the last known IPv4, got \(normalized.address)")
@@ -140,6 +166,47 @@ enum OrbitPCSyncTests {
         check(!OrbitAddressRoute.mayAnswerElsewhere(URLError(.cancelled)) && !OrbitAddressRoute.mayAnswerElsewhere(CancellationError()),
               "cancellations stay put")
 
-        print("PASS: iCloud PC sync merge, .local → IPv4 normalisation, legacy payloads, fingerprint matching, token fill-in, no-op republish, removals, secondary addresses and the LAN/secondary route")
+        // 7. Tokens live in iCloud Keychain, not in the key-value items (security review, Dec 2026).
+        let vault = MemoryVault()
+        OrbitPCCloudSync.tokens = vault
+        defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
+        OrbitPCCloudSync.now = { 5_000 }
+        let keyStore = MemoryStore()
+        let secret = item(id: "kc", token: "secret-token-kc", updatedAt: 5_000)
+        check(OrbitPCCloudSync.publish(local: [secret], to: keyStore), "first publish writes")
+        check(storedTokens(keyStore) == [""], "no token in iCloud KVS, got \(storedTokens(keyStore))")
+        check(vault.tokens[OrbitPCCloudSync.identity(of: secret)] == "secret-token-kc", "the token is in the keychain")
+        check(OrbitPCCloudSync.cloudItems(from: keyStore).first?.apiToken == "secret-token-kc", "readers get the token back")
+        check(OrbitPCCloudSync.importableItems(from: keyStore).first?.apiToken == "secret-token-kc", "and importers too")
+        check(!OrbitPCCloudSync.publish(local: [secret], to: keyStore), "republishing the same PC writes nothing")
+
+        // An older app (shipped 1.x) puts its token back into the item: no rewrite war, it still reads fine.
+        let oldAppStore = MemoryStore()
+        oldAppStore.values[OrbitPCCloudSync.itemsKey] = try! JSONEncoder().encode([secret])
+        defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
+        vault.tokens = [:]
+        check(OrbitPCCloudSync.publish(local: [], to: oldAppStore), "the first publish on this device takes tokens out of KVS")
+        check(storedTokens(oldAppStore) == [""], "migrated out of KVS")
+        check(vault.tokens[OrbitPCCloudSync.identity(of: secret)] == "secret-token-kc", "migrated into the keychain")
+        oldAppStore.values[OrbitPCCloudSync.itemsKey] = try! JSONEncoder().encode([secret])
+        let writes = oldAppStore.writes
+        check(!OrbitPCCloudSync.publish(local: [secret], to: oldAppStore) && oldAppStore.writes == writes,
+              "a token an older app wrote back does not cause another rewrite")
+        var renamed = secret; renamed.name = "Renamed"; renamed.updatedAt = 5_100
+        check(OrbitPCCloudSync.publish(local: [renamed], to: oldAppStore) && storedTokens(oldAppStore) == [""],
+              "the next real change leaves the token out again")
+
+        // Removing a PC removes its synced token; a keychain that refuses keeps the token in the item.
+        OrbitPCCloudSync.now = { 5_200 }
+        check(OrbitPCCloudSync.publish(local: [], removing: [OrbitPCCloudSync.identity(of: secret)], to: keyStore), "removal writes")
+        check(OrbitPCCloudSync.cloudItems(from: keyStore).isEmpty, "the removed PC is gone from iCloud")
+        check(vault.tokens[OrbitPCCloudSync.identity(of: secret)] == nil, "a removed PC's token leaves the keychain")
+        vault.refuses = true
+        let fallbackStore = MemoryStore()
+        OrbitPCCloudSync.publish(local: [item(id: "fb", token: "fallback-token", updatedAt: 6_000)], to: fallbackStore)
+        check(storedTokens(fallbackStore) == ["fallback-token"], "without a keychain the token stays in KVS so sync keeps working")
+        defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
+
+        print("PASS: iCloud PC sync merge, .local → IPv4 normalisation, legacy payloads, fingerprint matching, token fill-in, no-op republish, removals, secondary addresses and the LAN/secondary route; tokens in iCloud Keychain")
     }
 }

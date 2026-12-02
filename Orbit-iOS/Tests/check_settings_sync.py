@@ -54,11 +54,14 @@ assert "OrbitSettingsSync.shared.startOnMac()" in (APP / "OrbitMac/OrbitMacViewM
 tv = (APP / "OrbitTV/TVSettingsTab.swift").read_text()
 assert "vm.setCloudSync(!vm.isCloudSyncOn)" in tv, "the Apple TV switch is missing"
 
-# Direct reads of the saved PCs in iCloud honour the switch.
+# The Apple TV and Mac read the saved PCs through OrbitPCCloudSync.cloudItems() (it checks the switch and fills
+# tokens from iCloud Keychain); any direct read left must honour the switch too.
+sync_source = (APP / "Shared/OrbitPCSync.swift").read_text()
+assert "guard isEnabled(), let data = store.data(forKey: itemsKey)" in sync_source, "cloudItems() must check the switch"
 for path in ("OrbitMac/OrbitMacViewModel+Services.swift", "OrbitTV/OrbitTVViewModel.swift"):
     text = (APP / path).read_text()
+    assert "OrbitPCCloudSync.cloudItems()" in text, f"{path}: no iCloud read found"
     reads = [m.start() for m in re.finditer(r'NSUbiquitousKeyValueStore\.default\.data\(forKey: "orbit\.syncedPCs\.v1"\)', text)]
-    assert reads, f"{path}: no iCloud read found"
     for start in reads:
         line = text[text.rfind("\n", 0, start) + 1:text.find("\n", start)]
         assert "OrbitCloudSyncSwitch.isOn" in line, f"{path}: iCloud read without the switch: {line.strip()}"

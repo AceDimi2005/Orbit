@@ -51,7 +51,7 @@ with patch.object(agent, "API_TOKEN", TOKEN), patch.object(agent, "require_windo
         patch.object(agent, "POWER_COUNTDOWN", countdown.PowerCountdown(runner=windows)), \
         patch.object(agent, "BEFORE_POWER_HOOKS", []), patch.object(agent, "POWER_CANCELLED_HOOKS", []), \
         patch.object(agent.ctypes, "windll", MagicMock(), create=True), patch.object(agent.subprocess, "run"):
-    client = TestClient(agent.app)
+    client = TestClient(agent.app, base_url="https://testserver")
     features = client.get("/api/capabilities", headers=AUTH).json()["features"]
     assert "powerCountdown" in features, features
     replies["shutdown"] = client.post("/api/action/shutdown", headers=AUTH).json()

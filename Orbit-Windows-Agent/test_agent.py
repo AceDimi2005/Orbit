@@ -33,7 +33,7 @@ class APITests(unittest.TestCase):
         energy = patch.object(agent.orbit_energy, "start")
         energy.start()
         self.addCleanup(energy.stop)
-        self.client = TestClient(agent.app)
+        self.client = TestClient(agent.app, base_url="https://testserver")
 
     def tearDown(self):
         self.client.close()
@@ -421,6 +421,7 @@ class APITests(unittest.TestCase):
             self.assertEqual(self.client.post("/api/internal/handover", headers=AUTH).status_code, 403)
             stop.assert_not_called()
         with patch.object(agent.STOP_EVENT, "set") as stop, patch.object(agent.threading, "Timer") as timer:
+            # The other instance asks over plain HTTP on loopback, which the HTTPS gate lets through.
             local = TestClient(agent.app, client=("127.0.0.1", 50000))
             response = local.post("/api/internal/handover", headers=AUTH)
             local.close()
@@ -517,11 +518,11 @@ class APITests(unittest.TestCase):
 
     def test_websocket_uses_bearer_header_not_query(self):
         with self.assertRaises(WebSocketDisconnect) as unauthorized:
-            with self.client.websocket_connect(f"/ws/stream?token={TOKEN}"):
+            with self.client.websocket_connect(f"wss://testserver/ws/stream?token={TOKEN}"):
                 pass
         self.assertEqual(unauthorized.exception.code, 1008)
         with patch.object(agent, "HAS_SCREEN_CAPTURE", False):
-            with self.client.websocket_connect("/ws/stream", headers=AUTH) as websocket:
+            with self.client.websocket_connect("wss://testserver/ws/stream", headers=AUTH) as websocket:
                 with self.assertRaises(WebSocketDisconnect) as unavailable:
                     websocket.receive_bytes()
                 self.assertEqual(unavailable.exception.code, 1011)
@@ -535,7 +536,7 @@ class APITests(unittest.TestCase):
              patch.object(agent, "EventLog"), \
              patch.object(agent, "start_notification_features", return_value=lambda: None), \
              patch.object(agent, "sensor_worker") as sensors:
-            with TestClient(agent.app) as client:
+            with TestClient(agent.app, base_url="https://testserver") as client:
                 self.assertEqual(client.get("/api/status", headers=AUTH).status_code, 200)
             inventory.assert_called_once()
             telemetry.assert_called_once()

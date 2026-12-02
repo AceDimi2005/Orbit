@@ -530,13 +530,6 @@ final class OrbitViewModel: ObservableObject {
     private var appActive = true
     private var generation = 0
     private var currentIdentity = ""
-    /// Plain-HTTP requests only (PCs paired before encryption); created on first use, not at launch.
-    private lazy var session: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        c.timeoutIntervalForRequest = 3; c.timeoutIntervalForResource = 5
-        return URLSession(configuration: c)
-    }()
     var isConfigured: Bool { !cleanHost().isEmpty && !apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...65535).contains(agentPort) }
     init() {
         showOnboarding = !hasCompletedOnboarding
@@ -711,23 +704,13 @@ final class OrbitViewModel: ObservableObject {
         if isShowingStreamView { startLiveScreenFeed() }
         OrbitWatchBridge.shared.pushStateToWatch(force: true)
     }
-    private func url(_ path: String, query: [URLQueryItem] = [], scheme: String = "http") throws -> URL {
-        guard isConfigured, !cleanHost().contains("/"), !cleanHost().contains(":") else { throw OrbitError(message: "Enter the PC IPv4 address or hostname, agent port and pairing token.") }
-        var c = URLComponents(); c.scheme = scheme; c.host = cleanHost(); c.port = agentPort; c.path = path; c.queryItems = query.isEmpty ? nil : query
-        guard let u = c.url else { throw OrbitError(message: "The PC address is invalid.") }; return u
-    }
+    /// Why a PC without a pinned certificate gets no requests: its token would cross the network in plain HTTP,
+    /// and PC Companion 4.7+ refuses plain HTTP anyway. Pairing again (or entering the fingerprint) fixes it.
+    static let unpinnedConnectionError = OrbitError(message: "This PC has no verified encrypted connection, so Orbit won't send its token. Pair it again with Find my PC, or add the Certificate SHA-256 from Connection details in the PC Companion's tray menu.", statusCode: 426)
     private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = []) async throws -> Data {
-        if hasSecureConnection { return try await companionClient().data(path, method: method, query: query) }
-        var r = URLRequest(url: try url(path, query: query)); r.httpMethod = method
-        r.setValue("Bearer \(apiToken)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await session.data(for: r)
-        guard let http = response as? HTTPURLResponse else { throw OrbitError(message: "The PC did not return a valid response.") }
-        guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode == 401 { throw OrbitError(message: "Pairing token rejected. Copy the token shown by Orbit Agent.") }
-            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String
-            throw OrbitError(message: detail ?? "Agent returned error \(http.statusCode).", statusCode: http.statusCode)
-        }
-        return data
+        guard isConfigured else { throw OrbitError(message: "Enter the PC IPv4 address or hostname, agent port and pairing token.") }
+        guard hasSecureConnection else { throw Self.unpinnedConnectionError }
+        return try await companionClient().data(path, method: method, query: query)
     }
 
     /// Points the shared icon store at this connection (Task Manager and audio mixer rows).
@@ -1370,15 +1353,9 @@ final class OrbitViewModel: ObservableObject {
         stopScreenFeed(); streamError = nil
         guard !isDemoMode else { streamError = "Desktop preview is unavailable in demo mode."; return }
         do {
-            let ws: URLSessionWebSocketTask
-            if hasSecureConnection {
-                let client = try companionClient(); secureStreamClient = client
-                ws = try client.webSocket()
-            } else {
-                let u = try url("/ws/stream", scheme: "ws")
-                var r = URLRequest(url: u); r.setValue("Bearer \(apiToken)", forHTTPHeaderField: "Authorization")
-                ws = session.webSocketTask(with: r)
-            }
+            guard hasSecureConnection else { throw Self.unpinnedConnectionError }
+            let client = try companionClient(); secureStreamClient = client
+            let ws = try client.webSocket()
             streamWebSocket = ws; ws.resume()
             streamTask = Task { [weak self] in
                 do {

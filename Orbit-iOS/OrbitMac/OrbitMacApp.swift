@@ -241,8 +241,8 @@ struct OrbitMacApp: App {
         case "preview": viewModel.selectedSection = .preview
         case "settings": viewModel.showSettings(.general)
         case "pcs": viewModel.showSettings(.pcs)
-        case "wake": Task { await viewModel.wakePC() }
-        // Any app or web page can open an orbit:// link, so power links only open the confirmation step.
+        // Any app or web page can open an orbit:// link: wake asks first, power links only open the confirmation step.
+        case "wake": confirmLinkedWake()
         case "sleep": viewModel.showPower(confirm: .sleep, fromLink: true)
         case "shutdown": viewModel.showPower(confirm: .shutdown, fromLink: true)
         case "restart": viewModel.showPower(confirm: .restart, fromLink: true)
@@ -258,6 +258,18 @@ struct OrbitMacApp: App {
 }
 
 extension OrbitMacApp {
+    /// `orbit://wake` from another app or a web page: Wake-on-LAN only after the user says so.
+    private func confirmLinkedWake() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Wake \(viewModel.selectedPCName)?")
+        alert.informativeText = String(localized: "A link asked Orbit to turn on this PC with Wake-on-LAN.")
+        alert.addButton(withTitle: String(localized: "Wake"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { await viewModel.wakePC() }
+    }
+
     /// Brings the main window forward and opens its Power popover on `step`.
     private func showPower(_ step: MacPowerConfirmation) {
         openWindow(id: "main")

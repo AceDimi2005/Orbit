@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 
 import orbit_alerts
 import orbit_downloads
+import orbit_dpapi
 import orbit_energy
 import orbit_events
 import orbit_input
@@ -57,6 +58,7 @@ from orbit_files import create_files_router
 from orbit_desktop import create_desktop_router
 from orbit_history import SessionRecorder, create_history_router
 from orbit_pairing import PairingManager, OrbitAdvertisement, create_pairing_router
+from orbit_security import DeviceRegistry, HTTPSOnlyMiddleware, legacy_http_allowed
 
 from orbit_hardware import (GPU_SENSOR_FIELDS, IOCounterRates, RATE_FIELDS, SENSOR_FIELDS, basic_specs,
                             collect_specs, detect_game, io_metrics, nvidia_metrics,
@@ -168,9 +170,31 @@ def load_widget_token(path=WIDGET_TOKEN_PATH):
     return token
 
 
-def authorized(authorization):
+# Control tokens issued per paired device (orbit_security); the shared API_TOKEN keeps working
+# until the PC owner revokes it in the tray ("Paired devices").
+DEVICES = DeviceRegistry()
+
+
+def is_shared_token(authorization):
+    """The shared `.orbit-token`, whether or not other devices may still use it."""
     return bool(API_TOKEN and isinstance(authorization, str)
                 and hmac.compare_digest(authorization, f"Bearer {API_TOKEN}"))
+
+
+def authenticate(authorization):
+    """Who sent this `Authorization` header: "legacy" (the shared token), a paired device's id, or None."""
+    if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
+        return None
+    if is_shared_token(authorization):
+        if DEVICES.legacy_revoked():
+            return None
+        DEVICES.note_legacy_use()
+        return "legacy"
+    return DEVICES.verify(authorization[len("Bearer "):])
+
+
+def authorized(authorization):
+    return authenticate(authorization) is not None
 
 
 def verify_token(authorization: str = Header(None)):
@@ -389,6 +413,10 @@ async def lifespan(application):
 
 app = FastAPI(title="Orbit PC Companion Agent", version=AGENT_VERSION, lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
+# Plain HTTP (port 8765) only answers discovery, pairing and the loopback hand-over unless the
+# tray's "Allow legacy HTTP clients" is on; everything else needs the pinned HTTPS port.
+app.add_middleware(HTTPSOnlyMiddleware, allow_legacy=lambda: legacy_http_allowed(),
+                   secure_port=lambda: SECURE_PORT)
 app.include_router(create_files_router(verify_token))
 app.include_router(create_desktop_router(verify_token))
 register_feature("audioDefaults")
@@ -445,9 +473,12 @@ def get_local_network_details(preferred_ip=None):
         "macAddress": "", "agentPort": AGENT_PORT})
 
 
-def pairing_payload(host):
-    return {**get_local_network_details(host), "securePort": SECURE_PORT,
-            "apiToken": API_TOKEN, "widgetToken": WIDGET_TOKEN, "agentVersion": AGENT_VERSION}
+def pairing_payload(host, device_name=None):
+    """What a device gets after proving the pairing code: its own control token (revocable in the
+    tray's Paired devices), the shared read-only widget token and the connection details."""
+    device_id, token = DEVICES.issue(device_name or "Device")
+    return {**get_local_network_details(host), "securePort": SECURE_PORT, "deviceID": device_id,
+            "apiToken": token, "widgetToken": WIDGET_TOKEN, "agentVersion": AGENT_VERSION}
 
 
 # Tailscale gives every device an address in the CGNAT range 100.64.0.0/10.
@@ -528,6 +559,34 @@ def get_status(authorization: str = Header(None)):
 def widget_pairing(authorization: str = Header(None)):
     verify_token(authorization)
     return {"token": WIDGET_TOKEN}
+
+
+@app.get("/api/paired-devices", dependencies=[Depends(require_https)])
+def list_paired_devices(authorization: str = Header(None)):
+    """Devices with their own control token, and whether the shared token still works.
+    `current` marks the caller's own entry."""
+    caller = authenticate(authorization)
+    if caller is None:
+        verify_token(authorization)
+    devices = [{**device, "current": device["id"] == caller} for device in DEVICES.devices()]
+    return {"devices": devices, "sharedTokenActive": not DEVICES.legacy_revoked(),
+            "sharedTokenInUse": caller == "legacy"}
+
+
+@app.post("/api/paired-devices/{device_id}/revoke", dependencies=[Depends(require_https)])
+def revoke_paired_device(device_id: str, authorization: str = Header(None)):
+    """Removes one device's token (`shared` revokes the shared token). Any paired device may do
+    this, as it can already control the PC; the tray asks for confirmation instead."""
+    verify_token(authorization)
+    if device_id == "shared":
+        DEVICES.revoke_legacy()
+        return {"status": "revoked", "id": "shared"}
+    if not DEVICES.revoke(device_id):
+        raise HTTPException(status_code=404, detail="No paired device has this ID.")
+    return {"status": "revoked", "id": device_id}
+
+
+register_feature("pairedDevices")
 
 
 @app.get("/api/widget/status")
@@ -1163,10 +1222,13 @@ def sunshine_base_port():
 
 
 def sunshine_credentials():
-    """Web UI login saved through `POST /api/sunshine/credentials`; None until the user saves one."""
-    try:
-        data = json.loads(SUNSHINE_CREDENTIALS_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    """Web UI login saved through `POST /api/sunshine/credentials`; None until the user saves one.
+
+    Saved with Windows DPAPI (orbit_dpapi); a plain file from an older agent is protected on first read."""
+    data, migrated = orbit_dpapi.read_json_secret(SUNSHINE_CREDENTIALS_PATH)
+    if migrated:
+        LOGGER.info("Protected the saved Sunshine login with Windows DPAPI")
+    if not isinstance(data, dict):
         return None
     username, password = data.get("username"), data.get("password")
     if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
@@ -1212,11 +1274,7 @@ def save_sunshine_credentials(login: SunshineLogin, authorization: str = Header(
     if not username or not login.password or len(username) > 128 or len(login.password) > 512:
         raise HTTPException(status_code=422, detail="Enter the Sunshine web UI username and password.")
     try:
-        SUNSHINE_CREDENTIALS_PATH.write_text(json.dumps({"username": username, "password": login.password}), encoding="utf-8")
-        try:
-            os.chmod(SUNSHINE_CREDENTIALS_PATH, 0o600)
-        except OSError:
-            pass
+        orbit_dpapi.write_json_secret(SUNSHINE_CREDENTIALS_PATH, {"username": username, "password": login.password})
     except OSError as error:
         raise HTTPException(status_code=503, detail="Could not save the Sunshine login on this PC") from error
     return {"status": "saved", "canSubmitPin": True}
@@ -1516,7 +1574,10 @@ def api_handover(request: Request, authorization: str = Header(None)):
     Used by the per-user companion when it starts after the boot-time instance (which runs
     before anyone signs in and cannot reach the desktop). Loopback only, token required.
     """
-    verify_token(authorization)
+    # The other instance reads the same `.orbit-token`; it stays valid here even after the PC owner
+    # revoked it for other devices.
+    if not (is_shared_token(authorization) or authorized(authorization)):
+        raise HTTPException(status_code=401, detail="Invalid Orbit token", headers={"WWW-Authenticate": "Bearer"})
     client = (request.client.host if request.client else "") or ""
     if client not in ("127.0.0.1", "::1", "localhost"):
         raise HTTPException(status_code=403, detail="Hand-over is only accepted from this PC")
@@ -1562,7 +1623,7 @@ def api_check_for_updates(authorization: str = Header(None)):
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-@app.post("/api/update/apply")
+@app.post("/api/update/apply", dependencies=[Depends(require_https)])
 def api_apply_update(authorization: str = Header(None)):
     verify_token(authorization)
     from orbit_updater import check_for_updates, download_and_apply_update
@@ -1572,11 +1633,10 @@ def api_apply_update(authorization: str = Header(None)):
         raise HTTPException(status_code=503, detail=str(error)) from error
     if not info.get("updateAvailable"):
         return {"status": "up_to_date", "currentVersion": AGENT_VERSION, "latestVersion": info.get("latestVersion")}
-    download_url = info.get("downloadUrl")
-    if not download_url:
-        raise HTTPException(status_code=409, detail="No downloadable update archive is available for this release")
+    if not info.get("downloadUrl"):
+        raise HTTPException(status_code=409, detail="This release has no signed update package. Install it from the release page on the PC.")
     try:
-        updated = download_and_apply_update(download_url)
+        updated = download_and_apply_update(info)
     except Exception as error:
         raise HTTPException(status_code=503, detail=f"Could not apply update: {error}") from error
     return {
@@ -1673,16 +1733,20 @@ if __name__ == "__main__":
         orbit_alerts.note_handover()  # that instance already announced this boot (pc.online)
 
     CERTIFICATE_FINGERPRINT = fingerprint
+    sunshine_credentials()  # protects a plain Sunshine login left by an older agent (DPAPI)
     PAIRING_MANAGER = PairingManager(fingerprint, pairing_payload)
     ADVERTISEMENT = OrbitAdvertisement(SECURE_PORT, fingerprint, AGENT_VERSION)
     network = get_local_network_details()
     print(f"Orbit PC Companion {AGENT_VERSION} · port {AGENT_PORT}")
     print(f"PC IP: {network['ipAddress'] or 'No active LAN adapter'}")
     print("In Orbit on iPhone, choose Find my PC. A one-use code will appear here and in a Windows dialog.")
-    print(f"Advanced manual pairing token: {API_TOKEN}")
+    # Never print a token: under pythonw this output goes to %LOCALAPPDATA%\Orbit\agent.log.
+    print("Manual setup: the tray's 'Copy manual pairing token' creates a token for one device on request.")
     print(f"Encrypted connection port: {SECURE_PORT}")
     print(f"Certificate SHA-256 (manual setup only): {fingerprint}")
-    print("Keep this token private. Use a trusted home network or VPN; do not port-forward this agent.")
+    print("Use a trusted home network or VPN; do not port-forward this agent.")
+    if legacy_http_allowed():
+        LOGGER.warning("Allow legacy HTTP clients is ON: the HTTP port %s accepts tokens and commands unencrypted", AGENT_PORT)
 
     STOP_EVENT.clear()
     tray = None
@@ -1693,7 +1757,8 @@ if __name__ == "__main__":
         tray = OrbitTrayIcon(
             status_provider=tray_status_snapshot,
             on_stop=STOP_EVENT.set,
-            token_provider=lambda: API_TOKEN,
+            token_provider=lambda: DEVICES.issue("Manual setup")[1],
+            device_registry=DEVICES,
             log_path=log_file,
             notify_on_start=("--tray" in args),
             # Sleep, shutdown or sign-out started from Windows: no "PC offline" push (orbit_push).
