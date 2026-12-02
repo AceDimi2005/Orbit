@@ -10,12 +10,12 @@ enum OrbitTab: String, Hashable, CaseIterable {
 /// Electricity, Monthly summary, Hardware). On iPad with iOS 18 or later they are also sidebar destinations (§6.1);
 /// elsewhere `orbit://audio` and friends open them on the PC tab.
 enum OrbitPCPage: String, Hashable, CaseIterable, Identifiable {
-    case audio, display, runningApps, clipboard, sessions, electricity, monthlySummary, hardware
+    case audio, display, runningApps, clipboard, summary, sessions, electricity, monthlySummary, hardware
 
     var id: String { rawValue }
 
     static let pcSection: [OrbitPCPage] = [.audio, .display, .runningApps, .clipboard]
-    static let insightsSection: [OrbitPCPage] = [.sessions, .electricity, .monthlySummary, .hardware]
+    static let insightsSection: [OrbitPCPage] = [.summary, .sessions, .electricity, .monthlySummary, .hardware]
 }
 
 /// What the iPad sidebar selects: one of the four tabs, or one of the PC tab's pages.
@@ -68,7 +68,7 @@ enum OrbitLink: Equatable {
             let page = url.pathComponents.first { $0 != "/" }?.lowercased()
             self = .settings(page: page)
         case "notifications": self = .notifications
-        case "summary", "energy": self = .insight
+        case "summary", "energy", "digest": self = .insight
         case "audio", "mixer": self = .page(.audio)
         case "display": self = .page(.display)
         case "apps", "tasks", "taskmanager": self = .page(.runningApps)

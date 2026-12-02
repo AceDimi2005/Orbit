@@ -94,6 +94,8 @@ struct ContentView: View {
         }
         .sheet(item: $notificationRouter.summaryRequest) { request in MonthlySummarySheet(vm: vm, request: request) }
         .sheet(isPresented: $notificationRouter.showsEnergyCost) { EnergyCostSheet(vm: vm) }
+        // A tapped first-day or weekly digest, or `orbit://digest?range=&date=`: the Summary page.
+        .sheet(item: $notificationRouter.digestRequest) { request in SummaryDashboardSheet(vm: vm, request: request) }
         .onOpenURL { url in open(url) }
         // The App Store rating prompt (OrbitReviewPrompt.swift): never over demo mode, onboarding, a stream or
         // live session (presentation remote, webcam, desktop preview) or Windows' countdown with its Cancel.
