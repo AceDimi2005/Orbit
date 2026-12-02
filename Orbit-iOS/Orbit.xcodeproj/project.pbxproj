@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ADEC02DE6037550EADCC13EF /* OrbitDemoFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEC09B5BC15A3E432871F9A /* OrbitDemoFrame.swift */; };
 		ADEC0218B74D61978E0033FB /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		ADEC04AE61AC04F7829545CD /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		A60000000000000000000114 /* OrbitMacSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000166 /* OrbitMacSnapshot.swift */; };
@@ -364,6 +365,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		BDEC09B5BC15A3E432871F9A /* OrbitDemoFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDemoFrame.swift; sourceTree = "<group>"; };
 		B20000000000000000000166 /* OrbitMacSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacSnapshot.swift; sourceTree = "<group>"; };
 		B20000000000000000000165 /* OrbitMacPowerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPowerView.swift; sourceTree = "<group>"; };
 		B20000000000000000000164 /* OrbitMacPlayComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMacPlayComponents.swift; sourceTree = "<group>"; };
@@ -634,6 +636,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		CDEC022C9A9791704CFA8C27 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				BDEC09B5BC15A3E432871F9A /* OrbitDemoFrame.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
 		C20000000000000000000106 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
@@ -738,6 +748,7 @@
 		C10000000000000000000002 /* Orbit */ = {
 			isa = PBXGroup;
 			children = (
+				CDEC022C9A9791704CFA8C27 /* Onboarding */,
 				B20000000000000000000010 /* OrbitPairing.swift */,
 				B20000000000000000000011 /* PCDiscoveryView.swift */,
 				B20000000000000000000012 /* Appearance.swift */,
@@ -1260,6 +1271,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADEC02DE6037550EADCC13EF /* OrbitDemoFrame.swift in Sources */,
 				A2000000000000000000014C /* PCFilesRoot.swift in Sources */,
 				A2000000000000000000014B /* PCPages.swift in Sources */,
 				A2000000000000000000014A /* DemoCoverArt.swift in Sources */,

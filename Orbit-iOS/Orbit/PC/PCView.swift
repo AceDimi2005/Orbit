@@ -110,8 +110,8 @@ struct PCView: View {
         }
     }
 
+    /// Demo mode stays on while the PC is found and paired; pairing ends it, closing the sheet keeps the demo.
     private func addPC() {
-        if vm.isDemoMode { vm.setDemoMode(false) }
         showsDiscovery = true
     }
 

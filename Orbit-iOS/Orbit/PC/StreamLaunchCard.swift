@@ -343,7 +343,9 @@ struct StreamLaunchCard: View {
     private func primaryAction() {
         if isReturning { stream.isPresented = true; return }
         if vm.isDemoMode {
-            show("Demo mode: connect your PC to stream \(title == "Desktop" ? "its desktop" : title).")
+            // A sample frame of the demo PC's screen; with a real PC this starts the stream.
+            OrbitHaptics.press()
+            vm.openDesktopPreview()
             return
         }
         guard sunshine.isPaired else { showsPairing = true; return }

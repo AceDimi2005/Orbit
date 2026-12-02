@@ -140,7 +140,7 @@ struct SettingsView: View {
             OrbitSettingsHeader(String(localized: "PCs"))
         } footer: {
             if vm.isDemoMode {
-                Text("The demo shows a sample PC. Turn it off in General.")
+                Text("The demo shows a sample PC until you pair yours. To leave it, choose Exit demo in the PC name's menu on the PC tab, or turn it off in General.")
             } else if !vm.canAddNewPC {
                 Text("The free version keeps one PC. Orbit Pro saves as many as you like.")
             }
@@ -169,7 +169,6 @@ struct SettingsView: View {
     private var addPCRow: some View {
         Menu {
             Button("Find a PC nearby", systemImage: "dot.radiowaves.left.and.right") {
-                if vm.isDemoMode { vm.setDemoMode(false) }
                 showsDiscovery = true
             }
             Button("Enter its address", systemImage: "keyboard") {

@@ -231,18 +231,24 @@ extension OrbitSettingsSync {
     }
 }
 
-/// Shows `content` with Orbit Pro, otherwise an explanation and an unlock button.
+/// Shows `content` with Orbit Pro, otherwise an explanation and an unlock button. In demo mode it shows `content`
+/// with its sample data as a read-only preview, under a bar that opens the paywall, so people see what Pro adds.
 struct OrbitProGate<Content: View>: View {
     let title: String
     let message: String
     @ViewBuilder var content: () -> Content
     @ObservedObject private var store = OrbitProStore.shared
+    @AppStorage("demoMode") private var isDemoMode = false
     @Environment(\.orbitPalette) private var palette
     @State private var showsPaywall = false
 
     var body: some View {
         if store.isProUnlocked {
             content()
+        } else if isDemoMode {
+            content()
+                .safeAreaInset(edge: .bottom, spacing: 0) { previewBar }
+                .sheet(isPresented: $showsPaywall) { OrbitProPaywallView() }
         } else {
             ZStack {
                 OrbitAmbientBackground(isOnline: true)
@@ -276,6 +282,37 @@ struct OrbitProGate<Content: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showsPaywall) { OrbitProPaywallView() }
         }
+    }
+
+    /// "Orbit Pro preview · sample data" with Unlock, floating over the demo's sample screen.
+    private var previewBar: some View {
+        HStack(spacing: OrbitSpacing.s) {
+            Image(systemName: "crown.fill")
+                .foregroundStyle(palette.accentText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Orbit Pro preview")
+                    .font(.orbitSubheadStrong)
+                    .foregroundStyle(palette.text1)
+                Text("Sample data. Nothing here reaches a PC.")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Unlock") {
+                OrbitHaptics.press()
+                showsPaywall = true
+            }
+            .buttonStyle(OrbitPrimaryButtonStyle(size: .compact, fullWidth: false))
+            .accessibilityHint("Shows Orbit Pro")
+        }
+        .padding(.horizontal, OrbitSpacing.m)
+        .padding(.vertical, OrbitSpacing.s)
+        .background(palette.surface2, in: RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
+        .padding(.horizontal, OrbitSpacing.m)
+        .padding(.bottom, OrbitSpacing.xs)
     }
 }
 

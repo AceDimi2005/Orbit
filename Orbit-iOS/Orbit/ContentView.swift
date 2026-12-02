@@ -300,8 +300,8 @@ struct SmartLaunchOverlay: View {
     }
 }
 
-/// Desktop preview: JPEG frames from the agent's `/ws/stream` socket. Game video with
-/// audio and controller input stays in Moonlight; this is for a quick look at the desktop.
+/// Desktop preview: JPEG frames from the agent's `/ws/stream` socket, for a quick look at the desktop. Games with
+/// sound and controls use Stream (built into Orbit). In demo mode it shows one sample frame.
 struct MoonlightStreamView: View {
     @ObservedObject var vm: OrbitViewModel
     @Environment(\.orbitTheme) private var theme
@@ -315,7 +315,7 @@ struct MoonlightStreamView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityLabel("Live desktop of \(vm.selectedPCName)")
+                        .accessibilityLabel(vm.isDemoMode ? "Sample desktop of the demo PC" : "Live desktop of \(vm.selectedPCName)")
                 } else if let error = vm.streamError {
                     OrbitEmptyState(icon: "exclamationmark.triangle", title: "Preview interrupted", message: error, tint: .orange,
                                     actionTitle: "Retry") { vm.startLiveScreenFeed() }
@@ -334,7 +334,8 @@ struct MoonlightStreamView: View {
                         .orbitToolbarIcon()
                 }
                 ToolbarItem(placement: .bottomBar) {
-                    Text("Snapshots only, no audio. For games open Moonlight.")
+                    Text(vm.isDemoMode ? "Demo · a sample frame. With your PC, this shows its screen live."
+                         : "Snapshots only, no sound. To play, use Stream on the Play tab.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
