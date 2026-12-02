@@ -955,10 +955,9 @@ extension OrbitMacViewModel {
     /// on the network (security review, Dec 2026; `Shared/OrbitLocalPCTransfer.swift`).
     func syncFromiPhone(silent: Bool = false) async {
         if OrbitCloudSyncSwitch.isOn { NSUbiquitousKeyValueStore.default.synchronize() }
-        if OrbitCloudSyncSwitch.isOn, let data = NSUbiquitousKeyValueStore.default.data(forKey: "orbit.syncedPCs.v1"),
-           let items = try? JSONDecoder().decode([MacSyncedPCItem].self, from: data), !items.isEmpty {
-            importSyncedItems(items, source: "iCloud")
-        }
+        // Tokens come from iCloud Keychain (older apps still put them in the items).
+        let items = OrbitCloudSyncSwitch.isOn ? OrbitPCCloudSync.cloudItems() : []
+        if !items.isEmpty { importSyncedItems(items, source: "iCloud") }
         guard !silent else { return }
         startPCTransfer()
     }

@@ -1,8 +1,10 @@
 import Foundation
 import Network
+import Security
 
 /// One saved PC as exchanged between Orbit on iPhone, Apple TV and Mac through iCloud
-/// Key-Value Storage and the iPhone's local-network relay. The first thirteen fields are
+/// Key-Value Storage (without `apiToken` since Dec 2026: see `OrbitPCTokenVault`) and the code-confirmed
+/// local transfer (`OrbitLocalPCTransfer.swift`). The first thirteen fields are
 /// exactly what the 4.x apps wrote; the optional ones arrived in 4.3 and decode as nil before.
 struct OrbitSyncedPCItem: Codable, Equatable {
     var id: String
@@ -61,13 +63,69 @@ enum OrbitCloudSyncSwitch {
     }
 }
 
+/// Where the synced copy of each PC's access token lives: iCloud Keychain, end-to-end encrypted, instead of
+/// iCloud key-value storage, which is not (security review, Dec 2026). Keyed by the PC's sync identity.
+protocol OrbitPCTokenVault: AnyObject {
+    func token(for identity: String) -> String?
+    /// False when the keychain refused (for example an unsigned build); the token then stays in iCloud KVS.
+    @discardableResult func store(_ token: String, for identity: String) -> Bool
+    func remove(for identity: String)
+}
+
+/// Synchronizable generic passwords in the app's default access group, which Orbit on iPhone, iPad, Apple TV
+/// and Mac share (same bundle identifier and team).
+final class OrbitICloudKeychainTokenVault: OrbitPCTokenVault, @unchecked Sendable {
+    static let service = "OrbitSyncedPCToken.v1"
+
+    private func query(_ identity: String) -> [String: Any] {
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: Self.service,
+                                    kSecAttrAccount as String: identity,
+                                    kSecAttrSynchronizable as String: kCFBooleanTrue as Any]
+        #if os(macOS)
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
+    }
+
+    func token(for identity: String) -> String? {
+        var query = query(identity)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
+              let token = String(data: data, encoding: .utf8), !token.isEmpty else { return nil }
+        return token
+    }
+
+    func store(_ token: String, for identity: String) -> Bool {
+        guard !token.isEmpty else { return false }
+        if self.token(for: identity) == token { return true }
+        let data = Data(token.utf8)
+        let status = SecItemUpdate(query(identity) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var item = query(identity)
+        item[kSecValueData as String] = data
+        // Synchronizable items cannot be ThisDeviceOnly; after first unlock lets widgets and background refresh read it.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    func remove(for identity: String) {
+        SecItemDelete(query(identity) as CFDictionary)
+    }
+}
+
 /// iCloud sync of saved PCs. Every device publishes the union of what iCloud holds and what it
 /// has locally: the same PC (same agent certificate, or the same id) keeps the newer copy, a PC
 /// removed on one device disappears everywhere once the removal is newer than the last edit,
 /// and nothing is written when the merged result already matches iCloud, so devices never
 /// bounce updates back and forth.
 ///
-/// Only the PC's own access token travels with it (the agent's API token, as since Orbit 1.0). The
+/// Only the PC's own access token travels with it (the agent's API token, as since Orbit 1.0), and since Dec 2026
+/// through iCloud Keychain (`tokens`), not inside the key-value items. A token an older app still writes into
+/// the items keeps working and moves to the keychain the next time this device publishes. The
 /// Sunshine client identities and pairings (`MoonlightIdentityStore`, `MoonlightHostStore`) are made per
 /// device and per PC and never leave the device's Keychain: a PC that arrives from iCloud still pairs
 /// for streaming on each device, and one that arrives without a token is not imported (pair it there).
@@ -82,6 +140,10 @@ enum OrbitPCCloudSync {
     nonisolated(unsafe) static var isEnabled: () -> Bool = { OrbitCloudSyncSwitch.isOn }
     /// Where removals made while sync is off wait (this device's defaults).
     nonisolated(unsafe) static var localDefaults: UserDefaults = .standard
+    /// Where synced tokens live (iCloud Keychain).
+    nonisolated(unsafe) static var tokens: OrbitPCTokenVault = OrbitICloudKeychainTokenVault()
+    /// Set once this device has rewritten iCloud's items without the tokens older builds put there.
+    static let tokensMovedKey = "orbit.syncedPCs.tokensInKeychain.v1"
 
     /// `fp:<sha256>` when the item carries a valid agent certificate fingerprint, else `id:<uuid>`.
     static func identity(of item: OrbitSyncedPCItem) -> String {
@@ -127,8 +189,18 @@ enum OrbitPCCloudSync {
 
     // MARK: Reading
 
-    /// iCloud's saved PCs; none while the iCloud switch is off.
+    /// iCloud's saved PCs, each with its token from iCloud Keychain (or the one an older app left in the item);
+    /// none while the iCloud switch is off.
     static func cloudItems(from store: OrbitSyncedKeyValueStore = store) -> [OrbitSyncedPCItem] {
+        storedItems(in: store).map { item in
+            var copy = item
+            if copy.apiToken.isEmpty { copy.apiToken = tokens.token(for: identity(of: copy)) ?? "" }
+            return copy
+        }
+    }
+
+    /// The items exactly as iCloud KVS holds them (normalized, tokens not filled in).
+    private static func storedItems(in store: OrbitSyncedKeyValueStore) -> [OrbitSyncedPCItem] {
         guard isEnabled(), let data = store.data(forKey: itemsKey), let items = try? JSONDecoder().decode([OrbitSyncedPCItem].self, from: data) else { return [] }
         return items.map(normalized)
     }
@@ -212,26 +284,42 @@ enum OrbitPCCloudSync {
             localDefaults.set(waiting, forKey: pendingRemovalsKey)
             return false
         }
-        let stored = cloudRemoved(from: store)
-        var removed = stored
+        let storedRemoved = cloudRemoved(from: store)
+        var removed = storedRemoved
         for (key, time) in pending { removed[key] = max(removed[key] ?? 0, time) }
         for key in removing { removed[key] = timestamp }
-        let removedChanged = removed != stored
-        let cloud = cloudItems(from: store)
-        let merged = merge(cloud: cloud, local: local, removed: removed)
+        let removedChanged = removed != storedRemoved
+        let merged = merge(cloud: cloudItems(from: store), local: local, removed: removed)
         if !pending.isEmpty { localDefaults.removeObject(forKey: pendingRemovalsKey) }
-        if !removedChanged, equivalent(merged, cloud) { return false }
-        guard let data = try? JSONEncoder().encode(merged) else { return false }
+        for key in removing { tokens.remove(for: key) }
+        // Tokens go to iCloud Keychain; one stays in the item only when the keychain refused it.
+        let outgoing = merged.map { item -> OrbitSyncedPCItem in
+            var copy = item
+            if !copy.apiToken.isEmpty, tokens.store(copy.apiToken, for: identity(of: copy)) { copy.apiToken = "" }
+            return copy
+        }
+        let stored = storedItems(in: store)
+        // Tokens are left out of the comparison, so an older app that puts its token back into an item and a
+        // newer one that takes it out do not rewrite iCloud in turn. Once per device, the tokens are taken out.
+        let movesTokens = !localDefaults.bool(forKey: tokensMovedKey) && stored.contains { !$0.apiToken.isEmpty }
+        if !stored.isEmpty || !outgoing.isEmpty { localDefaults.set(true, forKey: tokensMovedKey) }
+        if !removedChanged, !movesTokens, equivalent(outgoing, stored, ignoringTokens: true) { return false }
+        guard let data = try? JSONEncoder().encode(outgoing) else { return false }
         store.set(data, forKey: itemsKey)
         if removedChanged, let removedData = try? JSONEncoder().encode(removed) { store.set(removedData, forKey: removedKey) }
         store.synchronize()
         return true
     }
 
-    /// Same PCs with the same fields, ignoring which one each device has selected.
-    static func equivalent(_ lhs: [OrbitSyncedPCItem], _ rhs: [OrbitSyncedPCItem]) -> Bool {
+    /// Same PCs with the same fields, ignoring which one each device has selected (and, when asked, the tokens).
+    static func equivalent(_ lhs: [OrbitSyncedPCItem], _ rhs: [OrbitSyncedPCItem], ignoringTokens: Bool = false) -> Bool {
         func canonical(_ items: [OrbitSyncedPCItem]) -> [OrbitSyncedPCItem] {
-            items.map { var copy = $0; copy.isSelected = false; return copy }.sorted { identity(of: $0) < identity(of: $1) }
+            items.map { item in
+                var copy = item
+                copy.isSelected = false
+                if ignoringTokens { copy.apiToken = "" }
+                return copy
+            }.sorted { identity(of: $0) < identity(of: $1) }
         }
         return canonical(lhs) == canonical(rhs)
     }

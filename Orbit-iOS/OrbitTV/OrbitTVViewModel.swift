@@ -945,11 +945,9 @@ final class OrbitTVViewModel: ObservableObject {
     func syncFromiPhone(silent: Bool = false) async {
         guard OrbitCloudSyncSwitch.isOn else { return }
         NSUbiquitousKeyValueStore.default.synchronize()
-        if let icloudData = NSUbiquitousKeyValueStore.default.data(forKey: "orbit.syncedPCs.v1"),
-           let items = try? JSONDecoder().decode([TVSyncedPCItem].self, from: icloudData),
-           !items.isEmpty {
-            importSyncedPCItems(items, source: "iCloud / iPhone")
-        }
+        // Tokens come from iCloud Keychain (older apps still put them in the items).
+        let items = OrbitPCCloudSync.cloudItems()
+        if !items.isEmpty { importSyncedPCItems(items, source: "iCloud / iPhone") }
     }
 
     /// Settings › Import from iPhone: looks for the iPhone's "Send PCs to Apple TV" screen and shows the code to type there.
