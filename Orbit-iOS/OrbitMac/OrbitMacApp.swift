@@ -75,12 +75,12 @@ struct OrbitMacApp: App {
                     if phase == .active { OrbitProStore.shared.refreshIfNeeded() }
                 }
                 .onAppear { OrbitProStore.shared.start() }
-                .onReceive(OrbitProStore.shared.$isProUnlocked) { _ in
-                    MacProLockdown.enforce()
+                .onReceive(OrbitProStore.shared.$isProUnlocked) { unlocked in
+                    MacProLockdown.enforce(unlocked: unlocked)
                     // A Pro theme chosen on another device waits in iCloud until Pro is unlocked here.
                     OrbitSettingsSync.shared.scheduleSync()
                 }
-                .onReceive(OrbitProStore.shared.$hasVerifiedEntitlements) { _ in MacProLockdown.enforce() }
+                .onReceive(OrbitProStore.shared.$hasVerifiedEntitlements) { verified in MacProLockdown.enforce(verified: verified) }
                 .onOpenURL { url in handle(url) }
                 // The App Store rating prompt (OrbitReviewPrompt.swift), only over the main window in front, never
                 // in demo mode, during a stream or the desktop preview, or while Windows counts down to Shut Down

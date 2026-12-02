@@ -94,11 +94,11 @@ struct ClassicRootView: View {
             vm.setAppActive(phase == .active)
             if phase == .active { OrbitProStore.shared.refreshIfNeeded() }
         }
-        .onReceive(OrbitProStore.shared.$isProUnlocked) { _ in
-            OrbitProLockdown.enforce()
+        .onReceive(OrbitProStore.shared.$isProUnlocked) { unlocked in
+            OrbitProLockdown.enforce(unlocked: unlocked)
             OrbitSettingsSync.shared.scheduleSync()
         }
-        .onReceive(OrbitProStore.shared.$hasVerifiedEntitlements) { _ in OrbitProLockdown.enforce() }
+        .onReceive(OrbitProStore.shared.$hasVerifiedEntitlements) { verified in OrbitProLockdown.enforce(verified: verified) }
         .sheet(isPresented: $isShowingProFromURL) { OrbitProPaywallView() }
         .sheet(isPresented: $notificationRouter.showsNotifications) {
             NavigationStack { NotificationsSettingsView(vm: vm, showsDoneButton: true) }

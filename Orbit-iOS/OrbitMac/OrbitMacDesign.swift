@@ -10,9 +10,11 @@ import AppKit
 
 /// Puts the free theme back when Orbit Pro is not (or no longer) owned, e.g. after a refund.
 enum MacProLockdown {
-    @MainActor static func enforce() {
+    /// `verified` and `unlocked` override the store's values: pass what the publisher emitted (`@Published` emits
+    /// in `willSet`, before the store holds the new value).
+    @MainActor static func enforce(verified: Bool? = nil, unlocked: Bool? = nil) {
         let store = OrbitProStore.shared
-        guard store.hasVerifiedEntitlements, !store.isProUnlocked else { return }
+        guard verified ?? store.hasVerifiedEntitlements, !(unlocked ?? store.isProUnlocked) else { return }
         if let raw = UserDefaults.standard.string(forKey: "mac.theme"), MacTheme(rawValue: raw)?.isPro == true {
             UserDefaults.standard.set(MacTheme.noir.rawValue, forKey: "mac.theme")
         }

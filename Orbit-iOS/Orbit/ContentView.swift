@@ -81,12 +81,12 @@ struct ContentView: View {
             vm.setAppActive(phase == .active)
             if phase == .active { OrbitProStore.shared.refreshIfNeeded() }
         }
-        .onReceive(OrbitProStore.shared.$isProUnlocked) { _ in
-            OrbitProLockdown.enforce()
+        .onReceive(OrbitProStore.shared.$isProUnlocked) { unlocked in
+            OrbitProLockdown.enforce(unlocked: unlocked)
             // A Pro theme chosen on another device waits in iCloud until Pro is unlocked here.
             OrbitSettingsSync.shared.scheduleSync()
         }
-        .onReceive(OrbitProStore.shared.$hasVerifiedEntitlements) { _ in OrbitProLockdown.enforce() }
+        .onReceive(OrbitProStore.shared.$hasVerifiedEntitlements) { verified in OrbitProLockdown.enforce(verified: verified) }
         .sheet(isPresented: $isShowingProFromURL) { OrbitProPaywallView() }
         // A tapped alert or `orbit://notifications` opens Settings › Notifications, the screen's one home.
         .onChange(of: notificationRouter.showsNotifications, initial: true) { _, shows in

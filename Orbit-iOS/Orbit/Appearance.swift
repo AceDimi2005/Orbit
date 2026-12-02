@@ -165,9 +165,11 @@ enum OrbitAppIcon: String, CaseIterable, Identifiable {
 
 /// Puts free-tier choices back when Orbit Pro is not (or no longer) owned, e.g. after a refund.
 enum OrbitProLockdown {
-    @MainActor static func enforce() {
+    /// `verified` and `unlocked` override the store's values. Pass what a `$hasVerifiedEntitlements` or
+    /// `$isProUnlocked` publisher just emitted: `@Published` emits in `willSet`, so the store still holds the old value.
+    @MainActor static func enforce(verified: Bool? = nil, unlocked: Bool? = nil) {
         let store = OrbitProStore.shared
-        guard store.hasVerifiedEntitlements, !store.isProUnlocked else { return }
+        guard verified ?? store.hasVerifiedEntitlements, !(unlocked ?? store.isProUnlocked) else { return }
         let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "orbit.theme"), OrbitTheme(rawValue: raw)?.isPro == true {
             defaults.set(OrbitTheme.noir.rawValue, forKey: "orbit.theme")
