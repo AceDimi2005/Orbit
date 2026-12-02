@@ -8,18 +8,25 @@ struct OrbitPCEvent: Decodable, Identifiable, Equatable, Sendable {
         var delaySeconds: Double?
         /// `power.scheduled`: when the PC sleeps or shuts down (ISO 8601, UTC).
         var countdownEndsAt: String?
+        /// `digest.*`: the summary it is about (`day`, `week`, `month`) and the day in it (`YYYY-MM-DD`).
+        var range: String?
+        var date: String?
 
-        init(delaySeconds: Double? = nil, countdownEndsAt: String? = nil) {
+        init(delaySeconds: Double? = nil, countdownEndsAt: String? = nil, range: String? = nil, date: String? = nil) {
             self.delaySeconds = delaySeconds
             self.countdownEndsAt = countdownEndsAt
+            self.range = range
+            self.date = date
         }
 
-        enum CodingKeys: String, CodingKey { case delaySeconds, countdownEndsAt }
+        enum CodingKeys: String, CodingKey { case delaySeconds, countdownEndsAt, range, date }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             delaySeconds = try? container.decodeIfPresent(Double.self, forKey: .delaySeconds)
             countdownEndsAt = try? container.decodeIfPresent(String.self, forKey: .countdownEndsAt)
+            range = try? container.decodeIfPresent(String.self, forKey: .range)
+            date = try? container.decodeIfPresent(String.self, forKey: .date)
         }
     }
 
@@ -76,6 +83,8 @@ enum OrbitEventFeed {
     static let maximumPerPoll = 5
     /// Downloads, watched apps and summaries older than this are history, not news.
     static let maximumAge: TimeInterval = 12 * 60 * 60
+    /// A digest is still worth reading the next day (the PC may have sent it while the phone was away).
+    static let digestMaximumAge: TimeInterval = 36 * 60 * 60
     /// "PC is online", temperature and power outcomes only matter while they're current.
     static let shortLivedMaximumAge: TimeInterval = 15 * 60
     /// A "sleeping in 60 s" alert is shown until this long after its countdown ends, then it's dropped:
@@ -149,8 +158,10 @@ enum OrbitEventFeed {
     /// How long after it happened an event is still worth a notification.
     static func maximumAge(of event: OrbitPCEvent) -> TimeInterval {
         switch event.kind {
-        case "pc.online", "pc.offline", "temperature.high", "power.cancelled", "power.executing":
+        case "pc.online", "pc.offline", "temperature.high", "temperature.sustained", "power.cancelled", "power.executing":
             return shortLivedMaximumAge
+        case "digest.firstDay", "digest.weekly":
+            return digestMaximumAge
         case "power.scheduled":
             let delay = min(max(event.data?.delaySeconds ?? 60, 0), maximumPowerDelay)
             return delay + powerScheduledGrace
@@ -200,19 +211,55 @@ enum OrbitEventFeed {
 
     /// The user-facing group an event kind belongs to (Mac filters, iPhone icons).
     enum Category: String, CaseIterable {
-        case downloads, temperature, tasks, power, online, summary, other
+        case downloads, temperature, tasks, power, online, summary, health, digest, other
     }
 
     static func category(of kind: String) -> Category {
         switch kind {
         case "download.finished", "download.failed", "downloads.allFinished": return .downloads
-        case "temperature.high": return .temperature
+        case "temperature.high", "temperature.sustained": return .temperature
         case "task.finished": return .tasks
         case "power.scheduled", "power.cancelled", "power.executing": return .power
         case "pc.online", "pc.offline": return .online
         case "summary.ready": return .summary
+        case "disk.low", "windows.restartPending", "pc.unexpectedShutdown": return .health
+        case "digest.firstDay", "digest.weekly": return .digest
         default: return .other
         }
+    }
+
+    /// Notification Center groups one PC's alerts by kind: "Gaming PC · Downloads", "Gaming PC · Temperature".
+    static func threadIdentifier(pcID: String, kind: String) -> String {
+        "\(pcID).\(category(of: kind).rawValue)"
+    }
+
+    /// How high an alert ranks in a notification summary (iOS 15+ `relevanceScore`).
+    static func relevance(kind: String, level: String) -> Double {
+        if level == "timeSensitive" { return 1 }
+        switch category(of: kind) {
+        case .digest, .summary: return 0.2
+        case .online: return 0.4
+        default: return 0.6
+        }
+    }
+
+    /// The link a tapped digest opens (`orbit://digest?range=week&date=2026-11-23`), nil for any other alert or
+    /// a digest without a valid range and day.
+    static func digestLink(kind: String, range: String?, date: String?) -> String? {
+        guard category(of: kind) == .digest, let range, ["day", "week", "month"].contains(range),
+              let date, date.count == 10, parseDay(date) != nil else { return nil }
+        return "orbit://digest?range=\(range)&date=\(date)"
+    }
+
+    /// `YYYY-MM-DD` as the start of that day in the Gregorian calendar (the device's time zone).
+    static func parseDay(_ value: String) -> Date? {
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts[2])
+        guard components.isValidDate(in: calendar) else { return nil }
+        return calendar.date(from: components)
     }
 
     /// Notification identifier for one event of one PC; posting it twice replaces instead of stacking.
@@ -223,10 +270,17 @@ enum OrbitEventFeed {
     /// Category identifier of alerts that carry a "Cancel" action (the PC is about to sleep or shut down).
     static let powerScheduledCategory = "orbit.power.scheduled"
     static let eventCategory = "orbit.pc.event"
+    /// Digests: "Open summary" instead of Snooze.
+    static let digestCategory = "orbit.pc.digest"
     static let cancelPowerAction = "orbit.power.cancel"
+    /// "Snooze 1 h": this kind of alert from this PC arrives silently for an hour (this device only).
+    static let snoozeAction = "orbit.alert.snooze"
+    /// "Open": opens Orbit where the alert points. Never changes anything on the PC.
+    static let openAction = "orbit.alert.open"
 
     static func notificationCategory(for kind: String) -> String {
-        kind == "power.scheduled" ? powerScheduledCategory : eventCategory
+        if kind == "power.scheduled" { return powerScheduledCategory }
+        return category(of: kind) == .digest ? digestCategory : eventCategory
     }
 }
 

@@ -242,8 +242,8 @@ enum OrbitPushContent {
         let sentAt = message.timestamp > 0 ? Date(timeIntervalSince1970: message.timestamp) : nil
         content.title = message.title
         content.body = OrbitEventFeed.displayBody(message.body, date: sentAt, now: now)
-        // Same grouping and subtitle as the alerts the app's poller posts for this PC.
-        content.threadIdentifier = outcome.pcID
+        // Same grouping and subtitle as the alerts the app's poller posts for this PC: one thread per PC and kind.
+        content.threadIdentifier = OrbitEventFeed.threadIdentifier(pcID: outcome.pcID, kind: message.kind)
         content.subtitle = OrbitPushStore.pcName(for: outcome.pcID) ?? message.pc
         content.categoryIdentifier = OrbitEventFeed.notificationCategory(for: message.kind)
         if message.kind == "power.scheduled", let sentAt,
@@ -258,11 +258,43 @@ enum OrbitPushContent {
         content.userInfo.removeValue(forKey: "o")
         // The app's own poller showed this event already. An extension can't hide a push, so this copy
         // arrives silently and the app removes it later.
+        let level = levelName(original.interruptionLevel)
+        content.relevanceScore = OrbitEventFeed.relevance(kind: message.kind, level: level)
         if outcome.duplicate {
             content.userInfo[duplicateKey] = true
             content.sound = nil
             content.interruptionLevel = .passive
+            return content
+        }
+        // This device's quiet hours, snoozes and muted PCs. An extension can't drop a push, so a muted or
+        // snoozed alert arrives silently in Notification Center instead.
+        let rules = OrbitNotificationRules.load(from: OrbitPushStore.sharedDefaults)
+        switch rules.delivery(kind: message.kind, level: level, pcID: outcome.pcID, now: now) {
+        case .normal:
+            break
+        case .quiet, .hidden:
+            content.sound = nil
+            content.interruptionLevel = .passive
+            content.relevanceScore = 0
         }
         return content
+    }
+
+    /// The PC's level as the agent names it, from the interruption level the relay put on the push.
+    static func levelName(_ level: UNNotificationInterruptionLevel) -> String {
+        switch level {
+        case .passive: return "passive"
+        case .timeSensitive, .critical: return "timeSensitive"
+        default: return "active"
+        }
+    }
+
+    /// The interruption level for an agent level (`passive`, `active`, `timeSensitive`).
+    static func interruptionLevel(_ name: String) -> UNNotificationInterruptionLevel {
+        switch name {
+        case "passive": return .passive
+        case "timeSensitive", "time-sensitive": return .timeSensitive
+        default: return .active
+        }
     }
 }
