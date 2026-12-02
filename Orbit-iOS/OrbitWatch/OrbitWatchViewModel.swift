@@ -1190,6 +1190,12 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
 
         deck.applyPhonePayload(payload)
         presentation.applyPhonePayload(payload)
+        // The Watch has no StoreKit: the iPhone's verified Orbit Pro state gates the power complications and Siri
+        // power actions here (Shared/OrbitPowerIntents.swift), which read it from the App Group.
+        if let deckState = payload["deck"] as? [String: Any], let pro = deckState["isPro"] as? Bool,
+           pro != OrbitProEntitlement.cachedIsUnlocked {
+            OrbitProEntitlement.storeVerifiedState(pro)
+        }
         statusMessage = isOnline ? "Synced · \(pcName)" : "Offline · \(pcName)"
         saveSnapshotForComplications()
     }

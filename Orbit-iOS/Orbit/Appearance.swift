@@ -238,18 +238,24 @@ extension OrbitSettingsSync {
     }
 }
 
-/// Shows `content` with Orbit Pro, otherwise an explanation and an unlock button.
+/// Shows `content` with Orbit Pro, otherwise an explanation and an unlock button. In demo mode it shows `content`
+/// with its sample data as a read-only preview, under a bar that opens the paywall, so people see what Pro adds.
 struct OrbitProGate<Content: View>: View {
     let title: String
     let message: String
     @ViewBuilder var content: () -> Content
     @ObservedObject private var store = OrbitProStore.shared
+    @AppStorage("demoMode") private var isDemoMode = false
     @Environment(\.orbitPalette) private var palette
     @State private var showsPaywall = false
 
     var body: some View {
         if store.isProUnlocked {
             content()
+        } else if isDemoMode {
+            content()
+                .safeAreaInset(edge: .bottom, spacing: 0) { previewBar }
+                .sheet(isPresented: $showsPaywall) { OrbitProPaywallView() }
         } else {
             ZStack {
                 OrbitAmbientBackground(isOnline: true)
@@ -283,6 +289,37 @@ struct OrbitProGate<Content: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showsPaywall) { OrbitProPaywallView() }
         }
+    }
+
+    /// "Orbit Pro preview · sample data" with Unlock, floating over the demo's sample screen.
+    private var previewBar: some View {
+        HStack(spacing: OrbitSpacing.s) {
+            Image(systemName: "crown.fill")
+                .foregroundStyle(palette.accentText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Orbit Pro preview")
+                    .font(.orbitSubheadStrong)
+                    .foregroundStyle(palette.text1)
+                Text("Sample data. Nothing here reaches a PC.")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Unlock") {
+                OrbitHaptics.press()
+                showsPaywall = true
+            }
+            .buttonStyle(OrbitPrimaryButtonStyle(size: .compact, fullWidth: false))
+            .accessibilityHint("Shows Orbit Pro")
+        }
+        .padding(.horizontal, OrbitSpacing.m)
+        .padding(.vertical, OrbitSpacing.s)
+        .background(palette.surface2, in: RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
+        .padding(.horizontal, OrbitSpacing.m)
+        .padding(.bottom, OrbitSpacing.xs)
     }
 }
 
@@ -322,6 +359,16 @@ extension View { func orbitAppearance() -> some View { modifier(OrbitAppearanceM
 
 // MARK: - Orbit Pro Paywall & Legal Views (App Store Guideline 3.1.1 Compliant)
 
+/// A label whose icon is decoration: VoiceOver reads only the title.
+struct OrbitDecorativeIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.accessibilityHidden(true)
+            configuration.title
+        }
+    }
+}
+
 struct OrbitProPaywallView: View {
     @ObservedObject private var store = OrbitProStore.shared
     @Environment(\.dismiss) private var dismiss
@@ -353,62 +400,60 @@ struct OrbitProPaywallView: View {
                                 .foregroundStyle(palette.text2)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Label("Share Orbit Pro with up to 5 family members", systemImage: "person.2.fill")
+                                .font(.orbitFootnote.weight(.semibold))
+                                .foregroundStyle(palette.text2)
+                                .labelStyle(OrbitDecorativeIconLabelStyle())
                         }
 
+                        // Biggest features first, looks last. Matches the gates: Second Screen and Webcam (Play),
+                        // Electricity, Monthly summary and Sessions (PC tab), more than one PC, more than 6 buttons,
+                        // power widgets/controls/Siri/Watch complications, Pro themes and app icons.
                         VStack(alignment: .leading, spacing: 14) {
                             proFeatureRow(
-                                icon: "paintpalette.fill",
-                                tint: Color(red: 1.0, green: 0.22, blue: 0.70),
-                                title: "8 Exclusive Themes",
-                                subtitle: "Cyberpunk, Solar Gold, Crimson, Matrix, Arctic, Sakura, Titanium and Deep Field, in the app, widgets and the Live Activity."
+                                icon: "rectangle.on.rectangle",
+                                title: "Second Screen",
+                                subtitle: "Use your iPad, iPhone, Mac or Apple TV as an extra display for your PC, with touch on iPad and iPhone."
                             )
                             proFeatureRow(
-                                icon: "app.badge.checkmark",
-                                tint: Color(red: 0.99, green: 0.82, blue: 0.32),
-                                title: "5 Custom Home Screen App Icons",
-                                subtitle: "Switch your iPhone Home Screen icon between Neon, Gold, Crimson, Matrix, and Titanium."
-                            )
-                            proFeatureRow(
-                                icon: "power.circle.fill",
-                                tint: Color(red: 0.38, green: 0.96, blue: 0.68),
-                                title: "Interactive Power & Control Center Widgets",
-                                subtitle: "Power On (Wake-on-LAN), Sleep, and Shut Down directly from Home Screen, Control Center, and Siri."
-                            )
-                            proFeatureRow(
-                                icon: "chart.xyaxis.line",
-                                tint: accent,
-                                title: "Multi-PC Profiles & Session Graphs",
-                                subtitle: "Save unlimited PCs and inspect historical FPS, temperature, and power telemetry graphs."
-                            )
-                            proFeatureRow(
-                                icon: "square.grid.3x2.fill",
-                                tint: .pink,
-                                title: "Unlimited Buttons",
-                                subtitle: "Go past the 6 free buttons: up to 64 one-tap shortcuts, OBS controls and app launchers per PC."
+                                icon: "web.camera.fill",
+                                title: "iPhone as a Webcam",
+                                subtitle: "Use your iPhone or iPad camera in Zoom, Teams, Discord, OBS and browsers on your PC."
                             )
                             proFeatureRow(
                                 icon: "bolt.fill",
-                                tint: .yellow,
                                 title: "Electricity Cost",
                                 subtitle: "See what your PC costs to run each month, per day and per game, at your local electricity price."
                             )
                             proFeatureRow(
                                 icon: "calendar",
-                                tint: .orange,
                                 title: "Monthly Summary",
                                 subtitle: "Your month in games: play time, top games, records, temperatures and energy, ready to share."
                             )
                             proFeatureRow(
-                                icon: "web.camera.fill",
-                                tint: .green,
-                                title: "iPhone as a Webcam",
-                                subtitle: "Use your iPhone or iPad camera in Zoom, Teams, Discord, OBS and browsers on your PC."
+                                icon: "desktopcomputer",
+                                title: "All Your PCs",
+                                subtitle: "Save and switch between as many PCs as you like. The free version keeps one."
                             )
                             proFeatureRow(
-                                icon: "rectangle.on.rectangle",
-                                tint: .blue,
-                                title: "Second Screen",
-                                subtitle: "Use your iPad, iPhone, Mac or Apple TV as an extra display for your PC, with touch on iPad and iPhone."
+                                icon: "chart.xyaxis.line",
+                                title: "Session Graphs",
+                                subtitle: "Every gaming session recorded: FPS, temperatures and power over time."
+                            )
+                            proFeatureRow(
+                                icon: "square.grid.3x2.fill",
+                                title: "Unlimited Buttons",
+                                subtitle: "Go past the 6 free buttons: up to 64 one-tap shortcuts, OBS controls and app launchers per PC."
+                            )
+                            proFeatureRow(
+                                icon: "power.circle.fill",
+                                title: "Power from Widgets, Siri and Apple Watch",
+                                subtitle: "Wake, sleep and shut down from the Home Screen, Control Center, Siri and watch face complications."
+                            )
+                            proFeatureRow(
+                                icon: "paintpalette.fill",
+                                title: "8 Pro Themes and 5 App Icons",
+                                subtitle: "Cyberpunk, Solar Gold, Crimson, Matrix, Arctic, Sakura, Titanium and Deep Field, each with its own tinted look in the app, widgets and Live Activity, plus 5 Home Screen icons."
                             )
                         }
                         .padding(18)
@@ -509,9 +554,9 @@ struct OrbitProPaywallView: View {
         }
     }
 
-    private func proFeatureRow(icon: String, tint: Color, title: String, subtitle: String) -> some View {
+    private func proFeatureRow(icon: String, title: String, subtitle: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            OrbitIconBadge(systemName: icon, tint: tint, size: 36)
+            OrbitIconBadge(systemName: icon, tint: accent, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.orbitHeadline)
@@ -533,10 +578,26 @@ struct OrbitPrivacyPolicyView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("100% Local Network & Zero Tracking") {
+                Section("Your Network, No Tracking") {
                     Label("No Third-Party Analytics or Ads", systemImage: "hand.raised.fill")
                         .font(.subheadline.weight(.semibold))
-                    Text("Orbit communicates directly between your iPhone and your own Windows PC over your local network (LAN) using TLS 1.3 and SHA-256 certificate pinning. No telemetry, files, clipboard text, or personal data are ever uploaded to external servers.")
+                    Text("Orbit talks directly to your own Windows PC over your network, encrypted (TLS 1.3 with a pinned certificate). Readings, files, clipboard text and commands are never uploaded to Orbit or anyone else. No account, no analytics, no ads.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .orbitRow()
+                Section("Optional Notifications Relay") {
+                    Label("End-to-End Encrypted", systemImage: "bell.badge.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Text("If you turn on notifications, your PC sends alerts through the Orbit push relay (hosted on Cloudflare) to Apple's push service. Each alert is encrypted on your PC with a key only your devices and your PC hold, so the relay, Cloudflare and Apple can't read it. The relay keeps only your device's push token, a random channel ID and delivery times, and deletes them when you turn notifications off. Nothing is sent while notifications are off.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .orbitRow()
+                Section("Electricity Prices") {
+                    Label("Public Prices from Eurostat", systemImage: "bolt.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Text("For Electricity Cost, the Orbit PC Companion on your PC downloads public household electricity prices for its country from Eurostat. Only the country is part of the request. You can enter your own price instead.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -552,7 +613,7 @@ struct OrbitPrivacyPolicyView: View {
                 Section("Purchases & Family Sharing") {
                     Label("One-Time Non-Consumable Purchase", systemImage: "crown.fill")
                         .font(.subheadline.weight(.semibold))
-                    Text("Orbit Pro is a one-time purchase processed by Apple via StoreKit 2. You can restore your purchase on any iPhone or iPad signed in to your Apple Account using Restore Purchases.")
+                    Text("Orbit Pro is a one-time purchase processed by Apple via StoreKit 2. You can restore it on any iPhone, iPad, Mac or Apple TV signed in to your Apple Account with Restore Purchases, and share it with up to 5 family members through Family Sharing.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

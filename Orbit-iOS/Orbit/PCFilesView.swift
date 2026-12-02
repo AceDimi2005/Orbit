@@ -47,6 +47,9 @@ struct PCFilesView: View {
 
     private var locations: some View {
         List {
+            Section { OrbitTipSequence(tips: [FilesTip()]) }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             if let message = store.message {
                 Section {
                     PCFilesMessageRow(message: message) { store.message = nil }

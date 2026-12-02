@@ -80,7 +80,7 @@ enum PCReadingTile: String, CaseIterable, Identifiable, Codable {
         case .powerDraw: return "Power draw"
         case .fans: return "Fans"
         case .storage: return "Storage"
-        case .vram: return "Video memory"
+        case .vram: return "VRAM"
         case .network: return "Network"
         case .diskActivity: return "Disk activity"
         case .coolant: return "Coolant"

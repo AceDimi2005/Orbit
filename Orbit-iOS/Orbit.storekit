@@ -10,12 +10,12 @@
       "internalID" : "ORBIT_PRO_LIFETIME_01",
       "localizations" : [
         {
-          "description" : "Deblochează toate cele 11 teme vizuale, 5 pictograme exclusive pentru Home Screen, profiluri multiple de PC, widgeturi de Power și grafice avansate.",
+          "description" : "Second Screen, webcam, costul energiei, rezumat lunar, mai multe PC-uri, 8 teme Pro (15 în total) și 5 pictograme.",
           "displayName" : "Orbit Pro (Lifetime)",
           "locale" : "ro"
         },
         {
-          "description" : "Unlock all 11 visual themes, 5 custom Home Screen app icons, unlimited PC profiles, interactive power widgets, and session telemetry graphs.",
+          "description" : "Second Screen, webcam, electricity cost, monthly summary, more PCs, 8 Pro themes (15 in all) and 5 app icons.",
           "displayName" : "Orbit Pro (Lifetime)",
           "locale" : "en_US"
         }

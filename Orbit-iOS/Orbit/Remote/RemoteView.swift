@@ -61,6 +61,9 @@ struct RemoteView: View {
             RemoteModeSwitcher(selection: modeBinding, gutter: gutter)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
+            OrbitTipSequence(tips: [RemoteModesTip()])
+                .padding(.horizontal, gutter)
+                .padding(.bottom, 8)
             if isOffline && mode.needsOnlinePC {
                 offlineLine
                     .padding(.horizontal, gutter)

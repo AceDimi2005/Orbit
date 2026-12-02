@@ -37,6 +37,14 @@ struct PCHeader: View {
                         Button("Manage PCs…", systemImage: "list.bullet", action: onManagePCs)
                     }
                 }
+                if vm.isDemoMode {
+                    Section {
+                        Button("Exit demo", systemImage: "xmark.circle") {
+                            OrbitHaptics.selection()
+                            vm.setDemoMode(false)
+                        }
+                    }
+                }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(name)

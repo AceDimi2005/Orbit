@@ -64,8 +64,9 @@ struct PCMetrics: Codable {
     static var demo: PCMetrics {
         var m = PCMetrics()
         m.hostname = "Preview PC"
-        m.cpuName = "Example 8-core processor"
-        m.gpuName = "Example graphics card"
+        // The same parts as the demo's Hardware page (`fetchSpecs`) and the Apple TV demo.
+        m.cpuName = "AMD Ryzen 7 7800X3D"
+        m.gpuName = "NVIDIA GeForce RTX 4080 SUPER"
         m.isOnline = true
         m.agentVersion = "4.0.0 · preview"; m.sensorSource = "Simulated preview"
         m.sensorStatus = "Simulated temperature readings"; m.gpuSource = "Simulated preview"; m.networkInterface = "Example Ethernet"
@@ -75,7 +76,7 @@ struct PCMetrics: Codable {
         m.diskReadMBps = 42.6; m.diskWriteMBps = 12.8
         m.networkUploadMBps = 0.84; m.networkDownloadMBps = 8.6
         m.gpuPowerWatts = 110; m.ramUsedGB = 12.4; m.ramTotalGB = 32
-        m.vramUsedGB = 4; m.vramTotalGB = 12; m.ssdUsedTB = 0.68; m.ssdTotalTB = 1.82
+        m.vramUsedGB = 4; m.vramTotalGB = 16; m.ssdUsedTB = 0.68; m.ssdTotalTB = 1.82
         m.uptimeSeconds = 10200; m.volume = 40
         m.activeGame = "Neon Drift"; m.fps = 118; m.fpsSource = "Simulated preview"
         return m
@@ -533,13 +534,9 @@ final class OrbitViewModel: ObservableObject {
     var isConfigured: Bool { !cleanHost().isEmpty && !apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...65535).contains(agentPort) }
     init() {
         showOnboarding = !hasCompletedOnboarding
-        if savedPCs.isEmpty && isConfigured {
-            let profile = SavedPC(name: "My PC", address: cleanHost(), agentPort: agentPort, securePort: securePort,
-                                  certificateFingerprint: certificateFingerprint, macAddress: pcMAC,
-                                  subnetMask: subnetMask, broadcastAddress: wolTargetIP, wolPort: wolPort, autoCalcBroadcast: autoCalcBroadcast)
-            selectedPCID = profile.id; UserDefaults.standard.set(profile.id, forKey: "selectedPCID")
-            savedPCs = [profile]; PCProfileStore.save(savedPCs); PCProfileStore.saveToken(apiToken, for: profile.id)
-        }
+        // No profile is made from loose connection settings here any more: they may be an untested draft (older
+        // versions saved the manual setup fields on every keystroke). A connection that really answers is saved by
+        // `refreshMetrics` (`saveCurrentConnection`) the first time it does.
         loadOverrides()
         loadDashboardConfiguration()
         activitySubscription = activity.$isActive.sink { [weak self] value in
@@ -803,7 +800,11 @@ final class OrbitViewModel: ObservableObject {
         } else { Task { await refreshMetrics() } }
     }
     func connect() async {
-        if isDemoMode { setDemoMode(false) }
+        // Demo mode stays on until a PC is paired (`selectPC`) or the user exits it: Retry on the sample PC wakes it.
+        if isDemoMode {
+            if metrics.isOnline { await refreshMetrics() } else { await wakePC() }
+            return
+        }
         hasSynced = false; lastSpecsAttempt = .distantPast
         let version = generation
         // Wait for an existing poll so “Test connection” reports its real result.
@@ -1191,7 +1192,11 @@ final class OrbitViewModel: ObservableObject {
     }
     func wakePC() async {
         guard !isWakingUp else { return }
-        if isDemoMode { metrics = .demo; statusLog = "Preview • simulated wake"; return }
+        if isDemoMode {
+            metrics = .demo; powerCountdown.set(nil); statusLog = "Preview • simulated wake"
+            history = MetricHistory(); for _ in 0..<12 { applyDemoJitter() }
+            return
+        }
         guard (1...65535).contains(wolPort) else { statusLog = "Wake port must be between 1 and 65535."; return }
         isWakingUp = true; defer { isWakingUp = false }
         let version = generation
@@ -1339,8 +1344,8 @@ final class OrbitViewModel: ObservableObject {
             do { _ = try await request("/api/sunshine/launch", method: "POST", query: [URLQueryItem(name: "app", value: game.title)]) }
             catch { if generation == version { statusLog = "Could not launch: \(error.localizedDescription)" }; return }
         }
-        guard version == generation, !Task.isCancelled else { return }
-        if autoOpenMoonlight { openNativeMoonlight() }
+        // Streaming is built into Orbit now: the old "Open Moonlight after Launch on PC" setting is gone from
+        // Settings, so a value left on from an older version no longer sends people to the Moonlight app.
     }
     func openDesktopPreview() { isShowingStreamView = true }
     func openNativeMoonlight() {
@@ -1351,7 +1356,8 @@ final class OrbitViewModel: ObservableObject {
     }
     func startLiveScreenFeed() {
         stopScreenFeed(); streamError = nil
-        guard !isDemoMode else { streamError = "Desktop preview is unavailable in demo mode."; return }
+        // Demo: one sample frame of a Windows desktop, so the preview shows what it looks like.
+        guard !isDemoMode else { liveFrameImage = OrbitDemoFrame.desktop(); return }
         do {
             guard hasSecureConnection else { throw Self.unpinnedConnectionError }
             let client = try companionClient(); secureStreamClient = client

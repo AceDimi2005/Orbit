@@ -308,8 +308,8 @@ struct SmartLaunchOverlay: View {
     }
 }
 
-/// Desktop preview: JPEG frames from the agent's `/ws/stream` socket. Game video with
-/// audio and controller input stays in Moonlight; this is for a quick look at the desktop.
+/// Desktop preview: JPEG frames from the agent's `/ws/stream` socket, for a quick look at the desktop. Games with
+/// sound and controls use Stream (built into Orbit). In demo mode it shows one sample frame.
 struct MoonlightStreamView: View {
     @ObservedObject var vm: OrbitViewModel
     @Environment(\.orbitTheme) private var theme
@@ -323,7 +323,7 @@ struct MoonlightStreamView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityLabel("Live desktop of \(vm.selectedPCName)")
+                        .accessibilityLabel(vm.isDemoMode ? "Sample desktop of the demo PC" : "Live desktop of \(vm.selectedPCName)")
                 } else if let error = vm.streamError {
                     OrbitEmptyState(icon: "exclamationmark.triangle", title: "Preview interrupted", message: error, tint: .orange,
                                     actionTitle: "Retry") { vm.startLiveScreenFeed() }
@@ -342,7 +342,8 @@ struct MoonlightStreamView: View {
                         .orbitToolbarIcon()
                 }
                 ToolbarItem(placement: .bottomBar) {
-                    Text("Snapshots only, no audio. For games open Moonlight.")
+                    Text(vm.isDemoMode ? "Demo · a sample frame. With your PC, this shows its screen live."
+                         : "Snapshots only, no sound. To play, use Stream on the Play tab.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -356,283 +357,7 @@ struct MoonlightStreamView: View {
 
 // MARK: - First-run setup
 
-struct OnboardingView: View {
-    @ObservedObject var vm: OrbitViewModel
-    @State private var page = 0
-    @State private var showsDiscovery = false
-    @State private var isTesting = false
-    @State private var connectionPassed = false
-    @State private var didTest = false
-    @FocusState private var focusedField: Bool
-    @Environment(\.orbitTheme) private var theme
-
-    private let introPages: [(icon: String, title: String, text: String, tint: Color)] = [
-        ("gauge.with.dots.needle.67percent", "Your PC,\nwithin reach.", "Live CPU, GPU, memory, power and FPS telemetry on iPhone, iPad, Apple Watch, Apple TV and the Dynamic Island.", OrbitTheme.noir.accent),
-        ("computermouse.fill", "Control the whole desk.", "Trackpad, keyboard, media keys, per-app audio mixer, file transfers and a remote task manager.", OrbitTheme.noir.accent),
-        ("lock.shield.fill", "Private by design.", "Everything stays on your local network. Pairing uses a one-time 6-digit code, TLS 1.3 and certificate pinning. No cloud, no accounts.", OrbitTheme.noir.accent)
-    ]
-
-    private var lastIntroPage: Int { introPages.count - 1 }
-    private var setupPage: Int { introPages.count }
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                OrbitAmbientBackground(isOnline: true)
-                VStack(spacing: 0) {
-                    TabView(selection: $page) {
-                        ForEach(Array(introPages.enumerated()), id: \.offset) { index, item in
-                            introPage(item)
-                                .tag(index)
-                        }
-                        setupStep
-                            .tag(setupPage)
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .animation(.snappy, value: page)
-
-                    footer
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 16)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if page < setupPage {
-                        Button("Skip") { withAnimation(.snappy) { page = setupPage } }
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if vm.hasCompletedOnboarding {
-                        Button("Close") { vm.showOnboarding = false }
-                    }
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { focusedField = false }
-                }
-            }
-        }
-        .sheet(isPresented: $showsDiscovery) {
-            PCDiscoveryView(vm: vm) {
-                connectionPassed = vm.metrics.isOnline && !vm.isDemoMode; didTest = true
-            }
-        }
-        .orbitAppearance()
-        .preferredColorScheme(.dark)
-    }
-
-    private func introPage(_ item: (icon: String, title: String, text: String, tint: Color)) -> some View {
-        VStack(spacing: 26) {
-            Spacer(minLength: 10)
-            ZStack {
-                Circle()
-                    .fill(item.tint.opacity(0.12))
-                    .frame(width: 180, height: 180)
-                    .blur(radius: 10)
-                Circle()
-                    .strokeBorder(LinearGradient(colors: [item.tint, item.tint.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5)
-                    .frame(width: 150, height: 150)
-                Image(systemName: item.icon)
-                    .font(.system(size: 60, weight: .medium))
-                    .foregroundStyle(LinearGradient(colors: [.white, item.tint], startPoint: .top, endPoint: .bottom))
-            }
-            VStack(spacing: 12) {
-                Text(item.title)
-                    .font(.system(size: 34, weight: .bold))
-                    .multilineTextAlignment(.center)
-                Text(item.text)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-            }
-            Spacer(minLength: 10)
-        }
-        .padding(.horizontal, 28)
-    }
-
-    private var footer: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 6) {
-                ForEach(0...setupPage, id: \.self) { index in
-                    Capsule()
-                        .fill(index == page ? theme.accent : .white.opacity(0.2))
-                        .frame(width: index == page ? 22 : 7, height: 7)
-                        .animation(.snappy, value: page)
-                }
-            }
-            if page < setupPage {
-                Button {
-                    OrbitHaptics.selection()
-                    withAnimation(.snappy) { page = min(setupPage, page + 1) }
-                } label: {
-                    HStack {
-                        Text(page == lastIntroPage ? "Set up my PC" : "Continue")
-                        Image(systemName: "arrow.right")
-                    }
-                }
-                .buttonStyle(OrbitProminentButtonStyle(colors: theme.heroGradientColors))
-                .frame(maxWidth: 420)
-            }
-        }
-    }
-
-    private var setupStep: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 14) {
-                    OrbitMark(size: 56)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Connect your PC")
-                            .font(.system(size: 26, weight: .bold))
-                        Text("Two steps, about a minute.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                connectionForm
-                VStack(spacing: 10) {
-                    Button {
-                        focusedField = false
-                        OrbitHaptics.success()
-                        vm.hasCompletedOnboarding = true
-                        vm.showOnboarding = false
-                    } label: {
-                        HStack { Text("Continue to Orbit"); Spacer(); Image(systemName: "arrow.right") }
-                            .padding(.horizontal, 4)
-                    }
-                    .buttonStyle(OrbitProminentButtonStyle(colors: theme.heroGradientColors))
-                    .disabled(!connectionPassed || !vm.metrics.isOnline)
-                    .opacity(!connectionPassed || !vm.metrics.isOnline ? 0.5 : 1)
-
-                    Button("Try Demo Mode") {
-                        focusedField = false
-                        vm.setDemoMode(true)
-                        vm.hasCompletedOnboarding = true
-                        vm.showOnboarding = false
-                    }
-                    .buttonStyle(OrbitGlassButtonStyle(tint: theme.accent, cornerRadius: 16))
-                }
-            }
-            .frame(maxWidth: 520)
-            .padding(24)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-    }
-
-    private var connectionForm: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                stepLabel(1, "Install on your Windows PC", tint: theme.accent)
-                Text("Download Orbit PC Companion on your Windows PC and run install_orbit.bat. It lives in the system tray.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    ShareLink(
-                        item: URL(string: "https://github.com/AceDimi2005/Orbit")!,
-                        subject: Text("Orbit PC Companion for Windows"),
-                        message: Text("Download the Orbit PC Companion for Windows: https://github.com/AceDimi2005/Orbit (Direct ZIP: https://github.com/AceDimi2005/Orbit/raw/main/Orbit-Windows-Agent.zip)")
-                    ) {
-                        Label("Send Link to PC", systemImage: "square.and.arrow.up")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OrbitGlassButtonStyle(tint: theme.accent, cornerRadius: 12))
-
-                    Link(destination: URL(string: "https://github.com/AceDimi2005/Orbit")!) {
-                        Label("GitHub Page", systemImage: "arrow.up.right.square")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OrbitGlassButtonStyle(tint: .white, cornerRadius: 12))
-                }
-            }
-
-            Divider().overlay(.white.opacity(0.12))
-
-            stepLabel(2, "Pair with the 6-digit code", tint: theme.accent)
-            Text("Keep Orbit Companion running on Windows, then tap Find my PC. The code appears on your PC screen.")
-                .font(.caption).foregroundStyle(.secondary)
-
-            Button {
-                OrbitHaptics.press()
-                showsDiscovery = true
-            } label: {
-                Label("Find my PC", systemImage: "dot.radiowaves.left.and.right")
-            }
-            .buttonStyle(OrbitProminentButtonStyle(colors: theme.heroGradientColors))
-
-            if connectionPassed {
-                Label("Paired securely · \(vm.selectedPCName)", systemImage: "checkmark.shield.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.mint)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            DisclosureGroup("Manual Setup") {
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField("PC IP (e.g. 192.168.1.100)", text: $vm.pcIP)
-                        .keyboardType(.asciiCapable)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedField)
-                        .padding(11).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                        .onChange(of: vm.pcIP) { _, _ in connectionPassed = false; didTest = false; vm.recalculateBroadcastIfNeeded() }
-
-                    SecureField("Pairing Token", text: $vm.apiToken)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedField)
-                        .padding(11).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                        .onChange(of: vm.apiToken) { _, _ in connectionPassed = false; didTest = false }
-
-                    TextField("Certificate SHA-256", text: $vm.certificateFingerprint, axis: .vertical)
-                        .font(.caption.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedField)
-                        .lineLimit(2...3).padding(11).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                        .onChange(of: vm.certificateFingerprint) { _, _ in connectionPassed = false; didTest = false }
-
-                    Button {
-                        focusedField = false
-                        isTesting = true
-                        Task {
-                            await vm.connect()
-                            connectionPassed = vm.metrics.isOnline && !vm.isDemoMode
-                            didTest = true
-                            isTesting = false
-                            if connectionPassed { OrbitHaptics.success() } else { OrbitHaptics.error() }
-                        }
-                    } label: {
-                        HStack {
-                            if isTesting { ProgressView().tint(theme.accent) }
-                            Label(isTesting ? "Testing…" : "Test Connection", systemImage: "network")
-                            Spacer()
-                            if connectionPassed { Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint) }
-                        }
-                        .font(.subheadline.weight(.semibold)).padding(.vertical, 4)
-                    }
-                    .disabled(isTesting || !vm.isConfigured || !vm.hasSecureConnection)
-                }
-                .padding(.top, 8)
-            }
-            .font(.subheadline)
-        }
-        .padding(18)
-        .liquidGlass(tint: theme.accent, elevated: true)
-        .animation(.snappy, value: connectionPassed)
-    }
-
-    private func stepLabel(_ number: Int, _ title: String, tint: Color) -> some View {
-        HStack(spacing: 10) {
-            Text("\(number)")
-                .font(.system(size: 12, weight: .heavy))
-                .foregroundStyle(.black.opacity(0.85))
-                .frame(width: 22, height: 22)
-                .background(tint, in: Circle())
-            Text(title)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(tint)
-        }
-    }
-}
+// OnboardingView lives in Orbit/Onboarding/OnboardingView.swift.
 
 // MARK: - Hardware inventory
 

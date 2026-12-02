@@ -3,6 +3,8 @@ import SwiftUI
 struct TaskManagerView: View {
     @ObservedObject var vm: OrbitViewModel
     @State private var search = ""
+    /// Process IDs are details for people who want them; rows show the status only unless this is on.
+    @AppStorage("orbit.tasks.showsPIDs") private var showsPIDs = false
     @State private var sortOrder: ProcessSortOrder = .memory
     @State private var selectedProcess: PCProcess?
     @ObservedObject private var featureStore = OrbitFeatureStore.shared
@@ -44,6 +46,9 @@ struct TaskManagerView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: sortOrder) { _, _ in OrbitHaptics.selection() }
+                Toggle("Show process IDs", isOn: $showsPIDs)
+                    .font(.orbitSubhead)
+                    .foregroundStyle(palette.text1)
             } header: {
                 PCSubpageHeader("Sort by")
             } footer: {
@@ -238,7 +243,7 @@ struct TaskManagerView: View {
                     .font(.orbitFootnote.monospacedDigit())
                     .foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: "PID \(process.pid) · \(process.status)")
+                Text(verbatim: showsPIDs ? "PID \(process.pid) · \(process.status)" : process.status)
                     .font(.orbitFootnote)
                     .foregroundStyle(palette.text3)
                     .lineLimit(1)

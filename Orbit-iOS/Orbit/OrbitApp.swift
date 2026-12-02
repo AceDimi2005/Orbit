@@ -19,6 +19,7 @@ struct OrbitApp: App {
         OrbitShortcutsParameters.start()
         OrbitBackgroundRefresh.register()
         Self.migrateDefaultTheme()
+        OrbitTips.configure()
     }
 
     /// Ocean used to be the implicit default theme. Installs that never picked another theme

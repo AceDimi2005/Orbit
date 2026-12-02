@@ -358,7 +358,7 @@ private enum DeckPresets {
         DeckPreset("power-shutdown", "Shut down", detail: "Asks before running", title: "Shut down PC", symbol: "power", color: "#FF453A", action: .system("shutdown"))
     ]
     static let custom: [DeckPreset] = [
-        DeckPreset("custom-hotkey", "Custom shortcut", detail: "Any key with Ctrl, Shift, Alt or Win", title: "Shortcut", symbol: "command", color: "#64D2FF", action: .hotkey([])),
+        DeckPreset("custom-hotkey", "Custom shortcut", detail: "Any key with Ctrl, Shift, Alt or Win", title: "Shortcut", symbol: "keyboard", color: "#64D2FF", action: .hotkey([])),
         DeckPreset("open-url", "Open a link", detail: "Websites and steam://, spotify:, discord:// links", title: "Open link", symbol: "globe", color: "#0A84FF", action: OrbitDeckAction(.openURL("https://"))),
         DeckPreset("launch-app", "Open an app", detail: "Any app from the PC's Start menu", title: "Open app", symbol: "square.grid.2x2.fill", color: "#5E5CE6", action: OrbitDeckAction(.launch(appID: ""))),
         DeckPreset("type-text", "Type text", detail: "Types a phrase as if you typed it", symbol: "keyboard", color: "#66D4CF", action: OrbitDeckAction(.text(""))),

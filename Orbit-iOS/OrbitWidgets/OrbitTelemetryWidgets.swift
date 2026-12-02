@@ -41,7 +41,7 @@ struct OrbitPanelWidgetIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Widget Appearance & PC"
     static var description = IntentDescription("Choose a paired PC and visual theme.")
     @Parameter(title: "PC") var pc: OrbitWidgetPC?
-    @Parameter(title: "Theme", default: .noir) var theme: OrbitWidgetTheme
+    @Parameter(title: "Theme", default: .noir, optionsProvider: OrbitWidgetThemeOptions()) var theme: OrbitWidgetTheme
     @Parameter(title: "Use one accent colour", default: false) var monochrome: Bool
     static var parameterSummary: some ParameterSummary {
         Summary("\(\.$pc)") { \.$theme; \.$monochrome }
@@ -54,7 +54,7 @@ struct OrbitPCWidgetIntent: WidgetConfigurationIntent {
     static var description = IntentDescription("Choose a paired PC and the specific hardware metric to display.")
     @Parameter(title: "PC") var pc: OrbitWidgetPC?
     @Parameter(title: "Metric", default: .cpuUsage) var metric: OrbitWidgetMetric
-    @Parameter(title: "Theme", default: .noir) var theme: OrbitWidgetTheme
+    @Parameter(title: "Theme", default: .noir, optionsProvider: OrbitWidgetThemeOptions()) var theme: OrbitWidgetTheme
     @Parameter(title: "Use one accent colour", default: false) var monochrome: Bool
     static var parameterSummary: some ParameterSummary {
         Summary("\(\.$pc) · \(\.$metric)") { \.$theme; \.$monochrome }
@@ -72,10 +72,31 @@ enum OrbitWidgetTheme: String, AppEnum {
         .matrix: "Matrix (Pro)", .arctic: "Arctic (Pro)", .sakura: "Sakura (Pro)",
         .titanium: "Titanium (Pro)", .deepField: "Deep Field (Pro)"
     ]
+    /// The eight Orbit Pro themes (the same split as the app's `OrbitTheme.isPro`).
+    var isPro: Bool {
+        switch self {
+        case .noir, .ocean, .aurora, .violet, .ember, .graphite, .signal: false
+        case .cyberpunk, .solarGold, .crimson, .matrix, .arctic, .sakura, .titanium, .deepField: true
+        }
+    }
+
     /// The theme the widget draws with: "Orbit" (the default, `noir`) follows the app's theme; any other choice
-    /// pins this widget to that accent. Shared/OrbitDesignSystem.swift has the accent table.
-    var paletteTheme: String? { self == .noir ? nil : rawValue }
-    var accent: Color { OrbitThemeAccent.forTheme(rawValue).darkColor }
+    /// pins this widget to that accent. A Pro theme picked without Orbit Pro (or after a refund) follows the app's
+    /// theme instead. Shared/OrbitDesignSystem.swift has the accent table.
+    var paletteTheme: String? {
+        if self == .noir || (isPro && !OrbitProEntitlement.cachedIsUnlocked) { return nil }
+        return rawValue
+    }
+    var accent: Color { OrbitThemeAccent.forTheme(paletteTheme ?? OrbitSharedAppearance.theme).darkColor }
+}
+
+/// The widget theme picker: free themes for everyone, the Pro themes only once Orbit Pro is unlocked.
+struct OrbitWidgetThemeOptions: DynamicOptionsProvider {
+    func results() async throws -> [OrbitWidgetTheme] {
+        let unlocked = OrbitProEntitlement.cachedIsUnlocked
+        return OrbitWidgetTheme.allCases.filter { unlocked || !$0.isPro }
+    }
+    func defaultResult() async -> OrbitWidgetTheme? { .noir }
 }
 
 enum OrbitWidgetMetric: String, AppEnum {

@@ -409,6 +409,7 @@ struct DeckView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     if isEmbedded { statusLine } else { headerCard }
+                    OrbitTipSequence(tips: [DeckTip()])
                     notices
                     content
                     footer
@@ -636,7 +637,7 @@ struct DeckView: View {
                 if !proStore.isProUnlocked {
                     Text("Free: \(OrbitDeckLimits.freeButtons) buttons. Orbit Pro: up to \(OrbitDeckLimits.maxButtons).")
                 }
-                Text("Add the Buttons widget or the Orbit Button control (iOS 18) to run them without opening Orbit.")
+                Text("Add the Buttons widget or the Orbit Button control to run them without opening Orbit.")
             }
             .font(.caption)
             .foregroundStyle(.secondary)

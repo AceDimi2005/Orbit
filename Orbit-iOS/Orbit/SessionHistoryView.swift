@@ -131,6 +131,58 @@ private enum OrbitHistoryMetric: String, CaseIterable, Identifiable {
     }
 }
 
+/// Demo mode's sessions: two sample games with readings, so the Orbit Pro preview shows real-looking graphs.
+private enum OrbitHistoryDemo {
+    static let idPrefix = "demo-"
+
+    private static let sessions: [(id: String, name: String, process: String, hoursAgo: Double, minutes: Double, fps: Double)] = [
+        ("demo-1", "Neon Drift", "NeonDrift.exe", 3, 74, 118),
+        ("demo-2", "Skyline Tactics", "SkylineTactics.exe", 27, 132, 96)
+    ]
+
+    private static func sessionJSON(_ item: (id: String, name: String, process: String, hoursAgo: Double, minutes: Double, fps: Double),
+                                    now: Date) -> [String: Any] {
+        let start = now.timeIntervalSince1970 - item.hoursAgo * 3600
+        let duration = item.minutes * 60
+        func stat(_ average: Double, _ peak: Double) -> [String: Any] { ["average": average, "peak": peak, "count": Int(duration / 5)] }
+        return ["id": item.id, "name": item.name, "gameProcess": item.process, "kind": "auto", "status": "completed",
+                "startedAt": start, "endedAt": start + duration, "durationSeconds": duration, "sampleCount": Int(duration / 5),
+                "statistics": ["fps": stat(item.fps, item.fps + 26), "cpuUsage": stat(34, 61), "gpuUsage": stat(88, 99),
+                               "cpuTemp": stat(62, 71), "gpuTemp": stat(66, 74), "cpuPowerWatts": stat(64, 92),
+                               "gpuPowerWatts": stat(238, 291), "ramUsedGB": stat(14.2, 16.8), "vramUsedGB": stat(9.6, 11.4)]]
+    }
+
+    static func list(now: Date = Date()) -> OrbitHistoryList? {
+        let json: [String: Any] = ["sessions": sessions.map { sessionJSON($0, now: now) }]
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(OrbitHistoryList.self, from: data)
+    }
+
+    static func detail(for session: OrbitHistorySession, now: Date = Date()) -> OrbitHistoryDetail? {
+        guard let item = sessions.first(where: { $0.id == session.id }) else { return nil }
+        var samples: [[String: Any]] = []
+        let start = now.timeIntervalSince1970 - item.hoursAgo * 3600
+        let count = 90
+        let step = item.minutes * 60 / Double(count)
+        for index in 0..<count {
+            let t = Double(index)
+            let wave = sin(t / 7) * 0.5 + sin(t / 3.1) * 0.25
+            samples.append(["timestamp": start + t * step, "segment": 0, "telemetryAvailable": true,
+                            "fps": (item.fps + wave * 14).rounded(), "cpuUsage": (34 + wave * 12).rounded(),
+                            "gpuUsage": min(99, (88 + wave * 8).rounded()), "cpuTemp": (62 + wave * 5).rounded(),
+                            "gpuTemp": (66 + wave * 5).rounded(), "cpuPowerWatts": (64 + wave * 18).rounded(),
+                            "gpuPowerWatts": (238 + wave * 40).rounded(), "ramUsedGB": 14.2 + wave, "vramUsedGB": 9.6 + wave,
+                            "networkDownloadMBps": 0.4 + abs(wave), "networkUploadMBps": 0.1])
+        }
+        let kWh = (item.minutes / 60) * 0.36
+        let json: [String: Any] = ["session": sessionJSON(item, now: now), "samples": samples, "downsampled": true,
+                                   "sampleIntervalSeconds": 5,
+                                   "energy": ["kWh": kWh, "cost": kWh * 1.3, "currency": "RON", "coverage": 1]]
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(OrbitHistoryDetail.self, from: data)
+    }
+}
+
 private struct OrbitHistoryStartBody: Encodable { let name: String? }
 private struct OrbitHistoryEmptyBody: Encodable {}
 private struct OrbitHistoryStopResponse: Decodable { let session: OrbitHistorySession? }
@@ -327,7 +379,7 @@ struct SessionHistoryView: View {
 
     @MainActor private func load() async {
         guard !isLoading else { return }
-        guard !vm.isDemoMode else { history = nil; error = nil; return }
+        guard !vm.isDemoMode else { history = OrbitHistoryDemo.list(); historyConnection = vm.connectionID; error = nil; return }
         let connection = vm.connectionID
         isLoading = true
         defer { if connection == vm.connectionID { isLoading = false } }
@@ -406,7 +458,9 @@ private struct OrbitHistoryDetailView: View {
         _originConnection = State(initialValue: originConnection)
     }
 
-    private var samePC: Bool { originConnection == vm.connectionID && !vm.isDemoMode }
+    private var samePC: Bool {
+        originConnection == vm.connectionID && vm.isDemoMode == session.id.hasPrefix(OrbitHistoryDemo.idPrefix)
+    }
     private var currentSession: OrbitHistorySession { detail?.session ?? session }
     private var chartPoints: [OrbitHistoryChartPoint] {
         var points: [OrbitHistoryChartPoint] = []
@@ -623,6 +677,10 @@ private struct OrbitHistoryDetailView: View {
 
     @MainActor private func load() async {
         guard samePC, !isLoading else { return }
+        if vm.isDemoMode {
+            detail = OrbitHistoryDemo.detail(for: session); error = nil
+            return
+        }
         isLoading = true
         defer { isLoading = false }
         do {

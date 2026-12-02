@@ -105,7 +105,7 @@ struct SettingsView: View {
             Button { showsPaywall = true } label: {
                 OrbitListRow(String(localized: "Orbit Pro"), systemImage: "crown.fill",
                              subtitle: pro.isProUnlocked ? String(localized: "Unlocked on all your devices")
-                                : String(localized: "Pro themes and icons, more PCs, graphs and power widgets"),
+                                : String(localized: "Second Screen, Webcam, Electricity Cost, Monthly Summary and more PCs"),
                              value: pro.isProUnlocked ? nil : pro.displayPrice,
                              numericValue: true, glyphStyle: .pro)
             }
@@ -148,7 +148,7 @@ struct SettingsView: View {
             OrbitSettingsHeader(String(localized: "PCs"))
         } footer: {
             if vm.isDemoMode {
-                Text("The demo shows a sample PC. Turn it off in General.")
+                Text("The demo shows a sample PC until you pair yours. To leave it, choose Exit demo in the PC name's menu on the PC tab, or turn it off in General.")
             } else if !vm.canAddNewPC {
                 Text("The free version keeps one PC. Orbit Pro saves as many as you like.")
             }
@@ -177,7 +177,6 @@ struct SettingsView: View {
     private var addPCRow: some View {
         Menu {
             Button("Find a PC nearby", systemImage: "dot.radiowaves.left.and.right") {
-                if vm.isDemoMode { vm.setDemoMode(false) }
                 showsDiscovery = true
             }
             Button("Enter its address", systemImage: "keyboard") {
@@ -203,12 +202,10 @@ struct SettingsView: View {
                 OrbitListRow(String(localized: "Stream quality"), systemImage: "play.rectangle", value: streamSummary, glyphStyle: .settings)
             }
             .orbitSettingsRow()
-            OrbitSettingsToggleRow(title: String(localized: "Open Moonlight after Launch on PC"), systemImage: "arrow.up.forward.app",
-                                   isOn: $vm.autoOpenMoonlight)
         } header: {
             OrbitSettingsHeader(String(localized: "Streaming"))
         } footer: {
-            Text("For PCs with an older PC Companion: after Launch on PC, Orbit opens the Moonlight app to stream.")
+            Text("Streaming is built into Orbit: resolution, frame rate and bitrate for every stream from this device.")
         }
         .orbitRow()
     }

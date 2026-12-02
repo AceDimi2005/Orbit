@@ -23,7 +23,7 @@ struct WidgetHelpView: View {
             .orbitRow()
 
             Section {
-                widgetRow("Control Center", detail: "Open Control Center, tap +, then Add a Control, and search for Orbit: Power On, Sleep, Shut Down and the Orbit Button (iOS 18).", icon: "switch.2")
+                widgetRow("Control Center", detail: "Open Control Center, tap +, then Add a Control, and search for Orbit: Power On, Sleep, Shut Down and the Orbit Button.", icon: "switch.2")
                 widgetRow("Siri", detail: "\"Power on my PC with Orbit\", \"Lock my PC with Orbit\" or \"How is my PC doing in Orbit\".", icon: "mic")
             } header: {
                 OrbitSettingsHeader(String(localized: "Control Center & Siri"))

@@ -18,22 +18,43 @@ struct DiscoveredOrbitPC: Identifiable, Equatable {
 final class OrbitPCDiscovery: NSObject, ObservableObject, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
     @Published private(set) var computers: [DiscoveredOrbitPC] = []
     @Published private(set) var message = "Searching your local network…"
-    private let browser = NetServiceBrowser()
+    /// Nothing answered within `timeout` (or the search could not start): the "No PC found" state.
+    @Published private(set) var timedOut = false
+    /// The search itself failed, usually because Local Network access is off.
+    @Published private(set) var searchFailed = false
+    /// How long to look before showing "No PC found". A PC that answers later still appears.
+    static let timeout: Duration = .seconds(12)
+    private var browser = NetServiceBrowser()
     private var services: [NetService] = []
     private var resolved: [String: DiscoveredOrbitPC] = [:]
     private var running = false
+    private var timeoutTask: Task<Void, Never>?
 
     func start() {
         guard !running else { return }
-        running = true; computers = []; resolved = [:]
+        running = true; computers = []; resolved = [:]; timedOut = false; searchFailed = false
         message = "Searching your local network…"
+        // A fresh browser each time, so Search again really starts over.
+        browser = NetServiceBrowser()
         browser.delegate = self
         browser.searchForServices(ofType: "_orbit._tcp.", inDomain: "local.")
+        timeoutTask?.cancel()
+        timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.timeout)
+            guard !Task.isCancelled, let self, self.running, self.computers.isEmpty else { return }
+            self.timedOut = true
+        }
     }
     func stop() {
-        running = false; browser.stop()
+        running = false; browser.stop(); browser.delegate = nil
+        timeoutTask?.cancel(); timeoutTask = nil
         for service in services { service.stop(); service.delegate = nil }
         services = []
+    }
+    /// Search again: forget what was seen and browse from scratch.
+    func restart() {
+        stop()
+        start()
     }
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
         guard running else { return }
@@ -45,7 +66,8 @@ final class OrbitPCDiscovery: NSObject, ObservableObject, @preconcurrency NetSer
         publish()
     }
     func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
-        message = "Discovery is unavailable. Allow Local Network access for Orbit in iPhone Settings, then try again. You can also use manual setup."
+        message = "Orbit can't search your network. Turn on Local Network access for Orbit in Settings, then search again."
+        searchFailed = true; timedOut = true
     }
     func netServiceDidResolveAddress(_ sender: NetService) {
         guard running, let data = sender.txtRecordData() else { return }
@@ -82,7 +104,8 @@ final class OrbitPCDiscovery: NSObject, ObservableObject, @preconcurrency NetSer
     }
     private func publish() {
         computers = Dictionary(resolved.values.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }).values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        message = computers.isEmpty ? "Keep Orbit Agent open on your PC. Both devices must be on the same local network." : "Choose your PC to show a one-use pairing code on Windows."
+        if !computers.isEmpty { timedOut = false }
+        message = computers.isEmpty ? "Keep Orbit PC Companion running on your PC, on the same network as this device." : "Choose your PC. It shows a six-digit code to confirm it's yours."
     }
 }
 
@@ -190,6 +213,9 @@ struct PCDiscoveryView: View {
     @State private var attempt = UUID()
     @State private var paired = false
     @State private var showsProPaywall = false
+    @State private var showsManualSetup = false
+    @State private var showsInstallGuide = false
+    @State private var showsYoureSet = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.orbitTheme) private var theme
     @FocusState private var pinFocused: Bool
@@ -211,8 +237,13 @@ struct PCDiscoveryView: View {
                                 .buttonStyle(OrbitProminentButtonStyle(colors: [Color(red: 1.0, green: 0.86, blue: 0.36), Color(red: 0.96, green: 0.68, blue: 0.22)]))
                             }
                         }
-                        if let candidate {
+                        if showsYoureSet {
+                            YoureSetView(vm: vm) { onPaired?(); dismiss() }
+                        } else if let candidate {
                             pairingCard(candidate)
+                        } else if discovery.timedOut && discovery.computers.isEmpty {
+                            noPCFoundCard
+                            needAppCard
                         } else {
                             searchCard
                             nearbyCard
@@ -222,11 +253,7 @@ struct PCDiscoveryView: View {
                             OrbitNotice(title: "Pairing problem", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                         }
-                        Text("Discovery never shares access tokens. The one-time code proves both sides share the same secret before your PC’s credentials are saved to the Keychain.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 12)
+                        if !showsYoureSet { securityDetails }
                     }
                     .frame(maxWidth: 560)
                     .padding(18)
@@ -236,12 +263,18 @@ struct PCDiscoveryView: View {
                     .animation(.snappy, value: discovery.computers)
                 }
                 .sheet(isPresented: $showsProPaywall) { OrbitProPaywallView() }
+                .sheet(isPresented: $showsInstallGuide) { PCCompanionInstallGuide() }
+                .sheet(isPresented: $showsManualSetup) {
+                    ManualPCSetupView(vm: vm) { finishedPairing() }
+                }
                 .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle(candidate == nil ? "Connect a PC" : "Pair securely")
+            .navigationTitle(showsYoureSet ? "You're set" : (candidate == nil ? "Connect a PC" : "Pair securely"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    if !showsYoureSet { Button("Close") { dismiss() } }
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Done") { pinFocused = false }
@@ -267,10 +300,6 @@ struct PCDiscoveryView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            HStack(spacing: 8) {
-                OrbitStatChip(label: "Service", value: "_orbit._tcp", icon: "antenna.radiowaves.left.and.right")
-                OrbitStatChip(label: "Pairing", value: "SRP-6a", icon: "lock.shield.fill")
-            }
         }
         .padding(20)
         .frame(maxWidth: .infinity)
@@ -285,7 +314,7 @@ struct PCDiscoveryView: View {
                 Spacer()
                 Button {
                     OrbitHaptics.tap()
-                    discovery.stop(); discovery.start()
+                    discovery.restart()
                 } label: {
                     Label("Search again", systemImage: "arrow.clockwise")
                         .font(.caption.weight(.bold))
@@ -295,7 +324,7 @@ struct PCDiscoveryView: View {
             if discovery.computers.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView().tint(theme.accent)
-                    Text("Keep Orbit Agent running in the Windows system tray. Allow it on Private networks if the firewall asks.")
+                    Text("Keep Orbit PC Companion running in the Windows system tray. Allow it on Private networks if the firewall asks.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -312,7 +341,7 @@ struct PCDiscoveryView: View {
                             Text(pc.name.isEmpty ? "Orbit PC" : pc.name)
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.white)
-                            Text("Orbit Agent \(pc.version) · \(pc.host)")
+                            Text("Orbit PC Companion \(pc.version) · \(pc.host)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -340,35 +369,70 @@ struct PCDiscoveryView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Need the Windows PC app?", systemImage: "arrow.down.app.fill")
                 .font(.subheadline.weight(.bold))
-            Text("Install Orbit PC Companion on your Windows computer first, then keep it running in the system tray.")
+            Text("Install Orbit PC Companion on your Windows 10 or 11 PC first. It runs in the system tray.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                ShareLink(
-                    item: URL(string: "https://github.com/AceDimi2005/Orbit")!,
-                    subject: Text("Orbit PC Companion for Windows"),
-                    message: Text("Download the Orbit PC Companion for Windows: https://github.com/AceDimi2005/Orbit (Direct ZIP: https://github.com/AceDimi2005/Orbit/raw/main/Orbit-Windows-Agent.zip)")
-                ) {
-                    Label("Send to PC", systemImage: "square.and.arrow.up")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OrbitGlassButtonStyle(tint: theme.accent, cornerRadius: 12))
-                Link(destination: URL(string: "https://github.com/AceDimi2005/Orbit/raw/main/Orbit-Windows-Agent.zip")!) {
-                    Label("Download .zip", systemImage: "arrow.down.doc.fill")
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OrbitGlassButtonStyle(tint: .white, cornerRadius: 12))
-            }
-            Link(destination: URL(string: "https://github.com/AceDimi2005/Orbit")!) {
-                Label("Open GitHub (AceDimi2005/Orbit)", systemImage: "arrow.up.right.square")
-                    .font(.caption.weight(.semibold))
+            Button { showsInstallGuide = true } label: {
+                Label("How to install the PC Companion", systemImage: "list.number")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(OrbitGlassButtonStyle(tint: .white, cornerRadius: 12))
+            .buttonStyle(OrbitSecondaryButtonStyle(size: .compact, fullWidth: true))
+            Button { showsManualSetup = true } label: {
+                Label("Enter manually", systemImage: "keyboard")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(OrbitSecondaryButtonStyle(size: .compact, fullWidth: true))
         }
         .padding(16)
         .liquidGlass(cornerRadius: 22)
+    }
+
+    /// After about 12 seconds with no answer: what to check, and the ways forward.
+    private var noPCFoundCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("No PC found", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
+                    .font(.title3.weight(.bold))
+                Text(discovery.searchFailed ? discovery.message : "Orbit didn't find a PC with Orbit PC Companion on this network. Check these, then search again.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            NoPCFoundChecklist()
+            Button {
+                OrbitHaptics.tap()
+                discovery.restart()
+            } label: {
+                Label("Search again", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(OrbitPrimaryButtonStyle())
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlass(cornerRadius: 24, elevated: true)
+    }
+
+    /// How pairing stays private, with the protocol names for those who want them.
+    private var securityDetails: some View {
+        VStack(spacing: 6) {
+            Text("Finding PCs never shares access tokens. The six-digit code proves it's your PC before anything is saved to the Keychain.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            DisclosureGroup("Details") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "Bonjour service: _orbit._tcp")
+                    Text(verbatim: "Pairing: SRP-6a (SHA-256, 2048-bit) with a one-time code")
+                    Text(verbatim: "Connection: TLS 1.3, certificate pinned (SHA-256)")
+                }
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
+            }
+            .font(.caption.weight(.semibold))
+            .tint(.secondary)
+        }
+        .padding(.horizontal, 12)
     }
 
     // MARK: Pairing
@@ -380,7 +444,7 @@ struct PCDiscoveryView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(candidate.name.isEmpty ? "Your PC" : candidate.name)
                         .font(.headline.weight(.bold))
-                    Text("Orbit Agent \(candidate.version) · \(candidate.host)")
+                    Text("Orbit PC Companion \(candidate.version) · \(candidate.host)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -448,7 +512,7 @@ struct PCDiscoveryView: View {
                 }
             } else {
                 VStack(spacing: 12) {
-                    Text("A six-digit code appears in the Orbit Agent window and a Windows dialog. Nothing needs copying.")
+                    Text("A six-digit code appears on your PC, in an Orbit PC Companion window. Nothing needs copying.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -517,7 +581,7 @@ struct PCDiscoveryView: View {
                 OrbitHaptics.success()
                 await vm.connect()
                 guard identifier == attempt, !Task.isCancelled else { return }
-                onPaired?(); dismiss()
+                finishedPairing()
             } catch {
                 if identifier == attempt, !Task.isCancelled {
                     self.error = error.localizedDescription; self.handshake = nil; pin = ""; paired = false
@@ -525,6 +589,14 @@ struct PCDiscoveryView: View {
                 }
             }
             if identifier == attempt { busy = false }
+        }
+    }
+    /// The first PC ever paired gets the "You're set" checklist; later ones close right away.
+    private func finishedPairing() {
+        if YoureSetView.shouldShow {
+            withAnimation(.snappy) { showsYoureSet = true }
+        } else {
+            onPaired?(); dismiss()
         }
     }
     private func resetAttempt() {
