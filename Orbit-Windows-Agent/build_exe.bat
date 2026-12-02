@@ -68,6 +68,15 @@ echo [2/3] Building OrbitCompanion.exe with embedded orbit.ico...
     --hidden-import "orbit_tray" ^
     --hidden-import "orbit_updater" ^
     --hidden-import "orbit_webcam" ^
+    --hidden-import "orbit_afterburner" ^
+    --hidden-import "orbit_audio_policy" ^
+    --hidden-import "orbit_display_mode" ^
+    --hidden-import "orbit_health_alerts" ^
+    --hidden-import "orbit_hwinfo" ^
+    --hidden-import "orbit_insights" ^
+    --hidden-import "orbit_power_countdown" ^
+    --hidden-import "orbit_rtss" ^
+    --hidden-import "orbit_shared_memory" ^
     --add-data "webcam;webcam" ^
     orbit_agent.py
 
