@@ -82,6 +82,12 @@ struct ClassicDesignFeedbackSection: View {
         }
     }
 
+    /// Hides the card without opening anything.
+    private func dismissCard() {
+        OrbitHaptics.selection()
+        withAnimation(.snappy) { answered = true }
+    }
+
     private var modernSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
@@ -90,7 +96,7 @@ struct ClassicDesignFeedbackSection: View {
                         .font(.orbitHeadline)
                         .foregroundStyle(palette.text1)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Opens a pre-filled GitHub issue with your answer and app version. Nothing is sent automatically.")
+                    Text("Each button opens a pre-filled GitHub issue with your answer and app version; posting it needs a free GitHub account. Nothing is sent automatically.")
                         .font(.orbitFootnote)
                         .foregroundStyle(palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -100,7 +106,7 @@ struct ClassicDesignFeedbackSection: View {
                     Button {
                         submit(.keep)
                     } label: {
-                        Text("Yes, keep it")
+                        Text("Keep it (opens GitHub)")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(OrbitSecondaryButtonStyle(size: .compact))
@@ -108,10 +114,14 @@ struct ClassicDesignFeedbackSection: View {
                     Button {
                         submit(.remove)
                     } label: {
-                        Text("No, I'm fine with the new one")
+                        Text("Remove it (opens GitHub)")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(OrbitSecondaryButtonStyle(size: .compact))
+
+                    Button("Not now") { dismissCard() }
+                        .buttonStyle(OrbitTextButtonStyle())
+                        .frame(maxWidth: .infinity)
                 }
             }
             .padding(.vertical, 6)
@@ -131,7 +141,7 @@ struct ClassicDesignFeedbackSection: View {
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("Opens a pre-filled GitHub issue with your answer and app version.")
+                        Text("Each button opens a pre-filled GitHub issue; posting it needs a free GitHub account.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +152,7 @@ struct ClassicDesignFeedbackSection: View {
                     Button {
                         submit(.keep)
                     } label: {
-                        Text("Yes, keep it")
+                        Text("Keep it (opens GitHub)")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(ClassicGlassButtonStyle(tint: theme.classicAccent, cornerRadius: 12))
@@ -150,10 +160,16 @@ struct ClassicDesignFeedbackSection: View {
                     Button {
                         submit(.remove)
                     } label: {
-                        Text("No, I'm fine with the new one")
+                        Text("Remove it (opens GitHub)")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(ClassicGlassButtonStyle(tint: .white, cornerRadius: 12))
+
+                    Button("Not now") { dismissCard() }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.plain)
                 }
             }
             .padding(.vertical, 4)
