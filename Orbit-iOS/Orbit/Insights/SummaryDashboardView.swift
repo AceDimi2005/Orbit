@@ -127,7 +127,7 @@ struct SummaryDashboardView: View {
         .orbitCanvas()
         .navigationTitle("Summary")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(range.rawValue)|\(OrbitSummaryAPI.dayText(anchor))|\(vm.connectionID)|\(vm.isDemoMode)") {
+        .task(id: "\(range.rawValue)|\(OrbitSummaryAPI.dayText(anchor))|\(vm.connectionID)|\(vm.isDemoMode)|\(pro.isProUnlocked)") {
             model.configure(vm, pcID: pcID)
             guard !isLocked else { return }
             await model.load(range: range, anchor: anchor)
