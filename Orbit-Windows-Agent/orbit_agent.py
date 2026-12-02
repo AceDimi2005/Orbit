@@ -1654,6 +1654,10 @@ def api_apply_update(authorization: str = Header(None)):
         return {"status": "up_to_date", "currentVersion": AGENT_VERSION, "latestVersion": info.get("latestVersion")}
     if not info.get("downloadUrl"):
         raise HTTPException(status_code=409, detail="This release has no signed update package. Install it from the release page on the PC.")
+    if getattr(sys, "frozen", False):
+        # The packaged .exe can't replace its own bundled code (the tray says the same): point to the installer.
+        page = info.get("releaseUrl") or "https://github.com/AceDimi2005/Orbit/releases"
+        raise HTTPException(status_code=409, detail=f"This PC runs the packaged Orbit PC Companion, which updates with its installer. Download it on the PC from {page}")
     try:
         updated = download_and_apply_update(info)
     except Exception as error:

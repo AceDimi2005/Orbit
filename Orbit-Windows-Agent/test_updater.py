@@ -523,6 +523,15 @@ class AgentChannelTests(TempSettings, TrustTestKey):
         self.assertIn("signed", response.json()["detail"])
         install.assert_not_called()
 
+    def test_apply_refuses_the_packaged_exe(self):
+        github = FakeGitHub([release("pc-v99.0.0")])
+        with patch.object(updater, "urlopen", github), patch.object(agent.sys, "frozen", True, create=True), \
+                patch.object(updater, "download_and_apply_update") as install:
+            response = self.client.post("/api/update/apply", headers=self.auth)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("installer", response.json()["detail"])
+        install.assert_not_called()
+
     def test_apply_installs_a_signed_release_through_the_api(self):
         github = FakeGitHub([release("pc-v99.0.0")])
         with tempfile.TemporaryDirectory() as folder, patch.object(updater, "urlopen", github), \
