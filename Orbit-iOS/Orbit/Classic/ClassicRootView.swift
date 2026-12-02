@@ -105,11 +105,27 @@ struct ClassicRootView: View {
         }
         .sheet(item: $notificationRouter.summaryRequest) { request in MonthlySummarySheet(vm: vm, request: request) }
         .sheet(isPresented: $notificationRouter.showsEnergyCost) { EnergyCostSheet(vm: vm) }
+        // A tapped first-day or weekly digest, or `orbit://digest?range=&date=`: the Summary page.
+        .sheet(item: $notificationRouter.digestRequest) { request in SummaryDashboardSheet(vm: vm, request: request) }
+        // The Summary sheet's Alerts row asks for Notifications while that sheet is still up; close it first.
+        .onChange(of: notificationRouter.showsNotifications) { _, shows in
+            guard shows, notificationRouter.digestRequest != nil else { return }
+            notificationRouter.showsNotifications = false
+            notificationRouter.digestRequest = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                notificationRouter.showsNotifications = true
+            }
+        }
         .onOpenURL { url in open(url) }
         .alert(linkedPowerTitle, isPresented: Binding(get: { linkedPowerAction != nil }, set: { if !$0 { linkedPowerAction = nil } })) {
             Button("Cancel", role: .cancel) { linkedPowerAction = nil }
-            Button(linkedPowerButton, role: .destructive) {
-                if let action = linkedPowerAction { Task { await vm.sendPowerAction(action) } }
+            Button(linkedPowerButton, role: linkedPowerAction == "wake" ? nil : .destructive) {
+                if linkedPowerAction == "wake" {
+                    Task { await vm.wakePC() }
+                } else if let action = linkedPowerAction {
+                    Task { await vm.sendPowerAction(action) }
+                }
                 linkedPowerAction = nil
             }
         } message: {
@@ -147,10 +163,11 @@ struct ClassicRootView: View {
             selectedTab = 3
         case "files": selectedTab = 4
         case "notifications": OrbitNotificationRouter.shared.showsNotifications = true
-        case "summary", "energy": OrbitNotificationRouter.shared.open(link: url.absoluteString)
+        case "summary", "energy", "digest", "insight": OrbitNotificationRouter.shared.open(link: url.absoluteString)
         case "wake":
+            // Any app or web page can open an orbit:// link, so waking asks first, as in the new design.
             selectedTab = 0
-            Task { await vm.wakePC() }
+            linkedPowerAction = "wake"
         case "shutdown", "sleep", "restart":
             selectedTab = 0
             linkedPowerAction = url.host?.lowercased()
@@ -160,6 +177,7 @@ struct ClassicRootView: View {
 
     private var linkedPowerTitle: String {
         switch linkedPowerAction {
+        case "wake": "Wake \(vm.selectedPCName)?"
         case "sleep": "Put the PC to sleep?"
         case "restart": "Restart the PC?"
         default: "Shut down the PC?"
@@ -168,6 +186,7 @@ struct ClassicRootView: View {
 
     private var linkedPowerButton: String {
         switch linkedPowerAction {
+        case "wake": "Wake"
         case "sleep": "Sleep"
         case "restart": "Restart"
         default: "Shut Down"
