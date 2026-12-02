@@ -49,7 +49,7 @@ class PerformActionTests(unittest.TestCase):
         token = patch.object(agent, "API_TOKEN", TOKEN)
         token.start()
         self.addCleanup(token.stop)
-        self.client = TestClient(agent.app)
+        self.client = TestClient(agent.app, base_url="https://testserver")
         self.addCleanup(self.client.close)
 
     def test_action_names_are_unchanged(self):

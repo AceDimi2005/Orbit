@@ -142,7 +142,7 @@ class PairingManager:
             server = SRPServerSession(context, f"{verifier:x}", private=secrets.token_hex(32))
             server.process(public, salt.hex())
             identifier = secrets.token_urlsafe(24)
-            self._sessions[identifier] = {"server": server, "peer": peer, "expires": now + PIN_SECONDS}
+            self._sessions[identifier] = {"server": server, "peer": peer, "expires": now + PIN_SECONDS, "name": name}
             result = {"id": identifier, "protocol": PROTOCOL, "salt": salt.hex(),
                       "serverPublic": server.public.zfill(512), "expiresIn": PIN_SECONDS}
         try:
@@ -177,7 +177,8 @@ class PairingManager:
             raise HTTPException(403, "Incorrect pairing code. Request a new code from the PC.")
         raw_key = bytes.fromhex(server.key.decode("ascii") if isinstance(server.key, bytes) else server.key)
         key = HKDF(algorithm=hashes.SHA256(), length=32, salt=identifier.encode(), info=KEY_INFO).derive(raw_key)
-        payload = dict(self.payload(host))
+        # The device name from the start request names the per-device token the agent issues.
+        payload = dict(self.payload(host, session.get("name")))
         payload["certificateFingerprint"] = self.fingerprint
         nonce = secrets.token_bytes(12)
         ciphertext = AESGCM(key).encrypt(nonce, json.dumps(payload).encode(), identifier.encode())

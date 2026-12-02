@@ -326,17 +326,14 @@ class UpdaterTests(unittest.TestCase):
                     },
                 ]).encode("utf-8")
                 return io.BytesIO(payload)
-            if "raw.githubusercontent.com" in url:
-                return io.BytesIO(b'AGENT_VERSION = "4.1.0"\n')
-            raise AssertionError(f"Unexpected URL: {url}")
+            raise AssertionError(f"Unexpected URL: {url}")  # never a branch since agent 4.7
 
         info = updater.check_for_updates("4.1.0", opener=fake_opener)
         self.assertTrue(info["updateAvailable"])
         self.assertEqual(info["latestVersion"], "4.3.0")
-        self.assertEqual(
-            info["downloadUrl"],
-            "https://github.com/AceDimi2005/Orbit/releases/download/pc-v4.3.0/Orbit-Windows-Agent-4.3.0.zip",
-        )
+        # This release has no signed manifest: the tray offers the release page, never an install.
+        self.assertFalse(info["signed"])
+        self.assertIsNone(info["downloadUrl"])
 
     def test_apply_update_archive_updates_agent_files_and_preserves_tokens(self):
         import io
@@ -354,7 +351,10 @@ class UpdaterTests(unittest.TestCase):
             (target / "orbit_agent.py").write_text('AGENT_VERSION = "4.1.0"\n', encoding="utf-8")
             (target / ".orbit-token").write_text("existing-secret-token-value-12345", encoding="utf-8")
 
-            updated = updater.apply_update_archive(buf.getvalue(), target_dir=target)
+            import hashlib
+            manifest = {"files": {"orbit_agent.py": hashlib.sha256(b'AGENT_VERSION = "4.2.0"\n').hexdigest(),
+                                  "orbit_tray.py": hashlib.sha256(b"# updated tray\n").hexdigest()}}
+            updated = updater.apply_update_archive(buf.getvalue(), manifest, target_dir=target)
             self.assertIn("orbit_agent.py", updated)
             self.assertIn("orbit_tray.py", updated)
             self.assertNotIn(".orbit-token", updated)

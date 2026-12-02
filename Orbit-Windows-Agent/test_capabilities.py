@@ -39,7 +39,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(set(capabilities.KNOWN_FEATURES), {
             "events", "alerts", "downloads", "tasks", "powerAfter", "push", "openUrl", "hotkeys", "deck", "obs",
             "energy", "summary", "presentation", "streamDisplay", "secondScreen", "webcam", "powerCountdown",
-            "audioDefaults", "displayMode", "library"})
+            "audioDefaults", "displayMode", "library", "pairedDevices"})
         for name in ("", "Events", "open-url", "open url", None, 7, "teleport", "x" * 41):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 capabilities.register_feature(name)
@@ -60,7 +60,7 @@ class RegistryTests(unittest.TestCase):
 class CapabilitiesRouteTests(unittest.TestCase):
     def test_agent_registers_its_foundation_features(self):
         with patch.object(agent, "API_TOKEN", TOKEN):
-            client = TestClient(agent.app)
+            client = TestClient(agent.app, base_url="https://testserver")
             self.addCleanup(client.close)
             response = client.get("/api/capabilities", headers={"Authorization": f"Bearer {TOKEN}"})
         self.assertEqual(response.status_code, 200)

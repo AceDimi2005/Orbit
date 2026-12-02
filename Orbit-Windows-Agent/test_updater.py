@@ -1,7 +1,11 @@
-"""Update channels: version order, stable/beta selection, no downgrade, beta downloads, the tray item.
+"""Update channels and signed updates: version order, stable/beta selection, no downgrade, the
+Ed25519-signed manifest, the tray item.
 
 GitHub is a dictionary of fake replies; nothing touches the network, the registry or a real tray.
+Releases are signed with a throwaway key that the tests install as the only trusted key.
 """
+import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -11,6 +15,8 @@ from unittest.mock import MagicMock, patch
 import urllib.error
 import zipfile
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 import orbit_agent as agent
@@ -22,22 +28,41 @@ import orbit_webcam as webcam
 OWNER_REPO = "AceDimi2005/Orbit"
 RAW = f"https://raw.githubusercontent.com/{OWNER_REPO}/"
 RELEASES = f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page=20"
+DOWNLOADS = f"https://github.com/{OWNER_REPO}/releases/download/"
 TOKEN = "test-only-token-with-more-than-24-characters"
+TEST_KEY = Ed25519PrivateKey.generate()
+TEST_PUBLIC = base64.b64encode(TEST_KEY.public_key().public_bytes(
+    serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+OTHER_KEY = Ed25519PrivateKey.generate()
 
 
 def agent_source(version):
     return f'"""Orbit agent."""\nimport os\n\nAGENT_VERSION = "{version}"\n'.encode()
 
 
-class FakeGitHub:
-    """Answers GitHub URLs from a dictionary; anything else is a 404 (like a missing branch)."""
+def package(version, files=None, key=TEST_KEY, manifest_version=None, tamper=None, root="Orbit-pc/Orbit-Windows-Agent/"):
+    """(zip bytes, manifest bytes, signature bytes) for an agent release, signed with `key`."""
+    files = dict(files or {"orbit_agent.py": agent_source(version), "orbit_tray.py": b"# tray\n"})
+    manifest = json.dumps({"format": updater.MANIFEST_FORMAT, "product": "orbit-pc-companion",
+                           "version": manifest_version or version,
+                           "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}},
+                          sort_keys=True).encode()
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(root + name, (tamper or {}).get(name, data))
+        zf.writestr(root + ".orbit-token", "never-copied")
+    return archive.getvalue(), manifest, base64.b64encode(key.sign(manifest))
 
-    def __init__(self, main=None, beta=None, releases=()):
-        self.replies = {RELEASES: json.dumps(list(releases)).encode()}
-        if main is not None:
-            self.replies[RAW + "main/Orbit-Windows-Agent/orbit_agent.py"] = agent_source(main)
-        if beta is not None:
-            self.replies[RAW + "beta/Orbit-Windows-Agent/orbit_agent.py"] = agent_source(beta)
+
+class FakeGitHub:
+    """Answers GitHub URLs from a dictionary; anything else is a 404."""
+
+    def __init__(self, releases=()):
+        self.replies = {RELEASES: json.dumps([item for item, _ in releases]).encode()}
+        for item, assets in releases:
+            for name, data in (assets or {}).items():
+                self.replies[DOWNLOADS + item["tag_name"] + "/" + name] = data
         self.urls = []
 
     def __call__(self, request, timeout=6.0):
@@ -48,19 +73,33 @@ class FakeGitHub:
         raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
 
 
-def release(tag, prerelease=False, asset=True):
+def release(tag, prerelease=False, signed=True, **package_options):
+    """(GitHub release JSON, asset bytes by name). Signed releases carry the manifest and its signature."""
     item = {"tag_name": tag, "name": f"Orbit PC Companion {tag}", "body": "Notes", "prerelease": prerelease,
             "html_url": f"https://github.com/{OWNER_REPO}/releases/tag/{tag}"}
-    if asset:
-        item["assets"] = [{"name": "Orbit-Windows-Agent.zip",
-                           "browser_download_url": f"https://github.com/{OWNER_REPO}/releases/download/{tag}/Orbit-Windows-Agent.zip"}]
-    return item
+    version = updater.normalize_version_string(tag)
+    archive, manifest, signature = package(version, **package_options)
+    assets = {"Orbit-Windows-Agent.zip": archive}
+    if signed:
+        assets[updater.MANIFEST_ASSET] = manifest
+        assets[updater.SIGNATURE_ASSET] = signature
+    item["assets"] = [{"name": name, "browser_download_url": DOWNLOADS + tag + "/" + name} for name in assets]
+    return item, assets
+
+
+class TrustTestKey(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(updater, "UPDATE_SIGNING_KEYS", (TEST_PUBLIC,))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class TempSettings(unittest.TestCase):
     """Every test gets its own settings.json as the agent's shared store."""
 
     def setUp(self):
+        super().setUp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.store = orbit_settings.SettingsStore(Path(folder.name) / "settings.json")
@@ -140,82 +179,68 @@ class ChannelSettingTests(TempSettings):
             self.assertEqual(updater.current_channel(broken), "stable")
 
 
-class ChannelSelectionTests(TempSettings):
+class ChannelSelectionTests(TempSettings, TrustTestKey):
     def check(self, current, github, channel):
         return updater.check_for_updates(current, opener=github, channel=channel)
 
-    def test_stable_ignores_the_beta_branch(self):
-        github = FakeGitHub(main="4.5.2", beta="4.6.0b1")
-        info = self.check("4.5.2", github, "stable")
+    def test_branches_are_never_an_update_source(self):
+        github = FakeGitHub([release("pc-v4.5.2")])
+        info = self.check("4.5.2", github, "beta")
         self.assertFalse(info["updateAvailable"])
-        self.assertEqual((info["latestVersion"], info["channel"], info["source"]), ("4.5.2", "stable", "github_main"))
-        self.assertFalse(any("/beta/" in url for url in github.urls))
+        self.assertFalse(any(url.startswith(RAW) or "codeload" in url for url in github.urls))
 
-    def test_beta_offers_the_beta_branch_and_downloads_it(self):
-        info = self.check("4.5.2", FakeGitHub(main="4.5.2", beta="4.6.0b1"), "beta")
+    def test_beta_offers_signed_pre_releases(self):
+        github = FakeGitHub([release("pc-v4.6.0b1", prerelease=True), release("pc-v4.5.2")])
+        info = self.check("4.5.2", github, "beta")
         self.assertTrue(info["updateAvailable"])
         self.assertEqual(info["latestVersion"], "4.6.0b1")
         self.assertEqual(info["latestVersionDisplay"], "4.6.0 beta 1")
-        self.assertEqual(info["currentVersionDisplay"], "4.5.2")
-        self.assertEqual((info["channel"], info["source"]), ("beta", "github_beta"))
-        self.assertTrue(info["latestIsPrerelease"])
-        self.assertFalse(info["currentIsPrerelease"])
-        self.assertEqual(info["downloadUrl"], "https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/beta")
-        updater.validate_github_url(info["downloadUrl"])
+        self.assertEqual((info["channel"], info["source"]), ("beta", "github_prerelease"))
+        self.assertTrue(info["latestIsPrerelease"] and info["signed"])
+        self.assertEqual(info["manifestUrl"], DOWNLOADS + "pc-v4.6.0b1/" + updater.MANIFEST_ASSET)
+        self.assertEqual(info["downloadUrl"], DOWNLOADS + "pc-v4.6.0b1/Orbit-Windows-Agent.zip")
+        stable = self.check("4.5.2", github, "stable")
+        self.assertFalse(stable["updateAvailable"])
 
     def test_without_a_channel_argument_the_saved_channel_is_used(self):
-        github = FakeGitHub(main="4.5.2", beta="4.6.0b1")
+        github = FakeGitHub([release("pc-v4.6.0b1", prerelease=True), release("pc-v4.5.2")])
         self.assertFalse(updater.check_for_updates("4.5.2", opener=github)["updateAvailable"])
         updater.set_channel("beta")
         info = updater.check_for_updates("4.5.2", opener=github)
         self.assertEqual((info["channel"], info["latestVersion"]), ("beta", "4.6.0b1"))
 
     def test_turning_beta_off_never_downgrades(self):
-        info = self.check("4.6.0b2", FakeGitHub(main="4.5.2", beta="4.6.0b2"), "stable")
+        info = self.check("4.6.0b2", FakeGitHub([release("pc-v4.5.2"), release("pc-v4.6.0b2", True)]), "stable")
         self.assertFalse(info["updateAvailable"])
         self.assertTrue(info["currentIsPrerelease"])
         self.assertEqual(info["currentVersionDisplay"], "4.6.0 beta 2")
-        # The stable release of the same number replaces the beta.
-        info = self.check("4.6.0b2", FakeGitHub(main="4.6.0", beta="4.6.0b2"), "stable")
+        info = self.check("4.6.0b2", FakeGitHub([release("pc-v4.6.0")]), "stable")
         self.assertTrue(info["updateAvailable"])
-        self.assertEqual(info["downloadUrl"], "https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/main")
 
-    def test_beta_moves_on_to_a_newer_stable_build_and_stable_wins_a_tie(self):
-        info = self.check("4.6.0b2", FakeGitHub(main="4.6.0", beta="4.6.0b2"), "beta")
-        self.assertEqual((info["latestVersion"], info["source"]), ("4.6.0", "github_main"))
-        info = self.check("4.5.2", FakeGitHub(main="4.6.0", beta="4.6.0"), "beta")
-        self.assertEqual(info["source"], "github_main")
-        # A hotfix on main that beta has not caught up with yet.
-        info = self.check("4.6.0b1", FakeGitHub(main="4.5.3", beta="4.6.0b1"), "beta")
-        self.assertFalse(info["updateAvailable"])
+    def test_a_stable_release_wins_over_the_same_number_in_beta(self):
+        info = self.check("4.6.0b2", FakeGitHub([release("pc-v4.6.0"), release("pc-v4.6.0b2", True)]), "beta")
+        self.assertEqual((info["latestVersion"], info["source"]), ("4.6.0", "github_release"))
 
-    def test_a_missing_beta_branch_falls_back_to_main(self):
-        github = FakeGitHub(main="4.5.3")
-        info = self.check("4.5.2", github, "beta")
-        self.assertTrue(info["updateAvailable"])
-        self.assertEqual((info["latestVersion"], info["channel"]), ("4.5.3", "beta"))
-        self.assertIn(RAW + "beta/Orbit-Windows-Agent/orbit_agent.py", github.urls)
-
-    def test_a_pre_release_version_on_main_never_reaches_stable_pcs(self):
-        github = FakeGitHub(main="4.6.0b1", releases=[release("pc-v4.5.2")])
-        info = self.check("4.5.1", github, "stable")
-        self.assertEqual(info["latestVersion"], "4.5.2")
+    def test_a_pre_release_number_never_reaches_stable_pcs(self):
+        github = FakeGitHub([release("pc-v4.6.0b1"), release("pc-v4.5.2")])  # pre-release box forgotten
+        self.assertEqual(self.check("4.5.1", github, "stable")["latestVersion"], "4.5.2")
         with self.assertRaises(RuntimeError):
-            self.check("4.5.1", FakeGitHub(main="4.6.0b1"), "stable")
+            self.check("4.5.1", FakeGitHub([release("pc-v4.6.0b1")]), "stable")
 
-    def test_github_pre_releases_are_only_for_the_beta_channel(self):
+    def test_github_pre_release_box_counts_even_for_a_stable_looking_number(self):
         releases = [release("pc-v4.6.0b3", prerelease=True), release("pc-v4.6.0", prerelease=True),
                     release("pc-v4.5.2"), release("ios-v9.9.9")]
-        stable = self.check("4.5.1", FakeGitHub(main="4.5.1", releases=releases), "stable")
+        stable = self.check("4.5.1", FakeGitHub(releases), "stable")
         self.assertEqual((stable["latestVersion"], stable["source"]), ("4.5.2", "github_release"))
-        beta = self.check("4.5.1", FakeGitHub(main="4.5.1", releases=releases), "beta")
-        # GitHub's pre-release box counts even when the number looks stable.
+        beta = self.check("4.5.1", FakeGitHub(releases), "beta")
         self.assertEqual((beta["latestVersion"], beta["source"]), ("4.6.0", "github_prerelease"))
-        self.assertTrue(beta["latestIsPrerelease"])
-        self.assertEqual(beta["downloadUrl"],
-                         f"https://github.com/{OWNER_REPO}/releases/download/pc-v4.6.0/Orbit-Windows-Agent.zip")
-        bare = self.check("4.5.1", FakeGitHub(main="4.5.1", releases=[release("pc-v4.6.0b3", True, asset=False)]), "beta")
-        self.assertEqual(bare["downloadUrl"], "https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/beta")
+
+    def test_an_unsigned_release_is_offered_but_has_nothing_to_install(self):
+        info = self.check("4.5.1", FakeGitHub([release("pc-v4.5.2", signed=False)]), "stable")
+        self.assertTrue(info["updateAvailable"])
+        self.assertFalse(info["signed"])
+        self.assertIsNone(info["downloadUrl"])
+        self.assertIsNone(info["manifestUrl"])
 
     def test_offline_is_still_an_error(self):
         def offline(request, timeout=6.0):
@@ -224,35 +249,97 @@ class ChannelSelectionTests(TempSettings):
             self.check("4.5.2", offline, "beta")
 
 
-class BetaDownloadTests(unittest.TestCase):
-    def test_branch_urls_are_trusted_and_only_main_or_beta(self):
-        self.assertEqual(updater.branch_download_url("beta"),
-                         "https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/beta")
-        self.assertEqual(updater.branch_download_url("main"),
-                         "https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/main")
-        updater.validate_github_url(updater.branch_download_url("beta"))
-        for branch in ("../main", "release", ""):
-            with self.assertRaises(ValueError):
-                updater.branch_download_url(branch)
+class SignedInstallTests(TrustTestKey):
+    """download_and_apply_update installs only what a trusted signature vouches for."""
 
-    def test_the_beta_branch_zip_installs_like_main(self):
-        archive = io.BytesIO()
-        with zipfile.ZipFile(archive, "w") as zf:
-            zf.writestr("Orbit-beta/Orbit-Windows-Agent/orbit_agent.py", 'AGENT_VERSION = "4.6.0b1"\n')
-            zf.writestr("Orbit-beta/Orbit-Windows-Agent/.orbit-token", "never-copied")
-        requested = []
+    def install(self, releases, current="4.5.2", channel="stable", folder=None):
+        github = FakeGitHub(releases)
+        info = updater.check_for_updates(current, opener=github, channel=channel)
+        return updater.download_and_apply_update(info, target_dir=folder, opener=github), github
 
-        def opener(request, timeout=6.0):
-            requested.append(request.full_url)
-            return io.BytesIO(archive.getvalue())
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / ".orbit-token").write_text("kept", encoding="utf-8")
-            updated = updater.download_and_apply_update(updater.branch_download_url("beta"), target_dir=folder,
-                                                        opener=opener)
-            self.assertEqual(updated, ["orbit_agent.py"])
-            self.assertIn("4.6.0b1", (Path(folder) / "orbit_agent.py").read_text(encoding="utf-8"))
-            self.assertEqual((Path(folder) / ".orbit-token").read_text(encoding="utf-8"), "kept")
-        self.assertEqual(requested, ["https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/beta"])
+    def folder(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        target = Path(folder.name)
+        (target / "orbit_agent.py").write_text('AGENT_VERSION = "4.5.2"\n', encoding="utf-8")
+        (target / ".orbit-token").write_text("kept", encoding="utf-8")
+        return target
+
+    def assert_untouched(self, target):
+        self.assertEqual((target / "orbit_agent.py").read_text(encoding="utf-8"), 'AGENT_VERSION = "4.5.2"\n')
+        self.assertFalse((target / "orbit_tray.py").exists())
+        self.assertEqual((target / ".orbit-token").read_text(encoding="utf-8"), "kept")
+
+    def test_a_signed_release_installs_exactly_its_listed_files(self):
+        target = self.folder()
+        updated, github = self.install([release("pc-v4.6.0")], folder=target)
+        self.assertEqual(updated, ["orbit_agent.py", "orbit_tray.py"])
+        self.assertIn('AGENT_VERSION = "4.6.0"', (target / "orbit_agent.py").read_text(encoding="utf-8"))
+        self.assertEqual((target / ".orbit-token").read_text(encoding="utf-8"), "kept")
+        self.assertIn(DOWNLOADS + "pc-v4.6.0/" + updater.SIGNATURE_ASSET, github.urls)
+
+    def test_a_signature_from_another_key_installs_nothing(self):
+        target = self.folder()
+        with self.assertRaisesRegex(ValueError, "not signed by Orbit"):
+            self.install([release("pc-v4.6.0", key=OTHER_KEY)], folder=target)
+        self.assert_untouched(target)
+
+    def test_a_file_that_differs_from_the_manifest_installs_nothing(self):
+        target = self.folder()
+        with self.assertRaisesRegex(ValueError, "does not match the signed manifest"):
+            self.install([release("pc-v4.6.0", tamper={"orbit_tray.py": b"import evil\n"})], folder=target)
+        self.assert_untouched(target)
+
+    def test_a_missing_file_installs_nothing(self):
+        files = {"orbit_agent.py": agent_source("4.6.0"), "orbit_tray.py": b"# tray\n"}
+        item, assets = release("pc-v4.6.0", files=files)
+        with zipfile.ZipFile(io.BytesIO(assets["Orbit-Windows-Agent.zip"])) as old:
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("x/orbit_agent.py", old.read("Orbit-pc/Orbit-Windows-Agent/orbit_agent.py"))
+        assets["Orbit-Windows-Agent.zip"] = archive.getvalue()
+        target = self.folder()
+        with self.assertRaisesRegex(ValueError, "missing orbit_tray.py"):
+            self.install([(item, assets)], folder=target)
+        self.assert_untouched(target)
+
+    def test_an_old_signed_manifest_cannot_be_replayed_as_a_newer_release(self):
+        target = self.folder()
+        with self.assertRaisesRegex(ValueError, "manifest is for 4.5.0"):
+            self.install([release("pc-v4.6.0", manifest_version="4.5.0")], folder=target)
+        self.assert_untouched(target)
+
+    def test_never_a_downgrade_even_when_asked_directly(self):
+        item, assets = release("pc-v4.5.0")
+        github = FakeGitHub([(item, assets)])
+        info = {"currentVersion": "4.5.2", "latestVersion": "4.5.0", "downloadUrl": DOWNLOADS + "pc-v4.5.0/Orbit-Windows-Agent.zip",
+                "manifestUrl": DOWNLOADS + "pc-v4.5.0/" + updater.MANIFEST_ASSET,
+                "signatureUrl": DOWNLOADS + "pc-v4.5.0/" + updater.SIGNATURE_ASSET}
+        with self.assertRaisesRegex(ValueError, "not newer"):
+            updater.download_and_apply_update(info, target_dir=self.folder(), opener=github)
+
+    def test_unsigned_releases_and_bare_urls_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "Unsigned"):
+            updater.download_and_apply_update("https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/main")
+        with self.assertRaisesRegex(ValueError, "not signed"):
+            self.install([release("pc-v4.6.0", signed=False)], folder=self.folder())
+
+    def test_the_manifest_never_writes_secrets_paths_or_unknown_types(self):
+        for name in (".orbit-token", "../orbit_agent.py", "sub/orbit_agent.py", "payload.exe", ".orbit-sunshine-login"):
+            manifest = json.dumps({"format": updater.MANIFEST_FORMAT, "product": "orbit-pc-companion", "version": "4.6.0",
+                                   "files": {"orbit_agent.py": "0" * 64, name: "1" * 64}}).encode()
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                updater.verify_manifest(manifest, base64.b64encode(TEST_KEY.sign(manifest)))
+
+    def test_apply_needs_a_verified_manifest(self):
+        archive, _, _ = package("4.6.0")
+        with self.assertRaises(ValueError):
+            updater.apply_update_archive(archive, None, target_dir=self.folder())
+
+    def test_the_shipped_public_key_is_a_valid_ed25519_key(self):
+        patch.stopall()  # the real constant, not the test key
+        self.assertEqual(len(updater.UPDATE_SIGNING_KEYS), 1)
+        self.assertEqual(len(updater._public_keys(updater.UPDATE_SIGNING_KEYS)), 1)
 
 
 class WebcamRefTests(TempSettings):
@@ -373,12 +460,13 @@ class TrayBetaItemTests(TempSettings):
 
     def test_update_prompt_names_the_beta_channel(self):
         installed = []
+        download = DOWNLOADS + "pc-v4.6.0b1/Orbit-Windows-Agent.zip"
         icon, user32 = self.make_icon(answer=tray.IDYES, checker=lambda current: {
             "currentVersion": current, "latestVersion": "4.6.0b1", "updateAvailable": True, "channel": "beta",
-            "downloadUrl": updater.branch_download_url("beta"), "repository": OWNER_REPO})
-        icon.update_installer = lambda url: installed.append(url) or ["orbit_agent.py"]
+            "downloadUrl": download, "repository": OWNER_REPO})
+        icon.update_installer = lambda info: installed.append(info["downloadUrl"]) or ["orbit_agent.py"]
         self.assertEqual(icon.perform_update_check()["status"], "updated")
-        self.assertEqual(installed, ["https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/beta"])
+        self.assertEqual(installed, [download])
         prompt = user32.MessageBoxW.call_args_list[0].args[1]
         self.assertIn("Latest version: 4.6.0 beta 1", prompt)
         self.assertIn("Updates: Beta", prompt)
@@ -393,13 +481,13 @@ class TrayBetaItemTests(TempSettings):
         check.assert_called_once_with("4.5.2", channel="beta")
 
 
-class AgentChannelTests(TempSettings):
+class AgentChannelTests(TempSettings, TrustTestKey):
     def setUp(self):
         super().setUp()
         for patcher in (patch.object(agent, "API_TOKEN", TOKEN), patch.object(agent.orbit_energy, "start")):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.client = TestClient(agent.app)
+        self.client = TestClient(agent.app, base_url="https://testserver")
         self.addCleanup(self.client.close)
         self.auth = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -408,7 +496,7 @@ class AgentChannelTests(TempSettings):
         updater.set_channel("beta")
         self.assertEqual(self.client.get("/api/status", headers=self.auth).json()["updateChannel"], "beta")
         self.assertEqual(agent.tray_status_snapshot()["updateChannel"], "beta")
-        github = FakeGitHub(main=agent.AGENT_VERSION, beta="99.0.0b1")
+        github = FakeGitHub([release("pc-v99.0.0b1", prerelease=True)])
         with patch.object(updater, "urlopen", github):
             reply = self.client.get("/api/update/check", headers=self.auth).json()
         self.assertEqual((reply["channel"], reply["latestVersion"]), ("beta", "99.0.0b1"))
@@ -416,12 +504,37 @@ class AgentChannelTests(TempSettings):
         self.assertTrue(reply["updateAvailable"])
 
     def test_turning_beta_off_never_downgrades_through_the_api(self):
-        github = FakeGitHub(main="0.1.0", beta="0.1.0b1")
+        github = FakeGitHub([release("pc-v0.1.0"), release("pc-v0.1.0b1", True)])
         with patch.object(agent, "AGENT_VERSION", "99.0.0b1"), patch.object(updater, "urlopen", github), \
              patch.object(updater, "download_and_apply_update") as install:
             reply = self.client.post("/api/update/apply", headers=self.auth).json()
         self.assertEqual(reply["status"], "up_to_date")
         install.assert_not_called()
+
+    def test_apply_needs_https_and_a_signed_release(self):
+        plain = TestClient(agent.app)
+        self.addCleanup(plain.close)
+        with patch.object(updater, "download_and_apply_update") as install:
+            self.assertEqual(plain.post("/api/update/apply", headers=self.auth).status_code, 426)
+            github = FakeGitHub([release("pc-v99.0.0", signed=False)])
+            with patch.object(updater, "urlopen", github):
+                response = self.client.post("/api/update/apply", headers=self.auth)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("signed", response.json()["detail"])
+        install.assert_not_called()
+
+    def test_apply_installs_a_signed_release_through_the_api(self):
+        github = FakeGitHub([release("pc-v99.0.0")])
+        with tempfile.TemporaryDirectory() as folder, patch.object(updater, "urlopen", github), \
+                patch.object(updater, "apply_update_archive", wraps=updater.apply_update_archive) as apply:
+            original = updater.download_and_apply_update
+            with patch.object(updater, "download_and_apply_update",
+                              side_effect=lambda info: original(info, target_dir=folder)):
+                reply = self.client.post("/api/update/apply", headers=self.auth).json()
+            self.assertEqual(reply.get("status"), "updated", reply)
+            self.assertEqual(reply["updatedFiles"], ["orbit_agent.py", "orbit_tray.py"])
+            self.assertIn("99.0.0", (Path(folder) / "orbit_agent.py").read_text(encoding="utf-8"))
+        apply.assert_called_once()
 
 
 if __name__ == "__main__":

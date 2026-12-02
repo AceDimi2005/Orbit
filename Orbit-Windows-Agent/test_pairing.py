@@ -33,12 +33,14 @@ class PairingTests(unittest.TestCase):
         self.displayed = []
         self.dismissed = []
         self.payload_calls = []
+        self.device_names = []
         def display(name, pin):
             self.displayed.append((name, pin))
             def dismiss(): self.dismissed.append(pin)
             return dismiss
-        def payload(host):
+        def payload(host, device_name=None):
             self.payload_calls.append(host)
+            self.device_names.append(device_name)
             return {"hostname": "Orbit Test PC", "ipAddress": host,
                     "agentPort": 8765, "securePort": 8766,
                     "macAddress": "02:00:00:00:00:01", "subnetMask": "255.255.255.0",
@@ -254,7 +256,7 @@ class PairingHTTPTests(unittest.TestCase):
     def setUp(self):
         self.pins = []
         self.manager = pairing.PairingManager(FINGERPRINT,
-            lambda host: {"hostname": "Test", "apiToken": CONTROL, "widgetToken": WIDGET},
+            lambda host, device_name=None: {"hostname": "Test", "apiToken": CONTROL, "widgetToken": WIDGET},
             show_pin=lambda name, pin: self.pins.append(pin))
         self.app = FastAPI()
         self.app.include_router(pairing.create_pairing_router(lambda: self.manager))

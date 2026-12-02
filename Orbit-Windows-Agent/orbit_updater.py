@@ -9,14 +9,25 @@ are newer than its betas, which are newer than its alphas:
 
 Update channels, saved per PC in `%LOCALAPPDATA%\\Orbit\\settings.json` → "updates" → "channel"
 (the tray's "Beta updates" item):
-- "stable" (default): GitHub releases that are not pre-releases, and AGENT_VERSION on `main`.
-  Pre-release versions are ignored even if one reaches `main` by mistake.
-- "beta": also GitHub pre-releases and AGENT_VERSION on the `beta` branch, downloaded from
-  `refs/heads/beta`.
-The newest version wins (a stable source wins a tie). An update is offered only when it is newer
+- "stable" (default): GitHub releases that are not pre-releases. Pre-release versions are
+  ignored even if one is published without GitHub's pre-release box.
+- "beta": also GitHub pre-releases.
+The newest version wins (a stable release wins a tie). An update is offered only when it is newer
 than the running build, so turning beta off never downgrades: a PC on 4.6.0b2 keeps it until a
 stable 4.6.0 or later is out.
+
+Signed updates (agent 4.7+). Only tagged GitHub releases are installed, never a branch. A release
+carries `orbit-update-manifest.json` (the version and the SHA-256 of every file to install) and
+`orbit-update-manifest.json.sig` (an Ed25519 signature of the manifest's exact bytes, base64). The
+agent checks the signature against `UPDATE_SIGNING_KEYS` below, refuses a manifest for another
+version or for one that is not newer than the running build, and writes a file only when every
+listed file in the downloaded zip matches its hash. A release without both assets can be looked
+at on GitHub but is never installed automatically. `tools/sign_release.py` makes both assets; the
+private key stays on the owner's Mac (`~/.orbit-signing/orbit-update-ed25519.pem`).
 """
+import base64
+import binascii
+import hashlib
 import io
 import json
 import logging
@@ -48,11 +59,21 @@ TRUSTED_GITHUB_HOSTS = {
 UPDATABLE_EXTENSIONS = {".py", ".bat", ".ps1", ".txt", ".md", ".ico", ".json", ".cs"}
 PRESERVED_FILENAMES = {".orbit-token", ".orbit-widget-token", ".orbit-sunshine-login"}
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_SIGNATURE_BYTES = 1024
+
+# Ed25519 public keys (raw 32 bytes, base64) whose signatures this agent accepts. A new key can be
+# added here in one signed release before the old one is removed in the next.
+UPDATE_SIGNING_KEYS = ("sqTUbb61rLPRle83FYMrkkYEO1KZmdNUlU2lXUoJnJY=",)
+MANIFEST_ASSET = "orbit-update-manifest.json"
+SIGNATURE_ASSET = MANIFEST_ASSET + ".sig"
+MANIFEST_FORMAT = "orbit-pc-companion-update-v1"
+_FILE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 CHANNEL_STABLE = "stable"
 CHANNEL_BETA = "beta"
 CHANNELS = (CHANNEL_STABLE, CHANNEL_BETA)
-CHANNEL_BRANCHES = {CHANNEL_STABLE: "main", CHANNEL_BETA: "beta"}
 SETTINGS_SECTION = "updates"
 
 # "4.6.0", "4.6.0b1", "v4.6.0-beta.1", "4.6.0 RC 2". Words (alpha, beta, pre, preview) may leave the
@@ -175,13 +196,6 @@ def mark_beta_notice_shown(store=None):
     _settings_store(store).update(SETTINGS_SECTION, {"betaNoticeShown": True})
 
 
-def branch_download_url(branch, owner=GITHUB_OWNER, repo=GITHUB_REPO):
-    """The zip of a branch, e.g. https://codeload.github.com/AceDimi2005/Orbit/zip/refs/heads/beta."""
-    if branch not in CHANNEL_BRANCHES.values():
-        raise ValueError(f"Unknown update branch: {branch!r}")
-    return f"https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{branch}"
-
-
 def validate_github_url(url):
     """Ensure a URL uses HTTPS and points to an official GitHub host."""
     parsed = urlparse(str(url or ""))
@@ -205,7 +219,9 @@ def _fetch_bytes(url, opener=None, timeout=6.0, accept="application/vnd.github+j
         return response.read(MAX_ARCHIVE_BYTES + 1)
 
 
-def _select_release_download_url(release_payload, owner=GITHUB_OWNER, repo=GITHUB_REPO, branch="main"):
+def _select_release_download_url(release_payload, owner=GITHUB_OWNER, repo=GITHUB_REPO):
+    """The release's zip asset, else GitHub's source zip of the tag. Either is fine: the signed
+    manifest pins every file by hash, not the archive."""
     assets = release_payload.get("assets") or []
     if isinstance(assets, list):
         # Prefer a zip asset containing Windows Agent / Companion files.
@@ -226,7 +242,7 @@ def _select_release_download_url(release_payload, owner=GITHUB_OWNER, repo=GITHU
     zipball = release_payload.get("zipball_url")
     if isinstance(zipball, str) and zipball.startswith("https://"):
         return zipball
-    return branch_download_url(branch, owner=owner, repo=repo)
+    return None
 
 
 def _is_pc_companion_release(release_payload):
@@ -252,6 +268,15 @@ def _is_pc_companion_release(release_payload):
     return True
 
 
+def _asset_url(release_payload, name):
+    for asset in release_payload.get("assets") or []:
+        if isinstance(asset, dict) and str(asset.get("name") or "") == name:
+            url = asset.get("browser_download_url")
+            if isinstance(url, str) and url.startswith("https://"):
+                return url
+    return None
+
+
 def _release_dict_to_candidate(data, owner, repo):
     tag_name = str(data.get("tag_name") or data.get("name") or "").strip()
     latest_version = normalize_version_string(tag_name)
@@ -259,13 +284,19 @@ def _release_dict_to_candidate(data, owner, repo):
         return None
     # GitHub's "pre-release" box or a pre-release version number: only for the beta channel.
     prerelease = bool(data.get("prerelease")) or is_prerelease(latest_version)
+    manifest_url = _asset_url(data, MANIFEST_ASSET)
+    signature_url = _asset_url(data, SIGNATURE_ASSET)
+    signed = bool(manifest_url and signature_url)
     return {
         "latestVersion": latest_version,
         "releaseTitle": str(data.get("name") or f"Orbit PC Companion {display_version(latest_version)}").strip(),
         "releaseNotes": str(data.get("body") or "").strip(),
         "releaseUrl": str(data.get("html_url") or f"https://github.com/{owner}/{repo}/releases").strip(),
-        "downloadUrl": _select_release_download_url(data, owner=owner, repo=repo,
-                                                    branch="beta" if prerelease else "main"),
+        # Only a signed release can be installed from the tray or the apps; the others open on GitHub.
+        "downloadUrl": _select_release_download_url(data, owner=owner, repo=repo) if signed else None,
+        "manifestUrl": manifest_url if signed else None,
+        "signatureUrl": signature_url if signed else None,
+        "signed": signed,
         "publishedAt": data.get("published_at"),
         "source": "github_prerelease" if prerelease else "github_release",
         "branch": None,
@@ -297,37 +328,6 @@ def _check_latest_release(owner, repo, opener=None, timeout=6.0, include_prerele
     return best_candidate
 
 
-def _check_branch_version(owner, repo, branch, opener=None, timeout=6.0):
-    """AGENT_VERSION in orbit_agent.py on a branch ("main" or "beta"), as an update candidate."""
-    raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/Orbit-Windows-Agent/orbit_agent.py"
-    raw = _fetch_bytes(raw_url, opener=opener, timeout=timeout, accept="text/plain")
-    source_text = raw.decode("utf-8", errors="replace")
-    match = _AGENT_VERSION_ASSIGN_RE.search(source_text)
-    if not match:
-        return None
-    latest_version = normalize_version_string(match.group(1))
-    if not latest_version:
-        return None
-    beta = branch == CHANNEL_BRANCHES[CHANNEL_BETA]
-    return {
-        "latestVersion": latest_version,
-        "releaseTitle": f"Orbit PC Companion {display_version(latest_version)}",
-        "releaseNotes": "Latest beta build on the GitHub beta branch." if beta
-        else "Latest public version on GitHub main branch.",
-        "releaseUrl": f"https://github.com/{owner}/{repo}/commits/{branch}" if beta
-        else f"https://github.com/{owner}/{repo}/releases",
-        "downloadUrl": branch_download_url(branch, owner=owner, repo=repo),
-        "publishedAt": None,
-        "source": f"github_{branch}",
-        "branch": branch,
-        "prerelease": is_prerelease(latest_version),
-    }
-
-
-def _check_main_branch_version(owner, repo, opener=None, timeout=6.0):
-    return _check_branch_version(owner, repo, "main", opener=opener, timeout=timeout)
-
-
 def check_for_updates(current_version, owner=GITHUB_OWNER, repo=GITHUB_REPO, opener=None, timeout=6.0,
                       channel=None):
     """Check GitHub for a newer PC Companion on this PC's update channel (see the module notes).
@@ -337,9 +337,10 @@ def check_for_updates(current_version, owner=GITHUB_OWNER, repo=GITHUB_REPO, ope
     channel = current_channel() if channel is None else normalize_channel(channel)
     beta = channel == CHANNEL_BETA
     clean_current = normalize_version_string(current_version) or str(current_version)
-    candidates = []  # stable sources first, so they win a tie
+    candidates = []
     last_error = None
 
+    # Tagged releases only: a branch is never an update source (its files are not signed).
     try:
         candidates.append(_check_latest_release(owner, repo, opener=opener, timeout=timeout, include_prereleases=beta))
     except HTTPError as http_err:
@@ -347,18 +348,6 @@ def check_for_updates(current_version, owner=GITHUB_OWNER, repo=GITHUB_REPO, ope
             last_error = http_err
     except (URLError, ValueError, OSError) as err:
         last_error = err
-
-    for branch in ("main", "beta") if beta else ("main",):
-        try:
-            candidates.append(_check_branch_version(owner, repo, branch, opener=opener, timeout=timeout))
-        except HTTPError as http_err:
-            if branch == "beta" and http_err.code == 404:
-                LOGGER.info("There is no beta branch on GitHub (%s/%s) yet", owner, repo)
-            elif last_error is None:
-                last_error = http_err
-        except (URLError, ValueError, OSError) as err:
-            if last_error is None:
-                last_error = err
 
     chosen = None
     for candidate in candidates:
@@ -370,7 +359,7 @@ def check_for_updates(current_version, owner=GITHUB_OWNER, repo=GITHUB_REPO, ope
     if chosen is None:
         if last_error is not None:
             raise RuntimeError(f"Could not reach GitHub ({owner}/{repo}): {last_error}") from last_error
-        raise RuntimeError(f"No public version information found on GitHub ({owner}/{repo}).")
+        raise RuntimeError(f"No PC Companion release found on GitHub ({owner}/{repo}).")
 
     latest_version = chosen["latestVersion"]
     return {
@@ -381,6 +370,9 @@ def check_for_updates(current_version, owner=GITHUB_OWNER, repo=GITHUB_REPO, ope
         "releaseNotes": chosen["releaseNotes"],
         "releaseUrl": chosen["releaseUrl"],
         "downloadUrl": chosen["downloadUrl"],
+        "manifestUrl": chosen.get("manifestUrl"),
+        "signatureUrl": chosen.get("signatureUrl"),
+        "signed": bool(chosen.get("signed")),
         "publishedAt": chosen["publishedAt"],
         "source": chosen["source"],
         "repository": f"{owner}/{repo}",
@@ -403,50 +395,140 @@ def _find_agent_root_in_zip(namelist):
     raise ValueError("Archive does not contain Orbit-Windows-Agent/orbit_agent.py")
 
 
-def apply_update_archive(zip_bytes, target_dir=None):
-    """Safely extract updated Orbit-Windows-Agent files into target_dir while preserving secrets."""
+def _public_keys(keys):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    loaded = []
+    for key in keys:
+        try:
+            loaded.append(Ed25519PublicKey.from_public_bytes(base64.b64decode(key, validate=True)))
+        except (ValueError, binascii.Error):
+            LOGGER.error("Ignoring a malformed update signing key")
+    return loaded
+
+
+def _decode_signature(signature):
+    raw = bytes(signature or b"")
+    if len(raw) == 64:
+        return raw
+    try:
+        decoded = base64.b64decode(raw.strip(), validate=True)
+    except (ValueError, binascii.Error) as error:
+        raise ValueError("The update signature is not valid base64.") from error
+    if len(decoded) != 64:
+        raise ValueError("The update signature has the wrong length.")
+    return decoded
+
+
+def verify_manifest(manifest_bytes, signature, keys=None):
+    """The manifest as a dict after its Ed25519 signature checked out; ValueError otherwise.
+
+    Also checks the manifest's shape: format, product, a version and at least orbit_agent.py, every
+    file a top-level name with an updatable extension and a lowercase SHA-256."""
+    from cryptography.exceptions import InvalidSignature
+    if not isinstance(manifest_bytes, (bytes, bytearray)) or len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        raise ValueError("The update manifest is missing or too large.")
+    raw_signature = _decode_signature(signature)
+    public_keys = _public_keys(UPDATE_SIGNING_KEYS if keys is None else keys)
+    for public_key in public_keys:
+        try:
+            public_key.verify(raw_signature, bytes(manifest_bytes))
+            break
+        except InvalidSignature:
+            continue
+    else:
+        raise ValueError("The update is not signed by Orbit. It was not installed.")
+    try:
+        manifest = json.loads(bytes(manifest_bytes).decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise ValueError("The signed update manifest is not valid JSON.") from error
+    if not isinstance(manifest, dict) or manifest.get("format") != MANIFEST_FORMAT \
+            or manifest.get("product") != "orbit-pc-companion":
+        raise ValueError("The signed manifest is not an Orbit PC Companion update.")
+    version = normalize_version_string(str(manifest.get("version") or ""))
+    files = manifest.get("files")
+    if not version or _version_parts(version) is None or not isinstance(files, dict) or not files:
+        raise ValueError("The signed update manifest has no version or no files.")
+    for name, digest in files.items():
+        if not isinstance(name, str) or not _FILE_NAME_RE.match(name) or name in PRESERVED_FILENAMES \
+                or Path(name).suffix.lower() not in UPDATABLE_EXTENSIONS:
+            raise ValueError(f"The signed update manifest lists a file the updater never writes: {name!r}")
+        if not isinstance(digest, str) or not _SHA256_RE.match(digest):
+            raise ValueError(f"The signed update manifest has no valid SHA-256 for {name}.")
+    if "orbit_agent.py" not in files:
+        raise ValueError("The signed update manifest does not include orbit_agent.py.")
+    manifest["version"] = version
+    return manifest
+
+
+def apply_update_archive(zip_bytes, manifest, target_dir=None):
+    """Writes exactly the files a verified manifest lists, after every one matched its SHA-256.
+
+    `manifest` comes from `verify_manifest`. Nothing is written when one file is missing from the
+    archive or differs from its hash; files the archive has beyond the manifest are ignored, and the
+    token, widget token and Sunshine login next to the agent are never touched."""
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        raise ValueError("Updates are installed only with a verified, signed manifest.")
     if len(zip_bytes) > MAX_ARCHIVE_BYTES:
         raise ValueError("Update archive exceeds maximum permitted size.")
     destination = Path(target_dir).resolve() if target_dir is not None else Path(__file__).resolve().parent
     destination.mkdir(parents=True, exist_ok=True)
 
-    updated_files = []
+    files = manifest["files"]
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
         prefix = _find_agent_root_in_zip(archive.namelist())
+        members = {}
+        for member in archive.infolist():
+            normalized = member.filename.replace("\\", "/")
+            if not member.is_dir() and normalized.startswith(prefix):
+                members[normalized[len(prefix):]] = member
         with tempfile.TemporaryDirectory(prefix="orbit_update_") as staging_raw:
             staging = Path(staging_raw)
-            for member in archive.infolist():
-                if member.is_dir():
-                    continue
-                normalized = member.filename.replace("\\", "/")
-                if prefix and not normalized.startswith(prefix):
-                    continue
-                relative_str = normalized[len(prefix):] if prefix else normalized
-                if not relative_str or "/" in relative_str:
-                    # Only update top-level files inside Orbit-Windows-Agent
-                    continue
-                if relative_str in PRESERVED_FILENAMES:
-                    continue
-                rel_path = Path(relative_str)
-                if rel_path.suffix.lower() not in UPDATABLE_EXTENSIONS:
-                    continue
-                staged_file = staging / rel_path.name
-                staged_file.write_bytes(archive.read(member.filename))
-                updated_files.append(rel_path.name)
-
-            if "orbit_agent.py" not in updated_files:
-                raise ValueError("Update archive did not include orbit_agent.py")
-
+            for name, expected in files.items():
+                if name in PRESERVED_FILENAMES or "/" in name or "\\" in name:
+                    raise ValueError(f"Refusing to write {name!r} from an update.")
+                member = members.get(name)
+                if member is None:
+                    raise ValueError(f"The update archive is missing {name}.")
+                if member.file_size > MAX_ARCHIVE_BYTES:
+                    raise ValueError(f"{name} in the update archive is too large.")
+                content = archive.read(member)
+                if hashlib.sha256(content).hexdigest() != expected:
+                    raise ValueError(f"{name} in the update archive does not match the signed manifest. Nothing was installed.")
+                (staging / name).write_bytes(content)
+            # Every file checked out: only now is the running agent's folder changed.
+            updated_files = sorted(files)
             for filename in updated_files:
                 shutil.copy2(staging / filename, destination / filename)
-
     return updated_files
 
 
-def download_and_apply_update(download_url, target_dir=None, opener=None, timeout=15.0):
-    """Download a GitHub zip archive and apply updated companion files."""
-    zip_bytes = _fetch_bytes(download_url, opener=opener, timeout=timeout, accept="application/octet-stream")
-    return apply_update_archive(zip_bytes, target_dir=target_dir)
+def download_and_apply_update(info, target_dir=None, opener=None, timeout=15.0, keys=None):
+    """Installs the release `check_for_updates` returned, only if its signed manifest checks out.
+
+    The manifest must be signed by a key in UPDATE_SIGNING_KEYS, name the release's version, and that
+    version must be newer than `info["currentVersion"]` (no downgrades or replays of an older update)."""
+    if not isinstance(info, dict):
+        raise ValueError("Unsigned update archives are not installed any more. Use a signed release.")
+    manifest_url, signature_url, archive_url = info.get("manifestUrl"), info.get("signatureUrl"), info.get("downloadUrl")
+    current = normalize_version_string(str(info.get("currentVersion") or ""))
+    if not (manifest_url and signature_url and archive_url):
+        raise ValueError("This release is not signed, so it cannot be installed automatically.")
+    if not current:
+        raise ValueError("The running version is unknown, so the update cannot be checked.")
+    manifest_bytes = _fetch_bytes(manifest_url, opener=opener, timeout=timeout, accept="application/octet-stream")
+    signature = _fetch_bytes(signature_url, opener=opener, timeout=timeout, accept="application/octet-stream")
+    if len(signature) > MAX_SIGNATURE_BYTES:
+        raise ValueError("The update signature is too large.")
+    manifest = verify_manifest(manifest_bytes, signature, keys=keys)
+    expected = normalize_version_string(str(info.get("latestVersion") or ""))
+    if manifest["version"] != expected:
+        raise ValueError(f"The signed manifest is for {manifest['version']}, not {expected}. Nothing was installed.")
+    if not is_newer_version(manifest["version"], current):
+        raise ValueError(f"The signed update {manifest['version']} is not newer than {current}. Nothing was installed.")
+    zip_bytes = _fetch_bytes(archive_url, opener=opener, timeout=timeout, accept="application/octet-stream")
+    if len(zip_bytes) > MAX_ARCHIVE_BYTES:
+        raise ValueError("Update archive exceeds maximum permitted size.")
+    return apply_update_archive(zip_bytes, manifest, target_dir=target_dir)
 
 
 def open_releases_page(url=GITHUB_RELEASES_PAGE):

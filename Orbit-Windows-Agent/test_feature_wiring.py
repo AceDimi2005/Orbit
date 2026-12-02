@@ -15,14 +15,17 @@ class FeatureWiringTests(unittest.TestCase):
                  "/api/energy/price", "/api/energy/settings", "/api/energy/summary", "/api/summary",
                  "/api/presentation", "/api/presentation/slide.png", "/api/webcam")
         token = "test-control-token-at-least-24-chars"
-        client = TestClient(agent.app)
+        # Token checks over HTTPS; plain HTTP is refused before any token is read (orbit_security).
+        client = TestClient(agent.app, base_url="https://testserver")
+        plain = TestClient(agent.app)
+        self.addCleanup(plain.close)
         self.addCleanup(client.close)
         with patch.object(agent, "API_TOKEN", token), patch.object(agent, "WIDGET_TOKEN", "widget-only-token"):
             for path in paths:
                 with self.subTest(path=path):
                     self.assertEqual(client.get(path).status_code, 401)
                     self.assertEqual(client.get(path, headers={"Authorization": "Bearer widget-only-token"}).status_code, 401)
-                    self.assertEqual(client.get(path, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
+                    self.assertEqual(plain.get(path, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
 
     def test_new_actions_require_main_token_and_https_before_doing_anything(self):
         posts = (("/api/input/hotkey", {"keys": ["alt", "f10"]}), ("/api/open-url", {"url": "https://example.com"}),
@@ -32,7 +35,10 @@ class FeatureWiringTests(unittest.TestCase):
                  ("/api/webcam/install", None), ("/api/webcam/uninstall", None))
         puts = (("/api/energy/price", {"pricePerKWh": 1.07, "currency": "RON"}), ("/api/energy/settings", {"baseWatts": 70}))
         token = "test-control-token-at-least-24-chars"
-        client = TestClient(agent.app)
+        # Token checks over HTTPS; plain HTTP is refused before any token is read (orbit_security).
+        client = TestClient(agent.app, base_url="https://testserver")
+        plain = TestClient(agent.app)
+        self.addCleanup(plain.close)
         self.addCleanup(client.close)
         with patch.object(agent, "API_TOKEN", token), patch.object(agent, "WIDGET_TOKEN", "widget-only-token"), \
              patch.object(agent.orbit_input, "press_chord") as press, patch.object(agent.orbit_links, "open_url") as opened, \
@@ -44,12 +50,12 @@ class FeatureWiringTests(unittest.TestCase):
                     # Authentication is checked before the body, so a missing body is still 401.
                     self.assertEqual(client.post(path).status_code, 401)
                     self.assertEqual(client.post(path, json=body, headers={"Authorization": "Bearer widget-only-token"}).status_code, 401)
-                    self.assertEqual(client.post(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
+                    self.assertEqual(plain.post(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
             for path, body in puts:
                 with self.subTest(path=path):
                     self.assertEqual(client.put(path, json=body).status_code, 401)
                     self.assertEqual(client.put(path, json=body, headers={"Authorization": "Bearer widget-only-token"}).status_code, 401)
-                    self.assertEqual(client.put(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
+                    self.assertEqual(plain.put(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
             press.assert_not_called()
             opened.assert_not_called()
             com.assert_not_called()
@@ -60,7 +66,10 @@ class FeatureWiringTests(unittest.TestCase):
                   ("post", "/api/deck/run", {"action": {"type": "system", "name": "lock"}}),
                   ("post", "/api/deck/buttons/ABC/run", None), ("get", "/api/deck/apps", None), ("get", "/api/deck/obs", None))
         token = "test-control-token-at-least-24-chars"
-        client = TestClient(agent.app)
+        # Token checks over HTTPS; plain HTTP is refused before any token is read (orbit_security).
+        client = TestClient(agent.app, base_url="https://testserver")
+        plain = TestClient(agent.app)
+        self.addCleanup(plain.close)
         self.addCleanup(client.close)
         with patch.object(agent, "API_TOKEN", token), patch.object(agent, "WIDGET_TOKEN", "widget-only-token"), \
              patch.object(agent, "perform_action") as perform, patch.object(agent.orbit_input, "press_chord") as press, \
@@ -70,7 +79,7 @@ class FeatureWiringTests(unittest.TestCase):
                 with self.subTest(path=path, method=method):
                     self.assertEqual(getattr(client, method)(path, **options).status_code, 401)
                     self.assertEqual(getattr(client, method)(path, headers={"Authorization": "Bearer widget-only-token"}, **options).status_code, 401)
-                    self.assertEqual(getattr(client, method)(path, headers={"Authorization": f"Bearer {token}"}, **options).status_code, 426)
+                    self.assertEqual(getattr(plain, method)(path, headers={"Authorization": f"Bearer {token}"}, **options).status_code, 426)
             perform.assert_not_called()
             press.assert_not_called()
             saved.assert_not_called()
@@ -90,6 +99,10 @@ class FeatureWiringTests(unittest.TestCase):
                 client = TestClient(agent.app, base_url=base_url)
                 self.addCleanup(client.close)
                 with self.subTest(base_url=base_url):
+                    if base_url.startswith("http:"):
+                        # Since 4.7 the plain-HTTP port only answers discovery and pairing.
+                        self.assertEqual(client.get("/api/capabilities", headers={"Authorization": f"Bearer {token}"}).status_code, 426)
+                        continue
                     self.assertEqual(client.get("/api/capabilities").status_code, 401)
                     self.assertEqual(client.get("/api/capabilities", headers={"Authorization": "Bearer widget-only-token"}).status_code, 401)
                     response = client.get("/api/capabilities", headers={"Authorization": f"Bearer {token}"})
@@ -117,7 +130,10 @@ class FeatureWiringTests(unittest.TestCase):
     def test_stream_display_routes_need_main_token_and_https_and_are_bundled(self):
         from pathlib import Path
         token = "test-control-token-at-least-24-chars"
-        client = TestClient(agent.app)
+        # Token checks over HTTPS; plain HTTP is refused before any token is read (orbit_security).
+        client = TestClient(agent.app, base_url="https://testserver")
+        plain = TestClient(agent.app)
+        self.addCleanup(plain.close)
         self.addCleanup(client.close)
         requests = (("GET", "/api/stream/display", None), ("POST", "/api/stream/display/fill", {"enabled": True}),
                     ("POST", "/api/stream/display/modes", {"width": 2556, "height": 1179, "refreshRate": 120}),
@@ -132,7 +148,7 @@ class FeatureWiringTests(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(client.request(method, path, json=body).status_code, 401)
                     self.assertEqual(client.request(method, path, json=body, headers={"Authorization": "Bearer widget-only-token"}).status_code, 401)
-                    self.assertEqual(client.request(method, path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
+                    self.assertEqual(plain.request(method, path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code, 426)
             for mocked in (fill, modes, second, revert, status):
                 mocked.assert_not_called()
         self.assertTrue({"streamDisplay", "secondScreen"} <= set(agent.capabilities_payload()["features"]))

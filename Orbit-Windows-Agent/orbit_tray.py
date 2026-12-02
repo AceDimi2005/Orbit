@@ -75,6 +75,7 @@ MF_DISABLED = 0x00000002
 MF_CHECKED = 0x00000008
 MF_UNCHECKED = 0x00000000
 MF_SEPARATOR = 0x00000800
+MF_POPUP = 0x00000010
 
 TPM_RIGHTBUTTON = 0x0002
 TPM_NONOTIFY = 0x0080
@@ -89,12 +90,17 @@ ID_EXIT = 1006
 ID_CHECK_UPDATES = 1007
 ID_TOGGLE_BOOT = 1008
 ID_BETA_UPDATES = 1009  # checkable: this PC's update channel, stable or beta (orbit_updater)
+ID_LEGACY_HTTP = 1010  # checkable: "Allow legacy HTTP clients" (orbit_security), off by default
+ID_REVOKE_SHARED = 2999  # Paired devices → the shared token older apps use
+ID_REVOKE_DEVICE_BASE = 3000  # Paired devices → one entry per device (3000 + index)
+MAX_DEVICE_MENU_ITEMS = 40
 ID_STREAM_DISPLAY_SETUP = 1021  # "Set up full-screen streaming…" (orbit_stream_display)
 ID_ELECTRICITY_PRICE = 1061
 
 BOOT_TASK_NAME = "Orbit PC Companion (boot)"
 
 IDOK = 1
+IDCANCEL = 2
 IDYES = 6
 IDNO = 7
 
@@ -541,7 +547,7 @@ class OrbitTrayIcon:
                  token_provider=None, update_checker=None, update_installer=None,
                  release_page_opener=None, icon_path=ICON_PATH, log_path=None,
                  notify_on_start=False, apis=None, boot_task=None, power_listener=None,
-                 settings_store=None):
+                 settings_store=None, device_registry=None):
         self.status_provider = status_provider
         self.on_stop = on_stop
         # power_listener("suspend" | "resume" | "session-ending"), called on the tray thread (the
@@ -549,7 +555,11 @@ class OrbitTrayIcon:
         self.power_listener = power_listener
         self.startup = startup_manager or StartupManager()
         self.boot_task = boot_task or BootTaskManager()
+        # Creates a new per-device token for manual setup (never the shared one); see ID_COPY_TOKEN.
         self.token_provider = token_provider
+        # orbit_security.DeviceRegistry behind "Paired devices" (None hides the submenu).
+        self.device_registry = device_registry
+        self._device_commands = {}
         self.update_checker = update_checker
         self.update_installer = update_installer
         self.release_page_opener = release_page_opener
@@ -653,7 +663,14 @@ class OrbitTrayIcon:
             {"id": ID_CHECK_UPDATES, "label": "Check for updates...", "enabled": True, "checked": False},
             {"id": ID_BETA_UPDATES, "label": "Beta updates", "enabled": True, "checked": beta_updates},
             {"id": ID_SHOW_DETAILS, "label": "Connection details...", "enabled": True, "checked": False},
-            {"id": ID_COPY_TOKEN, "label": "Copy manual pairing token", "enabled": bool(self.token_provider), "checked": False},
+            {"id": ID_COPY_TOKEN, "label": "Copy manual pairing token...", "enabled": bool(self.token_provider), "checked": False},
+        ])
+        devices_menu = self.paired_devices_menu()
+        if devices_menu is not None:
+            items.append(devices_menu)
+        items.extend([
+            {"id": ID_LEGACY_HTTP, "label": "Allow legacy HTTP clients", "enabled": True,
+             "checked": self.legacy_http_allowed()},
             {"id": ID_STREAM_DISPLAY_SETUP, "label": "Set up full-screen streaming…", "enabled": True, "checked": False},
         ])
         items.append({"id": ID_ELECTRICITY_PRICE, "label": "Electricity price...", "enabled": True, "checked": False})
@@ -714,19 +731,15 @@ class OrbitTrayIcon:
             self.show_connection_details()
             return "details_shown"
         if command_id == ID_COPY_TOKEN:
-            if callable(self.token_provider):
-                token = self.token_provider()
-                if token:
-                    try:
-                        from orbit_desktop import WindowsClipboard
-                        WindowsClipboard().write(token)
-                        self.show_notification(
-                            "Orbit PC Companion",
-                            "Manual pairing token copied to clipboard. Keep this token private.",
-                        )
-                    except Exception:
-                        LOGGER.exception("Could not copy manual pairing token")
-            return "token_copied"
+            self._run_in_background(self.copy_manual_token, "orbit-tray-token")
+            return "token_requested"
+        if command_id == ID_LEGACY_HTTP:
+            self._run_in_background(self.toggle_legacy_http, "orbit-tray-legacy-http")
+            return "legacy_http_toggle_started"
+        if command_id == ID_REVOKE_SHARED or command_id in self._device_commands:
+            target = "shared" if command_id == ID_REVOKE_SHARED else self._device_commands[command_id]
+            self._run_in_background(lambda: self.revoke_device(target), "orbit-tray-revoke")
+            return "revoke_started"
         if command_id == ID_STREAM_DISPLAY_SETUP:
             self.show_stream_display_setup()
             return "stream_display_setup_shown"
@@ -744,6 +757,114 @@ class OrbitTrayIcon:
             self.show_electricity_price()
             return "electricity_price_shown"
         return None
+
+    def _run_in_background(self, function, name):
+        """Dialogs block until answered, so commands with one run off the tray's message loop."""
+        threading.Thread(target=function, daemon=True, name=name).start()
+        return None
+
+    # Security: manual token, paired devices, legacy HTTP ------------------------------------
+
+    def copy_manual_token(self):
+        """After a confirmation, creates a token for one device and copies it to the clipboard. It is
+        never shown in the log; it appears in Paired devices as "Manual setup" and can be revoked."""
+        if not callable(self.token_provider):
+            return "unavailable"
+        choice = self._show_message_box_sync(
+            "This creates a new pairing token for one device and copies it to the clipboard.\n\n"
+            "Use it only for manual setup in Orbit (Add manually) when Find my PC cannot reach this PC. "
+            "Anyone with this token can control the PC: paste it into Orbit, then clear the clipboard. "
+            "It appears in Paired devices as \"Manual setup\", where you can revoke it.\n\nCreate the token?",
+            "Orbit · Manual pairing token", 0x00040024)  # MB_YESNO | MB_ICONQUESTION | MB_TOPMOST
+        if choice != IDYES:
+            return "cancelled"
+        try:
+            token = self.token_provider()
+            from orbit_desktop import WindowsClipboard
+            WindowsClipboard().write(token)
+        except Exception:
+            LOGGER.exception("Could not create or copy a manual pairing token")
+            self.show_notification("Orbit PC Companion", "Could not copy a manual pairing token.")
+            return "failed"
+        self.show_notification("Orbit PC Companion", "Pairing token copied for one device. Keep it private.")
+        return "token_copied"
+
+    def paired_devices_menu(self):
+        """The "Paired devices" submenu: one item per device (click to revoke) plus the shared token."""
+        registry = self.device_registry
+        if registry is None:
+            return None
+        from orbit_security import format_last_seen
+        commands = {}
+        children = []
+        try:
+            devices = registry.devices()[:MAX_DEVICE_MENU_ITEMS]
+            shared_active = not registry.legacy_revoked()
+        except Exception:
+            LOGGER.exception("Could not read the paired devices")
+            devices, shared_active = [], False
+        for index, device in enumerate(devices):
+            command = ID_REVOKE_DEVICE_BASE + index
+            commands[command] = device["id"]
+            label = f"{device['name']} · seen {format_last_seen(device.get('lastSeen'))} · Revoke..."
+            children.append({"id": command, "label": label, "enabled": True, "checked": False})
+        if shared_active:
+            if children:
+                children.append({"separator": True})
+            children.append({"id": ID_REVOKE_SHARED, "label": "Shared token (older Orbit apps) · Revoke...",
+                             "enabled": True, "checked": False})
+        if not children:
+            children.append({"id": 0, "label": "No paired devices", "enabled": False, "checked": False})
+        self._device_commands = commands
+        return {"id": 0, "label": "Paired devices", "enabled": True, "checked": False, "submenu": children}
+
+    def revoke_device(self, device_id):
+        registry = self.device_registry
+        if registry is None:
+            return "unavailable"
+        if device_id == "shared":
+            text = ("Revoke the shared token?\n\nDevices paired before Orbit PC Companion 4.7, and manual setups "
+                    "made with that token, stop connecting until you pair them again with Find my PC. "
+                    "Devices listed with their own name keep working.")
+        else:
+            name = next((d["name"] for d in registry.devices() if d["id"] == device_id), "this device")
+            text = (f"Revoke {name}?\n\nIt stops connecting to this PC at once. "
+                    "To use it again, pair it with Find my PC.")
+        if self._show_message_box_sync(text, "Orbit · Paired devices", 0x00040134) != IDYES:  # YESNO | WARNING | DEFBUTTON2
+            return "cancelled"
+        try:
+            done = registry.revoke_legacy() if device_id == "shared" else registry.revoke(device_id)
+        except Exception:
+            LOGGER.exception("Could not revoke a paired device")
+            done = False
+        self.show_notification("Orbit PC Companion", "Access revoked." if done else "Could not revoke this device.")
+        return "revoked" if done else "failed"
+
+    def legacy_http_allowed(self):
+        try:
+            from orbit_security import legacy_http_allowed
+            return legacy_http_allowed(self.settings_store)
+        except Exception:
+            return False
+
+    def toggle_legacy_http(self):
+        """Turning it on warns first (tokens travel unencrypted); turning it off needs no question."""
+        from orbit_security import set_legacy_http_allowed
+        if not self.legacy_http_allowed():
+            choice = self._show_message_box_sync(
+                "Allow older Orbit apps to connect over plain HTTP (port 8765)?\n\n"
+                "The pairing token and every command then travel unencrypted, so anyone on this network "
+                "could read them and control this PC. Turn this on only until all your devices run the latest "
+                "Orbit, then turn it off again.\n\nAllow legacy HTTP clients?",
+                "Orbit · Legacy HTTP clients", 0x00040134)
+            if choice != IDYES:
+                return "cancelled"
+            set_legacy_http_allowed(True, self.settings_store)
+            self.show_notification("Orbit PC Companion", "Legacy HTTP clients allowed. Turn this off when you can.")
+            return "legacy_http_on"
+        set_legacy_http_allowed(False, self.settings_store)
+        self.show_notification("Orbit PC Companion", "Only encrypted connections are accepted now.")
+        return "legacy_http_off"
 
     def show_electricity_price(self):
         """Country, price per kWh and its source, and how to change it from the phone (orbit_energy)."""
@@ -902,7 +1023,7 @@ class OrbitTrayIcon:
         choice = self._show_message_box_sync(prompt, "Orbit PC Companion · Update Available", flags)
         if can_self_update and choice == IDYES:
             try:
-                updated = installer(download_url)
+                updated = installer(result)  # verifies the signed manifest before writing anything
                 self.show_notification(
                     "Orbit PC Companion Updated",
                     f"Updated {len(updated)} files to version {latest_shown}. Restart Orbit to use the new version.",
@@ -1047,16 +1168,7 @@ class OrbitTrayIcon:
         if not menu:
             return
         try:
-            for item in self.build_menu_items():
-                if item.get("separator"):
-                    user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-                    continue
-                flags = MF_STRING
-                if not item.get("enabled", True):
-                    flags |= MF_GRAYED | MF_DISABLED
-                if item.get("checked"):
-                    flags |= MF_CHECKED
-                user32.AppendMenuW(menu, flags, int(item.get("id") or 0), item["label"])
+            self._append_menu_items(user32, menu, self.build_menu_items())
             point = POINT()
             user32.GetCursorPos(ctypes.byref(point))
             user32.SetForegroundWindow(hwnd)
@@ -1074,6 +1186,27 @@ class OrbitTrayIcon:
             user32.DestroyMenu(menu)
         if selected > 0:
             self.execute_command(selected)
+
+    @staticmethod
+    def _append_menu_items(user32, menu, items):
+        for item in items:
+            if item.get("separator"):
+                user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+                continue
+            if item.get("submenu") is not None:
+                submenu = user32.CreatePopupMenu()
+                if not submenu:
+                    continue
+                OrbitTrayIcon._append_menu_items(user32, submenu, item["submenu"])
+                # The parent menu owns the submenu: DestroyMenu(menu) frees both.
+                user32.AppendMenuW(menu, MF_POPUP | MF_STRING, int(submenu), item["label"])
+                continue
+            flags = MF_STRING
+            if not item.get("enabled", True):
+                flags |= MF_GRAYED | MF_DISABLED
+            if item.get("checked"):
+                flags |= MF_CHECKED
+            user32.AppendMenuW(menu, flags, int(item.get("id") or 0), item["label"])
 
     def _load_icons(self, user32, kernel32):
         resolved = ensure_icon_file(self.icon_path)

@@ -264,7 +264,7 @@ class InputRouteTests(unittest.TestCase):
     def test_hotkey_requires_token_and_https(self):
         with patch.object(agent.orbit_input, "press_chord") as press:
             self.assertEqual(self.client.post("/api/input/hotkey", json={"keys": ["alt", "f10"]}).status_code, 401)
-            self.assertEqual(self.client.post("http://testserver/api/input/hotkey", json={"keys": ["alt", "f10"]}).status_code, 401)
+            self.assertEqual(self.client.post("http://testserver/api/input/hotkey", json={"keys": ["alt", "f10"]}).status_code, 426)
             response = self.client.post("http://testserver/api/input/hotkey", json={"keys": ["alt", "f10"]}, headers=AUTH)
             self.assertEqual(response.status_code, 426)
             press.assert_not_called()
@@ -316,12 +316,15 @@ class InputRouteTests(unittest.TestCase):
             self.assertEqual(self.client.post("/api/input/keyboard?key=ctrl%2Bc", headers=AUTH).status_code, 422)
             windll.user32.keybd_event.assert_not_called()
 
-    def test_keyboard_presses_the_key_before_typing_text_and_works_over_http(self):
+    def test_keyboard_presses_the_key_before_typing_text_and_needs_https(self):
         order = []
         user32 = MagicMock()
         user32.VkKeyScanW.side_effect = lambda char: ord(char.upper())
         user32.keybd_event.side_effect = lambda vk, scan, flags, extra: order.append(("type", vk, flags))
-        client = TestClient(agent.app)  # legacy port: the keyboard route keeps working over HTTP
+        plain = TestClient(agent.app)  # the legacy port refuses it since agent 4.7 (orbit_security)
+        self.addCleanup(plain.close)
+        self.assertEqual(plain.post("/api/input/keyboard?key=enter&text=hi", headers=AUTH).status_code, 426)
+        client = TestClient(agent.app, base_url="https://testserver")
         self.addCleanup(client.close)
         with patch.object(agent, "require_windows"), patch.object(agent.ctypes, "windll", create=True) as windll, \
              patch.object(agent.orbit_input, "tap", side_effect=lambda name: order.append(("tap", name))):
