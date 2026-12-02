@@ -163,7 +163,7 @@ struct ClassicDesignToggleSection: View {
         Section {
             Toggle(isOn: toggleBinding) {
                 HStack(spacing: 12) {
-                    ClassicDesignToggleIconBadge(tint: theme.accent)
+                    ClassicIconBadge(systemName: "clock.arrow.circlepath", tint: theme.classicAccent, size: 30)
                     Text("Classic design (1.0 look)")
                         .foregroundStyle(.white)
                 }
@@ -174,10 +174,10 @@ struct ClassicDesignToggleSection: View {
                     design.restartNow()
                 } label: {
                     HStack(spacing: 12) {
-                        ClassicDesignToggleIconBadge(systemName: "arrow.clockwise", tint: theme.accent)
+                        ClassicIconBadge(systemName: "arrow.clockwise", tint: theme.classicAccent, size: 30)
                         Text("Restart now")
                             .fontWeight(.semibold)
-                            .foregroundStyle(theme.accent)
+                            .foregroundStyle(theme.classicAccent)
                     }
                 }
             }
@@ -186,7 +186,7 @@ struct ClassicDesignToggleSection: View {
         } footer: {
             Text(footerText)
         }
-        .modifier(ClassicDesignToggleRowBackground())
+        .classicRow()
         .alert(alertTitle, isPresented: $showsRestartAlert) {
             Button("Restart now") {
                 OrbitHaptics.press()
@@ -196,38 +196,5 @@ struct ClassicDesignToggleSection: View {
         } message: {
             Text(alertMessage)
         }
-    }
-}
-
-/// Lightweight 1.0-styled badge used inside `ClassicDesignToggleSection` when rendered in Classic chrome.
-private struct ClassicDesignToggleIconBadge: View {
-    var systemName: String = "clock.arrow.circlepath"
-    var tint: Color
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
-                )
-            Image(systemName: systemName)
-                .font(.system(size: 13.2, weight: .semibold))
-                .foregroundStyle(tint)
-        }
-        .frame(width: 30, height: 30)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct ClassicDesignToggleRowBackground: ViewModifier {
-    @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
-    @AppStorage("orbit.style") private var style: OrbitVisualStyle = .improved
-
-    func body(content: Content) -> some View {
-        content.listRowBackground(
-            theme.surface.opacity(style == .improved ? 0.92 : 0.6)
-        )
     }
 }

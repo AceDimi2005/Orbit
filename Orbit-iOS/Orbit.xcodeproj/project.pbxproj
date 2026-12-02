@@ -283,8 +283,9 @@
 		A9000000000000000000DA52 /* OrbitPCDisplayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */; };
 		A9000000000000000000DA53 /* OrbitPCDisplayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */; };
 		A9000000000000000000DA55 /* DisplayModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA54 /* DisplayModeView.swift */; };
-		A2C1A551C000000000000001 /* ClassicDesignMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000001 /* ClassicDesignMode.swift */; };
-		A2C1A551C000000000000002 /* ClassicRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000002 /* ClassicRootView.swift */; };
+		A2C1A551C000000000000001 /* ClassicComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000001 /* ClassicComponents.swift */; };
+		A2C1A551C000000000000002 /* ClassicDesignMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000002 /* ClassicDesignMode.swift */; };
+		A2C1A551C000000000000003 /* ClassicRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000003 /* ClassicRootView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -566,8 +567,9 @@
 		B80000000000000000000005 /* OrbitNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OrbitNotificationService.entitlements; sourceTree = "<group>"; };
 		B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitPCDisplayAudio.swift; sourceTree = "<group>"; };
 		B2000000000000000000DA54 /* DisplayModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayModeView.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000001 /* ClassicDesignMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignMode.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000002 /* ClassicRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicRootView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000001 /* ClassicComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicComponents.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000002 /* ClassicDesignMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignMode.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000003 /* ClassicRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicRootView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -992,8 +994,9 @@
 		C2C1A551C000000000000001 /* Classic */ = {
 			isa = PBXGroup;
 			children = (
-				B2C1A551C000000000000001 /* ClassicDesignMode.swift */,
-				B2C1A551C000000000000002 /* ClassicRootView.swift */,
+				B2C1A551C000000000000001 /* ClassicComponents.swift */,
+				B2C1A551C000000000000002 /* ClassicDesignMode.swift */,
+				B2C1A551C000000000000003 /* ClassicRootView.swift */,
 			);
 			path = Classic;
 			sourceTree = "<group>";
@@ -1387,8 +1390,9 @@
 				A10000000000000000000003 /* ModelsAndServices.swift in Sources */,
 				A10000000000000000000004 /* LiquidGlassComponents.swift in Sources */,
 				A10000000000000000000002 /* ContentView.swift in Sources */,
-				A2C1A551C000000000000001 /* ClassicDesignMode.swift in Sources */,
-				A2C1A551C000000000000002 /* ClassicRootView.swift in Sources */,
+				A2C1A551C000000000000001 /* ClassicComponents.swift in Sources */,
+				A2C1A551C000000000000002 /* ClassicDesignMode.swift in Sources */,
+				A2C1A551C000000000000003 /* ClassicRootView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
