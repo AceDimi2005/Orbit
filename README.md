@@ -170,15 +170,13 @@ Broadcastul UDP poate avea restricții suplimentare pe iPhone; verifică nota di
 
 ### Icon
 
-Iconul este deja inclus în `Orbit-iOS/Orbit/Assets.xcassets/AppIcon.appiconset/OrbitIcon.png`. Pentru a-l schimba, deschide **Assets → AppIcon** în Xcode și înlocuiește imaginea universală de 1024 × 1024 cu un PNG pătrat, opac. iOS aplică forma colțurilor.
-
-Generat cu instrumentul integrat imagegen. Promptul folosit: „Create a finished square iOS app icon image for Orbit, a refined PC companion app for monitoring and remote control. Deep midnight navy full-bleed opaque background. A single striking luminous cyan and ice-blue orbital ring around a small central polished dark sphere, subtle 3D glass and satin-metal depth, one bright satellite point. Elegant restrained premium technology aesthetic, strong recognizable silhouette at small size, centered composition occupying 70% of square. No text, letters, computer drawing, mockup, border, rounded square mask, or external padding. The entire 1024 by 1024 image IS the icon artwork, corners opaque navy.”
+Iconurile Orbit folosesc identitatea **Satelit** (inel cu deschidere și satelit cyan) și se găsesc în `Orbit-iOS/Orbit/Assets.xcassets/AppIcon.appiconset` (variante 1024 × 1024 light, dark și tinted), alături de cele 5 variante Pro (`AppIcon-{Neon,Gold,Crimson,Matrix,Minimal}`) și grupul static **Classic** (`AppIcon-Classic*`, cu arta anterioară). Toate activele de brand (iOS/iPadOS, Watch, Mac, straturile Apple TV, Top Shelf, `orbit.ico` pentru Windows, vectori și fișele de brand) se regenerează cu `python3 brand/make_icons.py` (necesită `numpy` și `Pillow`); vezi [brand/README.md](brand/README.md).
 
 ### Publicare Apple TV
 
 Selectează schema **OrbitTV**, destinația **Any tvOS Device**, apoi **Product → Archive**. Buildul curent este **10**. După actualizarea proiectului creează o arhivă nouă; arhivele vechi din Organizer păstrează configurația veche.
 
-Catalogul `OrbitTV/Assets.xcassets/AppIcon.brandassets` include iconuri pe straturi pentru Home Screen și App Store, plus Top Shelf normal și Wide în variante 1x/2x. Ambele configurații folosesc **AppIcon**. Cheile `CFBundleIcons.CFBundlePrimaryIcon` și `TVTopShelfImage.TVTopShelfPrimaryImageWide` trebuie să existe și în `Info.plist` din aplicația arhivată, împreună cu imaginile compilate. Verificare locală: `python3 Orbit-iOS/Tests/check_tvos_assets.py --app /cale/OrbitTV.xcarchive/Products/Applications/OrbitTV.app`. Toate iconurile (iPhone/iPad, Watch, Mac, straturile Apple TV, Top Shelf și logo-ul `OrbitMark`) se regenerează cu `python3 Orbit-iOS/Tools/generate_app_icons.py` (necesită numpy, scipy și Pillow); iconurile Orbit Pro alternative nu sunt atinse.
+Catalogul `OrbitTV/Assets.xcassets/AppIcon.brandassets` include iconuri pe straturi pentru Home Screen și App Store, plus Top Shelf normal și Wide în variante 1x/2x. Ambele configurații folosesc **AppIcon**. Cheile `CFBundleIcons.CFBundlePrimaryIcon` și `TVTopShelfImage.TVTopShelfPrimaryImageWide` trebuie să existe și în `Info.plist` din aplicația arhivată, împreună cu imaginile compilate. Verificare locală: `python3 Orbit-iOS/Tests/check_tvos_assets.py --app /cale/OrbitTV.xcarchive/Products/Applications/OrbitTV.app`. Toate iconurile (iPhone/iPad, Watch, Mac, straturile Apple TV, Top Shelf, `OrbitMark` și `orbit.ico`) se regenerează cu `python3 brand/make_icons.py` (necesită `numpy` și `Pillow`); iconurile din grupul Classic nu sunt modificate.
 
 ### Verificări de dezvoltare
 
@@ -448,15 +446,13 @@ UDP broadcast may face additional restrictions on iPhone; see the note in the [t
 
 ### App icon
 
-The icon is already included at `Orbit-iOS/Orbit/Assets.xcassets/AppIcon.appiconset/OrbitIcon.png`. To change it, open **Assets → AppIcon** in Xcode and replace the universal 1024 × 1024 image with a square, opaque PNG. iOS applies the rounded corners.
-
-Generated with the built-in imagegen tool. Prompt: “Create a finished square iOS app icon image for Orbit, a refined PC companion app for monitoring and remote control. Deep midnight navy full-bleed opaque background. A single striking luminous cyan and ice-blue orbital ring around a small central polished dark sphere, subtle 3D glass and satin-metal depth, one bright satellite point. Elegant restrained premium technology aesthetic, strong recognizable silhouette at small size, centered composition occupying 70% of square. No text, letters, computer drawing, mockup, border, rounded square mask, or external padding. The entire 1024 by 1024 image IS the icon artwork, corners opaque navy.”
+Orbit uses the **Satelit** brand mark (thick open ring and cyan satellite), with universal 1024 × 1024 light, dark, and tinted variants in `Orbit-iOS/Orbit/Assets.xcassets/AppIcon.appiconset`, five redrawn Pro alternates (`AppIcon-{Neon,Gold,Crimson,Matrix,Minimal}`), and the static **Classic** group (`AppIcon-Classic*`) preserving the earlier artwork. All brand assets (iOS/iPadOS, Watch, Mac, Apple TV layers, Top Shelf, Windows `orbit.ico`, vectors, and sheets) are regenerated with `python3 brand/make_icons.py` (needs `numpy` and `Pillow`); see [brand/README.md](brand/README.md).
 
 ### Apple TV submission
 
 Choose **OrbitTV**, destination **Any tvOS Device**, then **Product → Archive**. The current build is **10**. Create a fresh archive after updating the project; existing archives in Organizer retain their old configuration.
 
-`OrbitTV/Assets.xcassets/AppIcon.brandassets` contains layered Home Screen/App Store icons and standard/Wide Top Shelf images at 1x/2x. Both configurations select **AppIcon**. The archived app must contain `CFBundleIcons.CFBundlePrimaryIcon` and `TVTopShelfImage.TVTopShelfPrimaryImageWide` as well as the compiled images. Verify locally with `python3 Orbit-iOS/Tests/check_tvos_assets.py --app /path/OrbitTV.xcarchive/Products/Applications/OrbitTV.app`. All icons (iPhone/iPad, Watch, Mac, the Apple TV layers, Top Shelf and the in-app `OrbitMark`) are regenerated with `python3 Orbit-iOS/Tools/generate_app_icons.py` (needs numpy, scipy and Pillow); the Orbit Pro alternate icons are left alone.
+`OrbitTV/Assets.xcassets/AppIcon.brandassets` contains layered Home Screen/App Store icons and standard/Wide Top Shelf images at 1x/2x. Both configurations select **AppIcon**. The archived app must contain `CFBundleIcons.CFBundlePrimaryIcon` and `TVTopShelfImage.TVTopShelfPrimaryImageWide` as well as the compiled images. Verify locally with `python3 Orbit-iOS/Tests/check_tvos_assets.py --app /path/OrbitTV.xcarchive/Products/Applications/OrbitTV.app`. All icons (iPhone/iPad, Watch, Mac, Apple TV layers, Top Shelf, `OrbitMark`, and Windows `orbit.ico`) are regenerated with `python3 brand/make_icons.py` (needs `numpy` and `Pillow`); the Classic icons are left untouched.
 
 ### Development checks
 
