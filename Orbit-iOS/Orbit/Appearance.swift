@@ -81,75 +81,82 @@ enum OrbitTheme: String, CaseIterable, Identifiable {
 }
 
 enum OrbitAppIcon: String, CaseIterable, Identifiable {
-    case classic = "default"
+    /// The Orbit icon (ring and satellite) in cyan. `rawValue` stays "default": it is what older versions stored.
+    case orbit = "default"
     case neon = "AppIcon-Neon"
     case gold = "AppIcon-Gold"
     case crimson = "AppIcon-Crimson"
     case matrix = "AppIcon-Matrix"
     case minimal = "AppIcon-Minimal"
+    /// The Classic group: the planet-and-ring icons from before the 2026 brand. The default one is free, the rest are Pro.
+    case classicOrbit = "AppIcon-Classic"
+    case classicNeon = "AppIcon-ClassicNeon"
+    case classicGold = "AppIcon-ClassicGold"
+    case classicCrimson = "AppIcon-ClassicCrimson"
+    case classicMatrix = "AppIcon-ClassicMatrix"
+    case classicMinimal = "AppIcon-ClassicMinimal"
 
     var id: String { rawValue }
 
     var iconName: String? {
-        self == .classic ? nil : rawValue
+        self == .orbit ? nil : rawValue
     }
+
+    /// The group of the icon picker this icon sits in.
+    enum Group: String, CaseIterable, Identifiable {
+        case current, classic
+        var id: String { rawValue }
+    }
+
+    var group: Group {
+        switch self {
+        case .classicOrbit, .classicNeon, .classicGold, .classicCrimson, .classicMatrix, .classicMinimal: .classic
+        default: .current
+        }
+    }
+
+    static var currentIcons: [OrbitAppIcon] { allCases.filter { $0.group == .current } }
+    static var classicIcons: [OrbitAppIcon] { allCases.filter { $0.group == .classic } }
+
+    /// The image set in Assets.xcassets (IconPreviews) that the picker shows; an app icon set can't be loaded by name.
+    var previewImageName: String { "IconPreview-\(rawValue)" }
 
     var title: String {
         switch self {
-        case .classic: "Orbit Cyan"
+        case .orbit: "Orbit Cyan"
         case .neon: "Cyber Neon"
         case .gold: "Solar Gold"
         case .crimson: "Crimson"
         case .matrix: "Matrix"
         case .minimal: "Titanium"
+        case .classicOrbit: "Classic Orbit"
+        case .classicNeon: "Classic Neon"
+        case .classicGold: "Classic Gold"
+        case .classicCrimson: "Classic Crimson"
+        case .classicMatrix: "Classic Matrix"
+        case .classicMinimal: "Classic Titanium"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .classic: "Default"
+        case .orbit: "Default"
         case .neon: "Pro · Magenta & Cyan"
         case .gold: "Pro · Obsidian Gold"
         case .crimson: "Pro · Carbon Ruby"
         case .matrix: "Pro · Phosphor Green"
-        case .minimal: "Pro · Monochrome"
+        case .minimal: "Pro · Light Titanium"
+        case .classicOrbit: "Classic · Planet & ring"
+        case .classicNeon: "Classic · Pro · Magenta & Cyan"
+        case .classicGold: "Classic · Pro · Obsidian Gold"
+        case .classicCrimson: "Classic · Pro · Carbon Ruby"
+        case .classicMatrix: "Classic · Pro · Phosphor Green"
+        case .classicMinimal: "Classic · Pro · Monochrome"
         }
     }
 
-    var isPro: Bool { self != .classic }
-
-    var primaryColor: Color {
-        switch self {
-        case .classic: Color(red: 0.30, green: 0.85, blue: 0.97)
-        case .neon: Color(red: 1.0, green: 0.18, blue: 0.72)
-        case .gold: Color(red: 0.99, green: 0.82, blue: 0.32)
-        case .crimson: Color(red: 1.0, green: 0.26, blue: 0.36)
-        case .matrix: Color(red: 0.18, green: 0.98, blue: 0.44)
-        case .minimal: Color(red: 0.88, green: 0.92, blue: 0.98)
-        }
-    }
-
-    var secondaryColor: Color {
-        switch self {
-        case .classic: Color(red: 0.14, green: 0.50, blue: 0.92)
-        case .neon: Color(red: 0.18, green: 0.92, blue: 1.0)
-        case .gold: Color(red: 0.78, green: 0.54, blue: 0.14)
-        case .crimson: Color(red: 1.0, green: 0.52, blue: 0.30)
-        case .matrix: Color(red: 0.08, green: 0.68, blue: 0.42)
-        case .minimal: Color(red: 0.45, green: 0.50, blue: 0.60)
-        }
-    }
-
-    var backgroundColor: Color {
-        switch self {
-        case .classic: Color(red: 0.04, green: 0.07, blue: 0.13)
-        case .neon: Color(red: 0.08, green: 0.02, blue: 0.14)
-        case .gold: Color(red: 0.09, green: 0.07, blue: 0.03)
-        case .crimson: Color(red: 0.11, green: 0.025, blue: 0.04)
-        case .matrix: Color(red: 0.02, green: 0.08, blue: 0.035)
-        case .minimal: Color(red: 0.09, green: 0.10, blue: 0.12)
-        }
-    }
+    /// Only the default icon and the Classic Orbit icon are free.
+    var isPro: Bool { self != .orbit && self != .classicOrbit }
 }
 
 // MARK: - StoreKit 2 Manager for Orbit Pro (One-Time Lifetime Unlock)
@@ -171,7 +178,7 @@ enum OrbitProLockdown {
         // Only this device lost Pro: its fallback to Noir must not reach the user's other devices through iCloud.
         OrbitSettingsSync.shared.adoptLocalValues(forKeys: ["orbit.theme", "orbit.activity.accent"])
         if let raw = defaults.string(forKey: "orbit.appIcon"), OrbitAppIcon(rawValue: raw)?.isPro == true {
-            defaults.set(OrbitAppIcon.classic.rawValue, forKey: "orbit.appIcon")
+            defaults.set(OrbitAppIcon.orbit.rawValue, forKey: "orbit.appIcon")
         }
         if UIApplication.shared.supportsAlternateIcons,
            let current = UIApplication.shared.alternateIconName,

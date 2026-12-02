@@ -7,7 +7,7 @@ import UIKit
 struct AppearanceSettingsView: View {
     @AppStorage("orbit.theme") private var theme: OrbitTheme = .noir
     @AppStorage(OrbitBackgroundStyle.storageKey) private var background: OrbitBackgroundStyle = .nearBlack
-    @AppStorage("orbit.appIcon") private var selectedIcon: OrbitAppIcon = .classic
+    @AppStorage("orbit.appIcon") private var selectedIcon: OrbitAppIcon = .orbit
     @ObservedObject private var proStore = OrbitProStore.shared
     @Environment(\.orbitPalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -47,12 +47,7 @@ struct AppearanceSettingsView: View {
             .orbitRow()
 
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 10)], spacing: 10) {
-                    ForEach(OrbitAppIcon.allCases) { icon in
-                        appIconTile(icon)
-                    }
-                }
-                .padding(.vertical, 4)
+                iconGrid(OrbitAppIcon.currentIcons)
                 if let iconError {
                     Text(iconError)
                         .font(.orbitFootnote)
@@ -60,6 +55,15 @@ struct AppearanceSettingsView: View {
                 }
             } header: {
                 OrbitSettingsHeader(String(localized: "App icon"))
+            }
+            .orbitRow()
+
+            Section {
+                iconGrid(OrbitAppIcon.classicIcons)
+            } header: {
+                OrbitSettingsHeader(String(localized: "Classic"))
+            } footer: {
+                Text("The planet-and-ring icons from earlier versions of Orbit.")
             }
             .orbitRow()
         }
@@ -161,6 +165,15 @@ struct AppearanceSettingsView: View {
 
     // MARK: App icon
 
+    private func iconGrid(_ icons: [OrbitAppIcon]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 10)], spacing: 10) {
+            ForEach(icons) { icon in
+                appIconTile(icon)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     private func appIconTile(_ icon: OrbitAppIcon) -> some View {
         let locked = icon.isPro && !proStore.isProUnlocked
         let isSelected = selectedIcon == icon
@@ -172,26 +185,14 @@ struct AppearanceSettingsView: View {
             applyAppIcon(icon)
         } label: {
             VStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(icon.backgroundColor)
+                Image(icon.previewImageName)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
                     .frame(width: 54, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        ZStack {
-                            Circle()
-                                .strokeBorder(icon.secondaryColor.opacity(0.45), lineWidth: 3.5)
-                                .frame(width: 36, height: 36)
-                            Circle()
-                                .trim(from: 0.08, to: 0.82)
-                                .stroke(icon.primaryColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                                .frame(width: 36, height: 36)
-                                .rotationEffect(.degrees(-35))
-                            Circle()
-                                .fill(icon.primaryColor)
-                                .frame(width: 14, height: 14)
-                        }
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(isSelected ? palette.text1 : palette.hairline, lineWidth: isSelected ? 2 : 1)
                     )
                 Text(icon.title)

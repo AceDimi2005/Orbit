@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "IconPreview-AppIcon-Matrix.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

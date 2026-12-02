@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "filename": "AppIcon-ClassicNeon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}
