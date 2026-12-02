@@ -157,9 +157,6 @@ struct ClassicSettingsView: View {
                     Toggle(isOn: Binding(get: { vm.isDemoMode }, set: { vm.setDemoMode($0) })) {
                         settingsRow("Demo Mode (Sample Data)", icon: "sparkles", tint: .orange)
                     }
-                    Toggle(isOn: $vm.autoOpenMoonlight) {
-                        settingsRow("Auto-Open Moonlight on Launch", icon: "arrow.up.forward.app", tint: .purple)
-                    }
                     Button {
                         if isPresentedAsSheet { dismiss() }
                         vm.showOnboarding = true

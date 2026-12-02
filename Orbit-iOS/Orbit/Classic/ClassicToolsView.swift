@@ -235,10 +235,11 @@ struct ClassicToolsView: View {
 
     private var switcherStatus: some View {
         ClassicStatusPill(
-            text: vm.metrics.isOnline ? (vm.hasSecureConnection ? "Encrypted" : "Connected") : "Offline",
-            tint: vm.metrics.isOnline ? .mint : .orange,
+            // Demo Mode's sample data is never "Connected": say Demo, in the same orange as the Overview pill.
+            text: vm.isDemoMode ? "Demo" : (vm.metrics.isOnline ? (vm.hasSecureConnection ? "Encrypted" : "Connected") : "Offline"),
+            tint: vm.metrics.isOnline && !vm.isDemoMode ? .mint : .orange,
             pulsing: vm.metrics.isOnline && !vm.isDemoMode,
-            icon: vm.metrics.isOnline && vm.hasSecureConnection ? "lock.fill" : nil
+            icon: vm.metrics.isOnline && !vm.isDemoMode && vm.hasSecureConnection ? "lock.fill" : nil
         )
         .fixedSize()
     }
