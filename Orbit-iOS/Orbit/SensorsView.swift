@@ -334,6 +334,20 @@ struct SensorSourceSection: View {
                     Text("Connect to your PC to choose a sensor source or view live sensors.")
                 }
                 .orbitRow()
+            } else {
+                // Loading (demo, or a PC that's online). This row must exist: inside a List an empty Group renders
+                // nothing, so the `.task` below would never start and the status would never load.
+                Section {
+                    HStack(spacing: OrbitSpacing.s) {
+                        ProgressView().controlSize(.small)
+                        Text("Checking sensor sources…")
+                            .font(.orbitSubhead)
+                            .foregroundStyle(palette.text2)
+                    }
+                } header: {
+                    PCSubpageHeader("Sensor source")
+                }
+                .orbitRow()
             }
         }
         .navigationDestination(isPresented: $showsAllSensors) { AllSensorsView(vm: vm) }
