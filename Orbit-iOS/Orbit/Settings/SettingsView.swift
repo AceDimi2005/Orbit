@@ -59,6 +59,7 @@ struct SettingsView: View {
                 pcsSection
                 streamingSection
                 appSection
+                ClassicDesignFeedbackSection(style: .modern)
                 aboutSection
             }
             .listStyle(.insetGrouped)

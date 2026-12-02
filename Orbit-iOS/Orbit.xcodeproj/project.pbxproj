@@ -285,12 +285,13 @@
 		A9000000000000000000DA55 /* DisplayModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000DA54 /* DisplayModeView.swift */; };
 		A2C1A551C000000000000001 /* ClassicComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000001 /* ClassicComponents.swift */; };
 		A2C1A551C000000000000002 /* ClassicDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000002 /* ClassicDashboardView.swift */; };
-		A2C1A551C000000000000003 /* ClassicDesignMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000003 /* ClassicDesignMode.swift */; };
-		A2C1A551C000000000000004 /* ClassicGameLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000004 /* ClassicGameLibraryView.swift */; };
-		A2C1A551C000000000000005 /* ClassicHelpAndSpecsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000005 /* ClassicHelpAndSpecsViews.swift */; };
-		A2C1A551C000000000000006 /* ClassicProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000006 /* ClassicProfilesView.swift */; };
-		A2C1A551C000000000000007 /* ClassicQuickRemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000007 /* ClassicQuickRemoteView.swift */; };
-		A2C1A551C000000000000008 /* ClassicRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000008 /* ClassicRootView.swift */; };
+		A2C1A551C000000000000003 /* ClassicDesignFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000003 /* ClassicDesignFeedback.swift */; };
+		A2C1A551C000000000000004 /* ClassicDesignMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000004 /* ClassicDesignMode.swift */; };
+		A2C1A551C000000000000005 /* ClassicGameLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000005 /* ClassicGameLibraryView.swift */; };
+		A2C1A551C000000000000006 /* ClassicHelpAndSpecsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000006 /* ClassicHelpAndSpecsViews.swift */; };
+		A2C1A551C000000000000007 /* ClassicProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000007 /* ClassicProfilesView.swift */; };
+		A2C1A551C000000000000008 /* ClassicQuickRemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000008 /* ClassicQuickRemoteView.swift */; };
+		A2C1A551C000000000000009 /* ClassicRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C1A551C000000000000009 /* ClassicRootView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -574,12 +575,13 @@
 		B2000000000000000000DA54 /* DisplayModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayModeView.swift; sourceTree = "<group>"; };
 		B2C1A551C000000000000001 /* ClassicComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicComponents.swift; sourceTree = "<group>"; };
 		B2C1A551C000000000000002 /* ClassicDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDashboardView.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000003 /* ClassicDesignMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignMode.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000004 /* ClassicGameLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicGameLibraryView.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000005 /* ClassicHelpAndSpecsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicHelpAndSpecsViews.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000006 /* ClassicProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicProfilesView.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000007 /* ClassicQuickRemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicQuickRemoteView.swift; sourceTree = "<group>"; };
-		B2C1A551C000000000000008 /* ClassicRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicRootView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000003 /* ClassicDesignFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignFeedback.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000004 /* ClassicDesignMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicDesignMode.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000005 /* ClassicGameLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicGameLibraryView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000006 /* ClassicHelpAndSpecsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicHelpAndSpecsViews.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000007 /* ClassicProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicProfilesView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000008 /* ClassicQuickRemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicQuickRemoteView.swift; sourceTree = "<group>"; };
+		B2C1A551C000000000000009 /* ClassicRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicRootView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1006,12 +1008,13 @@
 			children = (
 				B2C1A551C000000000000001 /* ClassicComponents.swift */,
 				B2C1A551C000000000000002 /* ClassicDashboardView.swift */,
-				B2C1A551C000000000000003 /* ClassicDesignMode.swift */,
-				B2C1A551C000000000000004 /* ClassicGameLibraryView.swift */,
-				B2C1A551C000000000000005 /* ClassicHelpAndSpecsViews.swift */,
-				B2C1A551C000000000000006 /* ClassicProfilesView.swift */,
-				B2C1A551C000000000000007 /* ClassicQuickRemoteView.swift */,
-				B2C1A551C000000000000008 /* ClassicRootView.swift */,
+				B2C1A551C000000000000003 /* ClassicDesignFeedback.swift */,
+				B2C1A551C000000000000004 /* ClassicDesignMode.swift */,
+				B2C1A551C000000000000005 /* ClassicGameLibraryView.swift */,
+				B2C1A551C000000000000006 /* ClassicHelpAndSpecsViews.swift */,
+				B2C1A551C000000000000007 /* ClassicProfilesView.swift */,
+				B2C1A551C000000000000008 /* ClassicQuickRemoteView.swift */,
+				B2C1A551C000000000000009 /* ClassicRootView.swift */,
 			);
 			path = Classic;
 			sourceTree = "<group>";
@@ -1407,12 +1410,13 @@
 				A10000000000000000000002 /* ContentView.swift in Sources */,
 				A2C1A551C000000000000001 /* ClassicComponents.swift in Sources */,
 				A2C1A551C000000000000002 /* ClassicDashboardView.swift in Sources */,
-				A2C1A551C000000000000003 /* ClassicDesignMode.swift in Sources */,
-				A2C1A551C000000000000004 /* ClassicGameLibraryView.swift in Sources */,
-				A2C1A551C000000000000005 /* ClassicHelpAndSpecsViews.swift in Sources */,
-				A2C1A551C000000000000006 /* ClassicProfilesView.swift in Sources */,
-				A2C1A551C000000000000007 /* ClassicQuickRemoteView.swift in Sources */,
-				A2C1A551C000000000000008 /* ClassicRootView.swift in Sources */,
+				A2C1A551C000000000000003 /* ClassicDesignFeedback.swift in Sources */,
+				A2C1A551C000000000000004 /* ClassicDesignMode.swift in Sources */,
+				A2C1A551C000000000000005 /* ClassicGameLibraryView.swift in Sources */,
+				A2C1A551C000000000000006 /* ClassicHelpAndSpecsViews.swift in Sources */,
+				A2C1A551C000000000000007 /* ClassicProfilesView.swift in Sources */,
+				A2C1A551C000000000000008 /* ClassicQuickRemoteView.swift in Sources */,
+				A2C1A551C000000000000009 /* ClassicRootView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
