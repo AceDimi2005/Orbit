@@ -238,6 +238,8 @@ final class OrbitReviewPrompter {
     func detachPresenter(_ id: UUID) {
         guard presenter?.id == id else { return }
         presenter = nil
+        // The host's blockers capture its root's state; drop them with the host so nothing outlives the root.
+        blockers = { [] }
         cancelPending()
     }
 

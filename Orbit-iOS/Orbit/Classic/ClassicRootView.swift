@@ -131,8 +131,10 @@ struct ClassicRootView: View {
         } message: {
             Text("A link asked Orbit to do this on \(vm.selectedPCName).")
         }
-        .orbitReviewPromptHost { [vm] in
+        .orbitReviewPromptHost { [weak vm] in
             var blockers = Set<OrbitReviewPromptBlocker>()
+            // The prompter outlives this root (Classic design switch, a closed iPad window): never keep the model alive.
+            guard let vm else { return [] }
             if vm.isDemoMode { blockers.insert(.demoMode) }
             if !vm.hasCompletedOnboarding || vm.showOnboarding { blockers.insert(.onboarding) }
             let stream = MoonlightStreamController.shared

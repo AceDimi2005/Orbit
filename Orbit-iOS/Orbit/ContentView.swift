@@ -122,8 +122,10 @@ struct ContentView: View {
         // The App Store rating prompt (OrbitReviewPrompt.swift): never over demo mode, onboarding, a stream or
         // live session (presentation remote, webcam, desktop preview) or Windows' countdown with its Cancel.
         // Alerts, the paywall and Orbit being in the background are checked by the prompter itself.
-        .orbitReviewPromptHost { [vm] in
+        .orbitReviewPromptHost { [weak vm] in
             var blockers = Set<OrbitReviewPromptBlocker>()
+            // The prompter outlives this root (Classic design switch, a closed iPad window): never keep the model alive.
+            guard let vm else { return [] }
             if vm.isDemoMode { blockers.insert(.demoMode) }
             if !vm.hasCompletedOnboarding || vm.showOnboarding { blockers.insert(.onboarding) }
             let stream = MoonlightStreamController.shared

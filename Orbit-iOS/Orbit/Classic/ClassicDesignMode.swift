@@ -38,6 +38,8 @@ final class ClassicDesignController: ObservableObject {
 
     /// Rebuilds the root view hierarchy in the stored design mode without calling `exit()`.
     func restartNow() {
+        // The old root's view model stops polling now instead of whenever it is freed.
+        OrbitViewModel.stopAll()
         isClassicActive = storedPreference
         rootID = UUID()
     }

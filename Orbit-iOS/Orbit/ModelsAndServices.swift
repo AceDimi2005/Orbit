@@ -533,6 +533,7 @@ final class OrbitViewModel: ObservableObject {
     private var currentIdentity = ""
     var isConfigured: Bool { !cleanHost().isEmpty && !apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...65535).contains(agentPort) }
     init() {
+        Self.liveModels.add(self)
         showOnboarding = !hasCompletedOnboarding
         // No profile is made from loose connection settings here any more: they may be an untested draft (older
         // versions saved the manual setup fields on every keystroke). A connection that really answers is saved by
@@ -571,6 +572,27 @@ final class OrbitViewModel: ObservableObject {
         runLiveActivitySelfTestIfAsked()
         #endif
     }
+    /// Every live view model (one per window). Weak: a closed window's model goes away on its own.
+    private static let liveModels = NSHashTable<OrbitViewModel>.weakObjects()
+    private var isStopped = false
+
+    /// Stops this model's own work for good: the status loop, the desktop preview, the network path monitor and
+    /// queued volume changes. App-wide services (the event poller, settings sync) keep running for the next root.
+    /// Called when the Classic design toggle rebuilds the root, so the old and new roots never both poll the PC.
+    func stop() {
+        guard !isStopped else { return }
+        isStopped = true
+        monitoringTask?.cancel(); monitoringTask = nil
+        stopScreenFeed()
+        pathMonitor.cancel()
+        volumeCommands.cancel()
+    }
+
+    /// Stops every window's model, before the root views (and their models) are rebuilt.
+    static func stopAll() {
+        for model in liveModels.allObjects { model.stop() }
+    }
+
     deinit {
         monitoringTask?.cancel()
         streamTask?.cancel()
@@ -734,6 +756,7 @@ final class OrbitViewModel: ObservableObject {
         if autoCalcBroadcast && !calculated.isEmpty { wolTargetIP = calculated }
     }
     func setAppActive(_ active: Bool) {
+        guard !isStopped else { return }
         appActive = active
         OrbitEventPoller.shared.setAppActive(active)
         if active { OrbitSettingsSync.shared.appBecameActive() }
@@ -791,6 +814,7 @@ final class OrbitViewModel: ObservableObject {
         OrbitWidgetConnectionStore.cacheSnapshot(data, for: selectedPCID)
     }
     func startMonitoringLoop() {
+        guard !isStopped else { return }
         monitoringTask?.cancel()
         monitoringTask = Task { [weak self] in
             while !Task.isCancelled {
