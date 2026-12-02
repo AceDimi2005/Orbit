@@ -127,6 +127,7 @@ Istoricul rămâne în **`%LOCALAPPDATA%\Orbit\history.sqlite3`**. Reține metri
 - NVIDIA `nvidia-smi`, când este disponibil în PATH: temperatură, încărcare, putere, VRAM utilizată/totală și ventilator în procente, când sunt suportate. Cu mai multe GPU-uri, dashboard-ul monitorizează primul GPU NVIDIA; inventarul listează toate plăcile detectate.
 - MSI Afterburner, prin memoria partajată locală: senzori CPU/GPU activați în **Monitoring**, când numele, unitatea și componenta pot fi identificate. Nu necesită server web sau export CSV. RTSS oferă separat FPS pentru jocurile detectate.
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), alternativă opțională: temperatură CPU package/Tctl/Tdie sau cel mai cald nucleu măsurat când lipsește package, putere CPU package, media frecvențelor nucleelor, CPU fan identificat explicit și lichid/coolant. Poate oferi și temperatură, încărcare, putere, ventilator și VRAM GPU AMD/Intel/NVIDIA, când placa și senzorii le expun.
+- [HWiNFO](https://www.hwinfo.com), sursă opțională de senzori prin memoria partajată `Global\HWiNFO_SENS_SM2`: temperaturi CPU/GPU (și hotspot), putere, frecvențe, ventilatoare, temperaturi de discuri și placă, tensiuni cheie. Orbit citește memoria numai pentru citire; vezi [HWiNFO](#alternativă-hwinfo-memorie-partajată).
 
 ### MSI Afterburner + RTSS (recomandat)
 
@@ -166,6 +167,26 @@ Pentru alegerea exactă a adaptorului, rulează de exemplu `$env:ORBIT_NETWORK_I
 Capacitățile folosesc puteri de 1024 (GiB/TiB), chiar dacă numele istorice ale câmpurilor API conțin `GB`/`TB`. `ssdUsedTB` și `ssdTotalTB` descriu **volumul de sistem**. Inventarul static se recitește la repornirea agentului.
 
 În iOS, **Customize dashboard** permite alegerea și reordonarea celor 17 carduri în una sau două coloane. Configurația se păstrează separat pentru fiecare PC.
+
+### Alternativă: HWiNFO (memorie partajată)
+
+HWiNFO vede mai mulți senzori decât celelalte surse (hotspot GPU, tensiuni, temperaturi de discuri și placă, toate ventilatoarele). Orbit îl poate folosi ca sursă de senzori, local, fără server web.
+
+1. Instalează [HWiNFO64](https://www.hwinfo.com/download/) și pornește-l (modul **Sensors-only** este suficient), în aceeași sesiune Windows ca agentul.
+2. În **Settings** din HWiNFO bifează **Shared Memory Support** și păstrează HWiNFO pornit. Opțiunea este oprită implicit.
+3. În Orbit, **Settings → Sensors → Sensor source** alege:
+   - **Automatic** (implicit): HWiNFO când partajează date proaspete, altfel MSI Afterburner / LibreHardwareMonitor / senzorii sistemului, ca până acum.
+   - **HWiNFO**: numai HWiNFO. Dacă HWiNFO nu partajează, citirile rămân goale și ecranul spune de ce, fără valori vechi.
+   - **Standard**: nu folosește HWiNFO.
+4. **Settings → Sensors → All sensors** listează toți senzorii din HWiNFO, grupați, cu valori live.
+
+**Limita versiunii gratuite:** HWiNFO64 fără licență Pro oprește memoria partajată după aproximativ **12 ore** (apare o notificare în HWiNFO). Atunci Orbit afișează că HWiNFO nu mai partajează și, în modul Automatic, revine singur la celelalte surse. Pentru a continua: oprește și repornește **Shared Memory Support**, repornește HWiNFO sau folosește HWiNFO Pro. Citirile se consideră proaspete doar dacă HWiNFO și-a actualizat senzorii în ultimele ~10 secunde.
+
+**Cum se alege fiecare valoare:** temperatura CPU din **CPU Package** (sau Tctl/Tdie), puterea din **CPU Package Power** / **CPU PPT**, frecvența ca medie a **Core N Clock**, GPU-ul de pe o singură placă (discretă înaintea celei integrate, NVIDIA înaintea AMD/Intel). Senzorul „CPU” de pe placa de bază (temperatura soclului) nu devine temperatura procesorului, iar un ventilator generic nu devine CPU fan. Capacitatea totală a VRAM nu există în HWiNFO și nu este estimată. `nvidia-smi` rămâne sursa principală pentru GPU NVIDIA, ca la celelalte surse.
+
+**API:** `GET /api/sensors` (token + HTTPS) întoarce sursa activă, starea HWiNFO și toți senzorii pe grupuri; `GET`/`PUT /api/sensors/source` citește și schimbă setarea (`auto`, `hwinfo`, `builtin`, salvată pe PC în `settings.json`, secțiunea `sensors`). Capacitățile `sensors` și `hwinfo` apar în `GET /api/capabilities`. `python check_monitoring.py` sau `python orbit_hwinfo.py` arată pe PC-ul real ce vede agentul.
+
+**Licență HWiNFO:** Orbit nu distribuie fișiere sau antete HWiNFO; deschide doar memoria partajată a unui HWiNFO instalat de utilizator. Condițiile HWiNFO pentru aplicații terțe care citesc memoria partajată au fost modificate de mai multe ori (vezi forumul HWiNFO); verifică-le înainte de a distribui o versiune care activează HWiNFO implicit.
 
 ## Volum fluid
 
