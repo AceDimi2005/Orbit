@@ -212,60 +212,32 @@ def build_windows_ico(base_rgba, sizes=(16, 20, 24, 32, 40, 48, 64, 256)):
 
 
 def render_default_icon(size=256):
-    """Render the Orbit planet, glowing cyan orbital ring, and satellite moon."""
+    """Render the Orbit mark (brand direction "Satelit"): a ring with a gap and a cyan satellite on a dark tile.
+
+    Fallback only: the shipped orbit.ico comes from brand/make_icons.py and uses the same geometry."""
     from PIL import Image, ImageDraw
 
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ss = 4
+    big = size * ss
+    canvas = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
-    margin = max(2, int(size * 0.02))
-    radius = int(size * 0.23)
-    draw.rounded_rectangle(
-        (margin, margin, size - 1 - margin, size - 1 - margin),
-        radius=radius,
-        fill=(4, 15, 42, 255),
-        outline=(87, 200, 255, 160),
-        width=max(2, int(size * 0.025)),
-    )
-    center = size / 2.0
-    planet_r = size * 0.21
-    draw.ellipse(
-        (center - planet_r, center - planet_r, center + planet_r, center + planet_r),
-        fill=(10, 38, 92, 255),
-        outline=(72, 190, 255, 235),
-        width=max(2, int(size * 0.025)),
-    )
-    highlight_r = planet_r * 0.55
-    draw.ellipse(
-        (center - planet_r * 0.55, center - planet_r * 0.65,
-         center - planet_r * 0.55 + highlight_r, center - planet_r * 0.65 + highlight_r * 0.7),
-        fill=(145, 225, 255, 150),
-    )
-    rx, ry = size * 0.38, size * 0.19
-    tilt = -math.pi / 6.5
-    cos_t, sin_t = math.cos(tilt), math.sin(tilt)
-    points = []
-    for step in range(96):
-        angle = 2 * math.pi * step / 96
-        px = rx * math.cos(angle)
-        py = ry * math.sin(angle)
-        x = center + px * cos_t - py * sin_t
-        y = center + px * sin_t + py * cos_t
-        points.append((x, y))
-    points.append(points[0])
-    draw.line(points, fill=(95, 215, 255, 255), width=max(3, int(size * 0.045)), joint="curve")
-    moon_angle = -math.pi / 5.5
-    mx = rx * math.cos(moon_angle)
-    my = ry * math.sin(moon_angle)
-    moon_x = center + mx * cos_t - my * sin_t
-    moon_y = center + mx * sin_t + my * cos_t
-    moon_r = max(3.0, size * 0.06)
-    draw.ellipse(
-        (moon_x - moon_r, moon_y - moon_r, moon_x + moon_r, moon_y + moon_r),
-        fill=(225, 252, 255, 255),
-        outline=(87, 200, 255, 255),
-        width=max(1, int(size * 0.015)),
-    )
-    return canvas
+    draw.rounded_rectangle((0, 0, big - 1, big - 1), radius=int(big * 0.2237), fill=(20, 20, 23, 255))
+    center = big / 2.0
+    radius, stroke = 0.300 * big * 1.04, 0.088 * big * 1.04
+    head, gap = -45.0, 58.0
+    outer = radius + stroke / 2  # PIL draws a wide arc inward from its bounding box
+    box = (center - outer, center - outer, center + outer, center + outer)
+    start, end = head + gap / 2, head + 360 - gap / 2
+    draw.arc(box, start, end, fill=(255, 255, 255, 255), width=int(stroke))
+    for angle in (start, end):  # round caps
+        cx = center + radius * math.cos(math.radians(angle))
+        cy = center + radius * math.sin(math.radians(angle))
+        draw.ellipse((cx - stroke / 2, cy - stroke / 2, cx + stroke / 2, cy + stroke / 2), fill=(255, 255, 255, 255))
+    sx = center + radius * math.cos(math.radians(head))
+    sy = center + radius * math.sin(math.radians(head))
+    sat = 0.060 * big * 1.04
+    draw.ellipse((sx - sat, sy - sat, sx + sat, sy + sat), fill=(100, 210, 255, 255))
+    return canvas.resize((size, size), Image.LANCZOS)
 
 
 def ensure_icon_file(path=ICON_PATH, fallback_directory=None):
