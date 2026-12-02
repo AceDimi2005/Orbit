@@ -817,6 +817,7 @@ final class OrbitEventPoller {
 
 enum OrbitLocalAlerts {
     static let duplicateKey = OrbitPushContent.duplicateKey
+    static let hiddenKey = OrbitPushContent.hiddenKey
 
     /// Every alert can be opened or snoozed from its long-press menu; none changes anything on the PC except
     /// "Cancel" on "sleeping in 60 s", which only stops a pending sleep or shutdown. Nothing destructive ever
@@ -985,8 +986,14 @@ final class OrbitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        if (notification.request.content.userInfo[OrbitLocalAlerts.duplicateKey] as? Bool) == true {
+        let content = notification.request.content
+        // Duplicates and muted or snoozed alerts stay out of sight; quiet-hours (passive) ones only go to the list,
+        // the same as when Orbit is in the background.
+        if (content.userInfo[OrbitLocalAlerts.duplicateKey] as? Bool) == true
+            || (content.userInfo[OrbitLocalAlerts.hiddenKey] as? Bool) == true {
             completionHandler([])
+        } else if content.interruptionLevel == .passive {
+            completionHandler([.list])
         } else {
             completionHandler([.banner, .list, .sound])
         }

@@ -214,6 +214,8 @@ enum OrbitPushStore {
 enum OrbitPushContent {
     /// Set on a push whose event the app's poller already showed: it arrives silently and the app removes it.
     static let duplicateKey = "orbitDuplicate"
+    /// Set on a push whose PC is muted or whose kind is snoozed: never shown while Orbit is open.
+    static let hiddenKey = "orbitHidden"
 
     /// The decrypted alert, or the generic text when no stored key opens it.
     static func process(_ original: UNNotificationContent) -> UNMutableNotificationContent {
@@ -269,13 +271,18 @@ enum OrbitPushContent {
         // This device's quiet hours, snoozes and muted PCs. An extension can't drop a push, so a muted or
         // snoozed alert arrives silently in Notification Center instead.
         let rules = OrbitNotificationRules.load(from: OrbitPushStore.sharedDefaults)
-        switch rules.delivery(kind: message.kind, level: level, pcID: outcome.pcID, now: now) {
+        let delivery = rules.delivery(kind: message.kind, level: level, pcID: outcome.pcID, now: now)
+        switch delivery {
         case .normal:
             break
         case .quiet, .hidden:
             content.sound = nil
             content.interruptionLevel = .passive
             content.relevanceScore = 0
+        }
+        // Muted PC or snoozed kind: if Orbit is open when it arrives, it isn't shown at all (willPresent).
+        if delivery == .hidden {
+            content.userInfo[hiddenKey] = true
         }
         return content
     }
