@@ -10,7 +10,10 @@ Agentul **4.7.0b1** (beta) citește componentele PC-ului și oferă asociere aut
 3. Apasă click sau click-dreapta pe pictograma Orbit din **System Tray** (dreapta-jos / **Hidden icons**) pentru meniul rapid:
    - **Run at Windows startup**: activează sau dezactivează pornirea automată în fundal la autentificarea în Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
    - **Check for updates...**: verifică pe GitHub (`https://github.com/AceDimi2005/Orbit`) dacă a apărut o versiune publică nouă a companionului de PC și permite descărcarea și instalarea automată a actualizării (sau deschiderea paginii de release).
-   - **Connection details...** și **Copy manual pairing token**: afișează IP-ul, portul HTTPS, amprenta SHA-256 a certificatului sau copiază tokenul manual în clipboard.
+   - **Connection details...**: afișează IP-ul, portul HTTPS și amprenta SHA-256 a certificatului.
+   - **Copy manual pairing token...**: după confirmare, creează un token nou pentru **un singur dispozitiv** și îl copiază în clipboard (apare în **Paired devices** ca „Manual setup”). Tokenul nu mai este scris în consolă sau în `agent.log`.
+   - **Paired devices**: lista dispozitivelor asociate (nume, ultima conectare). Click pe unul → **Revoke** îi oprește imediat accesul, fără să le afecteze pe celelalte. **Shared token (older Orbit apps)** revocă tokenul comun din `.orbit-token`, folosit de dispozitivele asociate înainte de 4.7.
+   - **Allow legacy HTTP clients** (oprit implicit): vezi mai jos.
    - **Show console window** / **Open agent log**: afișează consola (dacă a fost pornit cu `start_agent.bat --console`) sau deschide jurnalul `%LOCALAPPDATA%\Orbit\agent.log`.
    - **Stop Orbit Companion**: oprește curat serverul, anunțul Bonjour și pictograma din tray.
 4. La solicitarea Windows Firewall, permite Python / `OrbitCompanion.exe` în rețeaua **Private**, inclusiv HTTPS **8766** și Bonjour/mDNS **UDP 5353**. Pentru descoperirea inițială, telefonul și PC-ul trebuie să fie în aceeași rețea locală. Permite și **Local Network** pentru Orbit pe iPhone.
@@ -19,15 +22,21 @@ Agentul **4.7.0b1** (beta) citește componentele PC-ului și oferă asociere aut
 
 PC-ul este anunțat prin Bonjour ca serviciu `_orbit._tcp.local.`. Asocierea folosește **SRP-6a, SHA-256 și grupul de 2048 de biți**; răspunsul cu credențiale este criptat cu **AES-GCM** sub o cheie derivată din sesiunea SRP și verifică amprenta certificatului. PIN-ul nu este transmis serverului ca text. Sunt permise cel mult un cod activ, cinci cereri acceptate pe adresă și zece în total în zece minute. Codurile ignorate sunt închise automat la expirare.
 
-După asociere, aplicația folosește **HTTPS/WSS pe 8766** și verifică certificatul exact al PC-ului. Nu revine la HTTP dacă verificarea eșuează. **Files, Clipboard, Audio mixer și Sessions & graphs cer HTTPS**. Widgeturile noi folosesc tot HTTPS, cu acces separat numai pentru citire. Portul **8765** păstrează API-ul HTTP/WebSocket pentru clienți locali vechi; traficul pe acest port nu este criptat. Nu publica porturile agentului pe Internet.
+După asociere, aplicația folosește **HTTPS/WSS pe 8766** și verifică certificatul exact al PC-ului. Nu revine la HTTP dacă verificarea eșuează. Widgeturile folosesc tot HTTPS, cu acces separat numai pentru citire. Nu publica porturile agentului pe Internet.
+
+**Din 4.7, tot API-ul cere HTTPS.** Portul HTTP **8765** răspunde doar la `GET /api/discover`, la rutele de asociere (care oricum cer HTTPS) și la predarea porturilor între instanța de boot și cea din sesiune (numai loopback). Orice altă cerere HTTP sau WebSocket primește `426 Upgrade Required` („pair the PC again”), înainte ca tokenul să fie citit. Dispozitivele cu o versiune veche a aplicației sau profilurile manuale fără amprentă de certificat trebuie asociate din nou cu **Find my PC**. Dacă ai nevoie temporar de ele, bifează în tray **Allow legacy HTTP clients** (`settings.json` → `security.allowLegacyHTTP`): agentul cere confirmare, scrie un avertisment în jurnal cât timp opțiunea e activă, iar `POST /api/update/apply` rămâne numai pe HTTPS. Debifeaz-o după actualizarea dispozitivelor.
 
 Rutele publice sunt `GET /api/discover` (metadate publice de descoperire) și `POST /api/pair/start`, `POST /api/pair/finish` (asociere numai prin HTTPS). Datele și comenzile cer `Authorization: Bearer <token>`, inclusiv WebSocket. Tokenurile în URL nu sunt acceptate. Widgeturile folosesc un token separat, fără drepturi asupra fișierelor, clipboardului, mixerului sau istoricului.
 
-**Configurare manuală avansată:** în **Manual configuration** din onboarding sau **My PCs → Add manually**, introdu adresa PC-ului, tokenul **Advanced manual pairing token** și **Certificate SHA-256**, afișate de agent, apoi testează conexiunea. Adresa se introduce fără `https://` și fără port. Portul securizat implicit este **8766**, configurabil din **Custom agent port**. Această variantă rămâne disponibilă când Bonjour este blocat sau nu traversează rețeaua/VPN-ul.
+**Tokenuri per dispozitiv (4.7+).** Fiecare asociere cu cod creează un token de control propriu dispozitivului (răspunsul conține și `deviceID`). Agentul păstrează doar SHA-256 al fiecărui token, cu numele, data asocierii și ultima conectare, în **`%LOCALAPPDATA%\Orbit\devices.json`**. Tokenul comun din `.orbit-token` funcționează în continuare pentru dispozitivele asociate înainte, până îl revoci din **Paired devices**; după aceea e acceptat doar pentru predarea locală între instanțe. API (HTTPS, tokenul principal): `GET /api/paired-devices` (lista, `current` marchează dispozitivul care întreabă, `sharedTokenActive`) și `POST /api/paired-devices/{id}/revoke` (`shared` pentru tokenul comun); funcția apare ca `pairedDevices` în `/api/capabilities`.
+
+**Configurare manuală avansată:** în **Manual configuration** din onboarding sau **My PCs → Add manually**, introdu adresa PC-ului, un token creat cu **Copy manual pairing token...** din tray și **Certificate SHA-256** din **Connection details...**, apoi testează conexiunea. Fără amprentă, aplicația nu trimite tokenul. Adresa se introduce fără `https://` și fără port. Portul securizat implicit este **8766**, configurabil din **Custom agent port**. Această variantă rămâne disponibilă când Bonjour este blocat sau nu traversează rețeaua/VPN-ul.
 
 Certificatul și cheia se generează automat în **`%LOCALAPPDATA%\Orbit\tls\server-cert.pem`** și **`server-key.pem`**. Aceste fișiere persistă între actualizări și nu trebuie copiate în arhive sau pe alte PC-uri. O identitate existentă incompletă sau invalidă produce o eroare explicită; schimbarea intenționată a certificatului cere asociere din nou pe telefon. Dacă adresa IP se schimbă prin DHCP, actualizează adresa din profil; amprenta aceluiași certificat rămâne valabilă și nu trebuie regenerată doar pentru noul IP. O amprentă diferită este refuzată înainte de trimiterea tokenului; verifică identitatea pe PC înainte de reasociere.
 
-Pentru regenerarea tokenului, oprește agentul, șterge `.orbit-token` și repornește. Reasociază PC-ul cu un cod nou sau actualizează configurația manuală. Nu distribui fișierul sau capturi ale tokenului.
+Pentru a scoate un dispozitiv, folosește **Paired devices → Revoke**. Tokenul comun se poate regenera și manual: oprește agentul, șterge `.orbit-token` și repornește. Nu distribui fișierul sau capturi ale tokenului.
+
+Login-ul web UI al Sunshine (`.orbit-sunshine-login`) este criptat cu **Windows DPAPI** pentru contul Windows curent (fișierul copiat pe alt PC sau cont nu poate fi citit). Un fișier vechi, necriptat, este criptat automat la prima citire.
 
 ## Actualizare și diagnosticare
 
@@ -36,20 +45,31 @@ Această versiune a agentului raportează **4.7.0b1**. Poți verifica și aplica
 - **Aplicația iOS** → **Tools → Settings → PC Companion Update → Check for Updates on GitHub**
 - **Linie de comandă:** `OrbitCompanion.exe --check-updates` sau `python orbit_agent.py --check-updates`
 
-Actualizarea automată descarcă ultima versiune publică din `https://github.com/AceDimi2005/Orbit`, actualizează fișierele companionului și păstrează intacte `.orbit-token`, `.orbit-widget-token` și folderul **`%LOCALAPPDATA%\Orbit`** cu certificatul și istoricul.
+Actualizarea automată instalează **numai release-uri GitHub etichetate și semnate** (niciodată o ramură). Release-ul conține `orbit-update-manifest.json` (versiunea și SHA-256 pentru fiecare fișier) și `orbit-update-manifest.json.sig` (semnătură **Ed25519**). Agentul verifică semnătura cu cheia publică din `orbit_updater.py` (`UPDATE_SIGNING_KEYS`), refuză un manifest pentru altă versiune sau pentru una care nu e mai nouă, și nu scrie nimic dacă un singur fișier din arhivă diferă de manifest. Un release fără aceste fișiere apare în verificare, dar se deschide doar pe GitHub. `.orbit-token`, `.orbit-widget-token`, `.orbit-sunshine-login` și folderul **`%LOCALAPPDATA%\Orbit`** rămân intacte. `POST /api/update/apply` funcționează numai prin HTTPS.
+
+### Publicarea unui release semnat (proprietar)
+
+Cheia privată este pe Mac în **`~/.orbit-signing/orbit-update-ed25519.pem`** (chmod 600, niciodată în repo; fă-i o copie de siguranță offline, fără ea nu mai poți publica actualizări). Cheia publică corespunzătoare este în `UPDATE_SIGNING_KEYS`.
+
+1. Setează `AGENT_VERSION` în `orbit_agent.py` (de exemplu `4.7.0b2` pentru beta, `4.7.0` pentru stabil), rulează testele și fă commit.
+2. `python3 tools/sign_release.py` (din rădăcina repo-ului; refuză dacă folderul agentului are modificări necommise sau dacă versiunea diferă de `AGENT_VERSION`). Scrie în `output/release-<versiune>/`: `Orbit-Windows-Agent-<versiune>.zip`, `orbit-update-manifest.json`, `orbit-update-manifest.json.sig`.
+3. Pe GitHub creează release-ul cu tag-ul **`pc-v<versiune>`** din același commit și încarcă **toate trei** fișierele. Pentru beta bifează **Set as a pre-release**.
+4. Verifică pe un PC: **Check for updates...** trebuie să ofere instalarea automată (fără semnătură, oferă doar pagina release-ului).
+
+Pentru o cheie nouă: adaug-o în `UPDATE_SIGNING_KEYS` lângă cea veche, publică un release semnat cu cheia veche, apoi scoate cheia veche în release-ul următor.
 
 ### Actualizări beta
 
 În meniul din System Tray, **Beta updates** (bifabil, imediat sub **Check for updates...**) alege de unde primește PC-ul actualizări:
 
-- **Oprit (implicit, stabil):** versiunea din ramura `main` și Releases de pe GitHub care nu sunt marcate pre-release.
-- **Pornit (beta):** în plus, ramura `beta` și pre-release-urile de pe GitHub. Funcțiile noi ajung aici mai întâi și pot avea buguri. Arhiva se descarcă din `refs/heads/beta`.
+- **Oprit (implicit, stabil):** Releases de pe GitHub care nu sunt marcate pre-release.
+- **Pornit (beta):** în plus, pre-release-urile de pe GitHub. Funcțiile noi ajung aici mai întâi și pot avea buguri. Din 4.7, ramurile `main` și `beta` nu mai sunt surse de actualizare: fiecare beta trebuie publicat ca pre-release semnat.
 
 Prima dată când îl pornești, apare o scurtă explicație (**OK** pornește beta, **Cancel** lasă totul cum era), apoi Orbit caută imediat o actualizare. Alegerea se salvează în **`%LOCALAPPDATA%\Orbit\settings.json`** (secțiunea `updates`) și rămâne după actualizări și reporniri.
 
 Când oprești **Beta updates**, PC-ul **nu revine** la o versiune mai veche: păstrează build-ul beta instalat până apare o versiune stabilă mai nouă (de exemplu, de pe 4.6.0b2 trece direct la 4.6.0). **Connection details...** arată canalul (**Updates: Stable/Beta**). Aplicațiile Orbit primesc canalul în `/api/status` (`updateChannel`) și în răspunsul verificării de actualizări (`channel`); iPhone-ul și Mac-ul afișează un build beta ca **4.6.0 β1** și canalul în ecranul de actualizare al companionului. Aplicațiile Apple nu au comutator de canal: pe iPhone, iPad, Apple Watch, Apple TV și Mac, canalul beta este TestFlight.
 
-**Numerotarea versiunilor** (PEP 440): `4.6.0` este stabilă; `4.6.0a1`, `4.6.0b1`, `4.6.0rc1` sunt alpha 1, beta 1 și release candidate 1 pentru 4.6.0 și se afișează „4.6.0 beta 1”. Pentru același număr, stabila e cea mai nouă: 4.5.2 < 4.6.0a1 < 4.6.0b1 < 4.6.0b2 < 4.6.0rc1 < 4.6.0. O versiune pre-release ajunsă din greșeală pe `main` nu este oferită PC-urilor stabile. Driverul webcam (Softcam) se descarcă, pentru un build beta, întâi din ramura `beta`, apoi din `main`, tot cu SHA-256 fix.
+**Numerotarea versiunilor** (PEP 440): `4.6.0` este stabilă; `4.6.0a1`, `4.6.0b1`, `4.6.0rc1` sunt alpha 1, beta 1 și release candidate 1 pentru 4.6.0 și se afișează „4.6.0 beta 1”. Pentru același număr, stabila e cea mai nouă: 4.5.2 < 4.6.0a1 < 4.6.0b1 < 4.6.0b2 < 4.6.0rc1 < 4.6.0. Un release cu număr de pre-release publicat fără bifa pre-release nu este oferit PC-urilor stabile. Driverul webcam (Softcam) se descarcă, pentru un build beta, întâi din ramura `beta`, apoi din `main`, tot cu SHA-256 fix.
 
 În Orbit, **Tools → Monitoring Sources** afișează versiunea raportată de agent, sursa senzorilor CPU/GPU, interfețele de rețea și sursa FPS.
 
@@ -259,7 +279,7 @@ Rândurile din `GET /api/processes` și `GET /api/audio/sessions` au un `iconID`
 
 Activează Wake-on-LAN în BIOS/UEFI și opțiunea **Wake on Magic Packet** a adaptorului de rețea în Windows. De obicei funcționează cel mai bine prin Ethernet. În funcție de placă, alimentare, Fast Startup și setările de economisire a energiei, pornirea din shutdown poate să nu fie posibilă; testează întâi din sleep. Agentul sincronizează IP, MAC și broadcast pentru adaptorul activ. Dacă VPN-ul schimbă adaptorul implicit, verifică manual că MAC-ul configurat în aplicație aparține adaptorului fizic Ethernet.
 
-**Shut Down și Restart cu 30 de secunde de avertizare.** Din aplicații, Shut Down și Restart pornesc avertismentul Windows de 30 de secunde (`shutdown /s|/r /t 30`, cu un mesaj despre Orbit), ca persoana de la PC să vadă ce urmează. Răspunsul la `POST /api/action/shutdown` și `/restart` conține `"countdownSeconds": 30`, iar `GET /api/status` și `GET /api/watch/summary` raportează numărătoarea în curs ca `powerCountdown` (`{"action": "shutdown|restart", "remainingSeconds": 27, "endsAt": "…Z"}`, altfel `null`), așa că iPhone-ul, iPad-ul, Mac-ul, Apple TV și Apple Watch arată „Shutting down in 0:27” cu **Cancel**, indiferent de pe ce dispozitiv a pornit. `POST /api/power/cancel` rulează `shutdown /a` și cere tokenul principal, ca `/api/action` (HTTP sau HTTPS: cine poate opri PC-ul poate și anula); răspunde `409` când nu mai așteaptă nimic. Funcția apare ca `powerCountdown` în `/api/capabilities`. Sleep rămâne imediat, iar automatizările (**Power after** și butoanele personalizate) păstrează întârzierea scurtă de 3 secunde. O oprire programată direct pe PC nu apare în aplicații, dar Cancel o oprește și pe ea. Dacă e configurat releul de notificări, după Cancel agentul îi trimite imediat un heartbeat, ca alerta „PC offline” să funcționeze din nou.
+**Shut Down și Restart cu 30 de secunde de avertizare.** Din aplicații, Shut Down și Restart pornesc avertismentul Windows de 30 de secunde (`shutdown /s|/r /t 30`, cu un mesaj despre Orbit), ca persoana de la PC să vadă ce urmează. Răspunsul la `POST /api/action/shutdown` și `/restart` conține `"countdownSeconds": 30`, iar `GET /api/status` și `GET /api/watch/summary` raportează numărătoarea în curs ca `powerCountdown` (`{"action": "shutdown|restart", "remainingSeconds": 27, "endsAt": "…Z"}`, altfel `null`), așa că iPhone-ul, iPad-ul, Mac-ul, Apple TV și Apple Watch arată „Shutting down in 0:27” cu **Cancel**, indiferent de pe ce dispozitiv a pornit. `POST /api/power/cancel` rulează `shutdown /a` și cere tokenul principal, ca `/api/action` (cine poate opri PC-ul poate și anula); răspunde `409` când nu mai așteaptă nimic. Funcția apare ca `powerCountdown` în `/api/capabilities`. Sleep rămâne imediat, iar automatizările (**Power after** și butoanele personalizate) păstrează întârzierea scurtă de 3 secunde. O oprire programată direct pe PC nu apare în aplicații, dar Cancel o oprește și pe ea. Dacă e configurat releul de notificări, după Cancel agentul îi trimite imediat un heartbeat, ca alerta „PC offline” să funcționeze din nou.
 
 Comenzile Windows raportează erori când nu se pot executa. HDR trimite scurtătura Win+Alt+B, dar starea HDR nu poate fi verificată de această versiune și rămâne necunoscută. „Close game” trimite o cerere de închidere numai jocului detectat și aflat în prim-plan. Butoanele gamepad sunt mapări de tastatură, nu un controller XInput virtual. Tastatura suportă caracterele din layout-ul Windows activ; caracterele nereprezentabile sunt respinse explicit.
 
@@ -334,7 +354,7 @@ Variabilele de mediu trebuie setate înainte de pornirea agentului:
 | `ORBIT_API_TOKEN` | Token propriu de minimum 24 de caractere; înlocuiește tokenul din fișier |
 | `ORBIT_TOKEN_FILE` | Altă locație pentru fișierul tokenului |
 | `ORBIT_HOST` | Adresa de ascultare, implicit `0.0.0.0` pentru acces LAN |
-| `ORBIT_PORT` | Portul HTTP/WebSocket, implicit `8765` |
+| `ORBIT_PORT` | Portul HTTP (doar descoperire și asociere din 4.7), implicit `8765` |
 | `ORBIT_TLS_PORT` | Portul HTTPS/WSS, implicit `8766`; trebuie să difere de portul HTTP |
 | `ORBIT_HISTORY_FILE` | Altă locație pentru baza SQLite a istoricului; implicit `%LOCALAPPDATA%\Orbit\history.sqlite3` |
 | `ORBIT_PRESENTMON_CSV` | Calea completă a CSV-ului PresentMon activ; numele recomandat |
