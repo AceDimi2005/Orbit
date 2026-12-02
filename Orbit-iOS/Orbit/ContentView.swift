@@ -92,7 +92,21 @@ struct ContentView: View {
         .onChange(of: notificationRouter.showsNotifications, initial: true) { _, shows in
             guard shows else { return }
             notificationRouter.showsNotifications = false
-            openSettings(.notifications)
+            // The Summary sheet's Alerts row lands here while that sheet is still up; SwiftUI won't present
+            // Settings over it, so close the router's sheets first and open Settings once they're gone.
+            let coveringSheet = notificationRouter.digestRequest != nil || notificationRouter.summaryRequest != nil
+                || notificationRouter.showsEnergyCost
+            notificationRouter.digestRequest = nil
+            notificationRouter.summaryRequest = nil
+            notificationRouter.showsEnergyCost = false
+            if coveringSheet {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    openSettings(.notifications)
+                }
+            } else {
+                openSettings(.notifications)
+            }
         }
         .sheet(item: $notificationRouter.summaryRequest) { request in MonthlySummarySheet(vm: vm, request: request) }
         .sheet(isPresented: $notificationRouter.showsEnergyCost) { EnergyCostSheet(vm: vm) }
