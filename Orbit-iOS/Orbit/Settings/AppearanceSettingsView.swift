@@ -62,6 +62,8 @@ struct AppearanceSettingsView: View {
                 OrbitSettingsHeader(String(localized: "App icon"))
             }
             .orbitRow()
+
+            ClassicDesignToggleSection(style: .modern)
         }
         .listStyle(.insetGrouped)
         .orbitListChrome()
