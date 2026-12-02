@@ -200,7 +200,9 @@ struct SummaryDashboardView: View {
             if calendar.isDateInYesterday(first) { return "Yesterday" }
             return first.formatted(.dateTime.weekday(.wide).day().month(.wide))
         case .week:
-            if calendar.isDate(Date(), equalTo: first, toGranularity: .weekOfYear), first <= Date(), Date() <= last.addingTimeInterval(86_400) {
+            // The PC's weeks run Monday to Sunday whatever the locale's first weekday, so compare days, not weeks.
+            let today = calendar.startOfDay(for: Date())
+            if calendar.startOfDay(for: first) <= today, today <= calendar.startOfDay(for: last) {
                 return "This week"
             }
             return "\(first.formatted(.dateTime.day().month(.abbreviated))) – \(last.formatted(.dateTime.day().month(.abbreviated)))"
@@ -473,13 +475,20 @@ private struct DayTimeline: View {
 
     @ViewBuilder
     private func bar(_ span: OrbitRangeSummary.Span, width: CGFloat, color: Color, inset: CGFloat) -> some View {
-        if let start = span.startDate, let end = span.endDate {
-            let x = max(0, start.timeIntervalSince(day) / 86_400) * width
-            let w = max(3, min(1, end.timeIntervalSince(start) / 86_400) * width)
-            RoundedRectangle(cornerRadius: 4).fill(color)
-                .frame(width: w)
-                .padding(.vertical, inset)
-                .offset(x: x)
+        // The day's real length (23 or 25 hours on daylight-saving days), and spans clipped to it.
+        let dayStart = Calendar.current.startOfDay(for: day)
+        let dayEnd = Calendar.current.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        let length = dayEnd.timeIntervalSince(dayStart)
+        if width > 0, let rawStart = span.startDate, let rawEnd = span.endDate {
+            let start = max(rawStart, dayStart), end = min(rawEnd, dayEnd)
+            if end > start {
+                let x = min(width - 3, CGFloat(start.timeIntervalSince(dayStart) / length) * width)
+                let w = min(width - x, max(3, CGFloat(end.timeIntervalSince(start) / length) * width))
+                RoundedRectangle(cornerRadius: 4).fill(color)
+                    .frame(width: w)
+                    .padding(.vertical, inset)
+                    .offset(x: x)
+            }
         }
     }
 
