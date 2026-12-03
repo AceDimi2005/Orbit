@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Orbit PC Companion 4.7.0b1
+title Orbit PC Companion 4.7.0
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
