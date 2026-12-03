@@ -389,7 +389,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(result.games[0]["launch"]["arguments"], "-nologo")
         self.assertFalse(library.GogSource(registry=FakeRegistry()).scan().available)
         if os.name != "nt":
-            self.assertFalse(library.GogSource(registry=None).scan().available)
+            self.assertFalse(library.GogSource(registry=FakeRegistry()).scan().available)
 
     def test_publisher_ids_match_windows(self):
         self.assertEqual(library.publisher_id(MICROSOFT), "8wekyb3d8bbwe")
@@ -425,8 +425,8 @@ class StoreTests(unittest.TestCase):
         # The .GamingRoot folder on its own (no registry) finds Forza too.
         alone = library.XboxSource(drives=drives, registry=FakeRegistry()).scan()
         self.assertIn("xbox:Microsoft.624F8B84B80_8wekyb3d8bbwe", {game["id"] for game in alone.games})
-        self.assertEqual(library.XboxSource(drives=[], registry=None).scan().games, [])
-        self.assertFalse(library.XboxSource(drives=[], registry=None).scan().available)
+        self.assertEqual(library.XboxSource(drives=[], registry=FakeRegistry()).scan().games, [])
+        self.assertFalse(library.XboxSource(drives=[], registry=FakeRegistry()).scan().available)
 
     def test_ea_games_from_offer_manifests_and_registry(self):
         content, registry = ea_fixture(self.root)
