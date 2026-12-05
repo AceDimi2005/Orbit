@@ -20,9 +20,7 @@ enum PCMetricDetail: Identifiable, Hashable {
         switch self {
         case .ring(.cpu): "Processor"
         case .ring(.gpu): "Graphics"
-        case .ring(.memory): "Memory"
-        case .ring(.vram): "Video memory"
-        case .ring(.storage): "Storage"
+        case .ring(let metric): metric.longTitle
         case .tile(let tile): tile.title
         }
     }
@@ -102,10 +100,10 @@ struct MetricDetailSheet: View {
     private var hero: some View {
         VStack(spacing: OrbitSpacing.s) {
             if let progress = ringProgress {
-                OrbitRing(progress: progress, tint: palette.loadTint(progress), lineWidth: 14)
+                OrbitRing(progress: progress, tint: isNeutral ? palette.accent : palette.loadTint(progress), lineWidth: 14)
                     .frame(width: 168, height: 168)
                     .overlay {
-                        PCReadingValueText(heroParts, style: .hero, color: palette.valueColor(progress))
+                        PCReadingValueText(heroParts, style: .hero, color: isNeutral ? nil : palette.valueColor(progress))
                             .padding(24)
                             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     }
@@ -133,21 +131,31 @@ struct MetricDetailSheet: View {
 
     private var metrics: PCMetrics { vm.metrics }
 
+    /// Watts, frames, clock and fans fill in the accent and never turn orange or red.
+    private var isNeutral: Bool {
+        if case .ring(let metric) = detail { return metric.isNeutral }
+        return false
+    }
+
     private var ringProgress: Double? {
         guard metrics.telemetryAvailable != false else { return nil }
         switch detail {
-        case .ring(let metric): return PCRingReading.fraction(metric, metrics: metrics)
-        case .tile(.storage): return PCRingReading.fraction(.storage, metrics: metrics)
-        case .tile(.vram): return PCRingReading.fraction(.vram, metrics: metrics)
+        case .ring(let metric): return PCRingReading.fraction(metric, metrics: metrics, peaks: vm.readingPeaks)
+        case .tile(.storage): return PCRingReading.fraction(.storage, metrics: metrics, peaks: vm.readingPeaks)
+        case .tile(.vram): return PCRingReading.fraction(.vram, metrics: metrics, peaks: vm.readingPeaks)
+        case .tile(.memory): return PCRingReading.fraction(.memory, metrics: metrics, peaks: vm.readingPeaks)
         case .tile: return nil
         }
     }
 
     private var heroParts: [PCValuePart] {
-        if let ringProgress { return [PCValuePart(value: "\(Int((ringProgress * 100).rounded()))", unit: "%")] }
         switch detail {
-        case .tile(let tile): return PCTileReading.make(tile, vm: vm).parts
-        case .ring: return []
+        case .ring(let metric):
+            guard metrics.telemetryAvailable != false, let value = PCRingReading.value(metric, metrics: metrics) else { return [] }
+            return [value]
+        case .tile(let tile):
+            if let ringProgress { return [PCValuePart(value: "\(Int((ringProgress * 100).rounded()))", unit: "%")] }
+            return PCTileReading.make(tile, vm: vm).parts
         }
     }
 
@@ -163,8 +171,11 @@ struct MetricDetailSheet: View {
 
     private var heroCaption: String? {
         switch detail {
+        case .ring(.fps):
+            // The game is already the heading.
+            return nil
         case .ring(let metric):
-            return PCRingReading.item(metric, vm: vm).caption
+            return PCRingReading.caption(metric, vm: vm)
         case .tile(let tile):
             if case .caption(let caption) = PCTileReading.make(tile, vm: vm).visual { return caption }
             return nil
@@ -173,14 +184,22 @@ struct MetricDetailSheet: View {
 
     private var componentName: String {
         switch detail {
-        case .ring(.cpu), .tile(.cpuClock): return vm.componentName("cpu", detected: metrics.cpuName)
-        case .ring(.gpu), .ring(.vram), .tile(.vram): return vm.componentName("gpu", detected: metrics.gpuName)
-        case .ring(.memory): return vm.componentName("memory", detected: "System memory")
+        case .ring(.cpu), .ring(.cpuTemperature), .ring(.cpuPower), .ring(.cpuClock),
+             .tile(.cpuClock), .tile(.cpuTemperature), .tile(.cpuPower):
+            return vm.componentName("cpu", detected: metrics.cpuName)
+        case .ring(.gpu), .ring(.vram), .ring(.gpuTemperature), .ring(.gpuPower), .ring(.gpuFan),
+             .tile(.vram), .tile(.gpuTemperature), .tile(.gpuPower):
+            return vm.componentName("gpu", detected: metrics.gpuName)
+        case .ring(.memory), .tile(.memory): return vm.componentName("memory", detected: "System memory")
         case .ring(.storage), .tile(.storage), .tile(.diskActivity):
             return vm.componentName("storage", detected: vm.specs?.disks.first?.name ?? "System drive")
-        case .tile(.coolant), .tile(.fans): return vm.componentName("cooler", detected: metrics.coolerName == "Unavailable" ? "Cooling" : metrics.coolerName)
+        case .ring(.coolantTemperature), .ring(.cpuFan), .tile(.coolant), .tile(.fans):
+            return vm.componentName("cooler", detected: metrics.coolerName == "Unavailable" ? "Cooling" : metrics.coolerName)
         case .tile(.network): return metrics.networkInterface ?? "Network"
-        case .tile(.temperatures), .tile(.powerDraw): return "CPU and GPU"
+        case .ring(.totalPower), .tile(.temperatures), .tile(.powerDraw), .tile(.load): return "CPU and GPU"
+        case .ring(.fps), .tile(.fps):
+            guard let game = metrics.activeGame, !game.isEmpty else { return "No game running" }
+            return game
         case .tile(.uptime): return "Since Windows started"
         }
     }
@@ -193,7 +212,18 @@ struct MetricDetailSheet: View {
         switch detail {
         case .ring(.cpu): return [Series(name: "CPU", values: last(h.cpuUsage), isPrimary: true)].filter { $0.values.count >= 2 }
         case .ring(.gpu): return [Series(name: "GPU", values: last(h.gpuUsage), isPrimary: true)].filter { $0.values.count >= 2 }
-        case .ring(.memory): return [Series(name: "Used", values: last(h.ramUsed), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .tile(.load):
+            return [Series(name: "CPU", values: last(h.cpuUsage), isPrimary: true), Series(name: "GPU", values: last(h.gpuUsage), isPrimary: false)]
+                .filter { $0.values.count >= 2 }
+        case .ring(.memory), .tile(.memory): return [Series(name: "Used", values: last(h.ramUsed), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.cpuTemperature), .tile(.cpuTemperature): return [Series(name: "CPU", values: last(h.cpuTemp), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.gpuTemperature), .tile(.gpuTemperature): return [Series(name: "GPU", values: last(h.gpuTemp), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.cpuPower), .tile(.cpuPower): return [Series(name: "CPU", values: last(h.cpuPower), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.gpuPower), .tile(.gpuPower): return [Series(name: "GPU", values: last(h.gpuPower), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.totalPower):
+            return [Series(name: "Together", values: last(PCTileReading.summed(h.cpuPower, h.gpuPower)), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.fps), .tile(.fps): return [Series(name: "FPS", values: last(h.fps), isPrimary: true)].filter { $0.values.count >= 2 }
+        case .ring(.cpuClock): return [Series(name: "Clock", values: last(h.cpuClock).map { $0 / 1000 }, isPrimary: true)].filter { $0.values.count >= 2 }
         case .ring(.vram), .tile(.vram): return [Series(name: "Used", values: last(h.vramUsed), isPrimary: true)].filter { $0.values.count >= 2 }
         case .tile(.temperatures):
             return [Series(name: "CPU", values: last(h.cpuTemp), isPrimary: true), Series(name: "GPU", values: last(h.gpuTemp), isPrimary: false)]
@@ -204,27 +234,29 @@ struct MetricDetailSheet: View {
         case .tile(.network): return [Series(name: "Download", values: last(h.download).map { $0 * 8 }, isPrimary: true)].filter { $0.values.count >= 2 }
         case .tile(.diskActivity): return [Series(name: "Read", values: last(h.diskRead), isPrimary: true)].filter { $0.values.count >= 2 }
         case .tile(.cpuClock): return [Series(name: "Clock", values: last(h.cpuClock).map { $0 / 1000 }, isPrimary: true)].filter { $0.values.count >= 2 }
-        case .ring(.storage), .tile(.storage), .tile(.fans), .tile(.coolant), .tile(.uptime): return []
+        case .ring(.storage), .tile(.storage), .tile(.fans), .tile(.coolant), .tile(.uptime),
+             .ring(.coolantTemperature), .ring(.cpuFan), .ring(.gpuFan): return []
         }
     }
 
     private var unit: String {
         switch detail {
-        case .ring(.cpu), .ring(.gpu): return "%"
-        case .ring(.memory), .ring(.vram), .tile(.vram): return "GB"
-        case .tile(.temperatures): return "°C"
-        case .tile(.powerDraw): return "W"
+        case .ring(.cpu), .ring(.gpu), .tile(.load): return "%"
+        case .ring(.memory), .ring(.vram), .tile(.vram), .tile(.memory): return "GB"
+        case .tile(.temperatures), .ring(.cpuTemperature), .ring(.gpuTemperature), .tile(.cpuTemperature), .tile(.gpuTemperature): return "°C"
+        case .tile(.powerDraw), .ring(.cpuPower), .ring(.gpuPower), .ring(.totalPower), .tile(.cpuPower), .tile(.gpuPower): return "W"
+        case .ring(.fps), .tile(.fps): return "fps"
         case .tile(.network): return "Mb/s"
         case .tile(.diskActivity): return "MB/s"
-        case .tile(.cpuClock): return "GHz"
+        case .tile(.cpuClock), .ring(.cpuClock): return "GHz"
         default: return ""
         }
     }
 
     private var yDomain: ClosedRange<Double>? {
         switch detail {
-        case .ring(.cpu), .ring(.gpu): return 0...100
-        case .ring(.memory): return metrics.ramTotalGB > 0 ? 0...metrics.ramTotalGB : nil
+        case .ring(.cpu), .ring(.gpu), .tile(.load): return 0...100
+        case .ring(.memory), .tile(.memory): return metrics.ramTotalGB > 0 ? 0...metrics.ramTotalGB : nil
         case .ring(.vram), .tile(.vram): return (metrics.vramTotalGB ?? 0) > 0 ? 0...(metrics.vramTotalGB ?? 1) : nil
         default: return nil
         }
@@ -304,18 +336,29 @@ struct MetricDetailSheet: View {
         func temp(_ value: Double?) -> String? { value.map { "\(PCFormat.whole($0)) °C" } }
         func watts(_ value: Double?) -> String? { value.map { "\(PCFormat.whole($0)) W" } }
         func gigabytes(_ value: Double?) -> String? { value.map { "\(PCFormat.number($0)) GB" } }
+        func percent(_ value: Double?) -> String? { value.map { PCFormat.percent($0) } }
         var list: [(String, String?)] = []
         switch detail {
-        case .ring(.cpu), .tile(.cpuClock):
+        case .ring(.cpu), .ring(.cpuTemperature), .ring(.cpuPower), .ring(.cpuClock),
+             .tile(.cpuClock), .tile(.cpuTemperature), .tile(.cpuPower):
             list = [("Temperature", temp(m.cpuTemp)),
                     ("Clock", m.cpuClockMHz.map { "\(PCFormat.number($0 / 1000, digits: 2)) GHz" }),
                     ("Power", watts(m.cpuPowerWatts)),
                     ("Fan", m.cpuFanRPM.map { "\(PCFormat.whole($0)) rpm" })]
-        case .ring(.gpu):
+            // The CPU ring's hero is already its usage.
+            if detail != .ring(.cpu) { list.insert(("Usage", percent(m.cpuUsage)), at: 0) }
+        case .ring(.gpu), .ring(.gpuTemperature), .ring(.gpuPower), .ring(.gpuFan),
+             .tile(.gpuTemperature), .tile(.gpuPower):
             list = [("Temperature", temp(m.gpuTemp)), ("Power", watts(m.gpuPowerWatts)),
                     ("Fan", m.gpuFanPercent.map { PCFormat.percent($0) }),
                     ("Video memory", m.vramUsedGB.map { used in m.vramTotalGB.map { "\(PCFormat.number(used)) of \(PCFormat.whole($0)) GB" } ?? "\(PCFormat.number(used)) GB" })]
-        case .ring(.memory):
+            if detail != .ring(.gpu) { list.insert(("Usage", percent(m.gpuUsage)), at: 0) }
+        case .tile(.load):
+            list = [("CPU", percent(m.cpuUsage)), ("GPU", percent(m.gpuUsage))]
+        case .ring(.fps), .tile(.fps):
+            list = [("Frame rate", m.fps.map { "\(PCFormat.whole($0)) fps" }), ("GPU usage", percent(m.gpuUsage)),
+                    ("GPU temperature", temp(m.gpuTemp)), ("CPU usage", percent(m.cpuUsage))]
+        case .ring(.memory), .tile(.memory):
             list = m.ramTotalGB > 0 ? [("Used", gigabytes(m.ramUsedGB)), ("Free", gigabytes(max(0, m.ramTotalGB - m.ramUsedGB))), ("Total", gigabytes(m.ramTotalGB))] : []
         case .ring(.vram), .tile(.vram):
             list = [("Used", gigabytes(m.vramUsedGB)), ("Total", gigabytes(m.vramTotalGB)), ("GPU temperature", temp(m.gpuTemp))]
@@ -327,21 +370,26 @@ struct MetricDetailSheet: View {
             }
         case .tile(.temperatures):
             list = [("CPU", temp(m.cpuTemp)), ("GPU", temp(m.gpuTemp)), ("Coolant", temp(m.liquidTemp)), ("Sensors", m.sensorSource)]
-        case .tile(.powerDraw):
+        case .tile(.powerDraw), .ring(.totalPower):
             let total = [m.cpuPowerWatts, m.gpuPowerWatts].compactMap { $0 }
             list = [("CPU", watts(m.cpuPowerWatts)), ("GPU", watts(m.gpuPowerWatts)), ("Together", total.isEmpty ? nil : watts(total.reduce(0, +)))]
-        case .tile(.fans):
+        case .tile(.fans), .ring(.cpuFan):
             list = [("CPU fan", m.cpuFanRPM.map { "\(PCFormat.whole($0)) rpm" }), ("GPU fan", m.gpuFanPercent.map { PCFormat.percent($0) })]
         case .tile(.network):
             list = [("Download", m.networkDownloadMBps.map { "\(PCFormat.megabits($0)) Mb/s" }),
                     ("Upload", m.networkUploadMBps.map { "\(PCFormat.megabits($0)) Mb/s" })]
         case .tile(.diskActivity):
             list = [("Read", m.diskReadMBps.map { "\(PCFormat.megabytes($0)) MB/s" }), ("Write", m.diskWriteMBps.map { "\(PCFormat.megabytes($0)) MB/s" })]
-        case .tile(.coolant):
+        case .tile(.coolant), .ring(.coolantTemperature):
             list = [("Coolant", temp(m.liquidTemp)), ("CPU", temp(m.cpuTemp))]
         case .tile(.uptime):
             list = [("Uptime", m.uptimeSeconds > 0 ? PCFormat.uptimeShort(m.uptimeSeconds) : nil),
                     ("Last reading", vm.lastUpdated?.formatted(date: .omitted, time: .standard))]
+        }
+        // The peak a ring of watts, frames, clock or fan speed fills against.
+        if case .ring(let metric) = detail, let peak = vm.readingPeaks.highest(metric) {
+            let shown = PCRingReading.part(metric, peak)
+            list.append(("Highest seen", "\(shown.value) \(shown.unit ?? "")".trimmingCharacters(in: .whitespaces)))
         }
         return list.compactMap { title, value in value.map { (title, $0) } }
     }

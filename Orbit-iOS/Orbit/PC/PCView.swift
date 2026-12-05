@@ -136,7 +136,7 @@ struct PCView: View {
     /// readings, and the left column on iPad.
     @ViewBuilder
     private func onlineHero(ringDiameter: CGFloat) -> some View {
-        PCRingCluster(vm: vm, ringDiameter: ringDiameter) { detail = .ring($0) }
+        PCRingCluster(vm: vm, ringDiameter: ringDiameter, onSelect: { detail = .ring($0) }, onEdit: { showsEditor = true })
             .padding(.top, OrbitSpacing.xl)
 
         StreamLaunchCard(vm: vm)

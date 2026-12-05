@@ -834,7 +834,7 @@ struct OrbitRingItem: Identifiable {
     var label: String
     var caption: String? = nil
     var progress: Double?
-    /// nil: the accent, turning `warning` at 85 % and `danger` at 95 %.
+    /// nil: the accent, turning `warning` at 85 % and `danger` at 95 %. A fixed tint never heats up.
     var tint: Color? = nil
 }
 
@@ -908,7 +908,7 @@ struct OrbitRingCluster: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            OrbitValueText(item.value, unit: item.unit, style: .row, color: palette.valueColor(item.progress))
+                            OrbitValueText(item.value, unit: item.unit, style: .row, color: item.tint == nil ? palette.valueColor(item.progress) : nil)
                         }
                         .padding(.vertical, 12)
                     }

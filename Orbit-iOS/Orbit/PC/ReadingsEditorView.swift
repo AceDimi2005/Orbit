@@ -14,8 +14,6 @@ struct ReadingsEditorView: View {
         _draft = State(initialValue: vm.dashboardConfiguration)
     }
 
-    private static let ringNames = ["Left ring", "Middle ring", "Right ring"]
-
     var body: some View {
         NavigationStack {
             List {
@@ -47,23 +45,20 @@ struct ReadingsEditorView: View {
                 .orbitRow()
 
                 Section {
-                    ForEach(0..<3, id: \.self) { index in
-                        Picker(Self.ringNames[index], selection: Binding(
+                    ForEach(draft.ringMetrics.indices, id: \.self) { index in
+                        PCRingMetricPicker(title: PCRingMetricPicker.slotName(index), selection: Binding(
                             get: { draft.ringMetrics[index] },
                             set: { metric in
                                 OrbitHaptics.selection()
                                 withAnimation(OrbitMotion.state) { draft.setRing(index, to: metric) }
                             }
-                        )) {
-                            ForEach(PCRingMetric.allCases) { metric in Text(metric.title).tag(metric) }
-                        }
-                        .pickerStyle(.menu)
+                        ))
                         .tint(palette.text2)
                     }
                 } header: {
                     header("Rings")
                 } footer: {
-                    Text("Three rings at the top of the PC tab. A ring turns orange at 85 % and red at 95 %.")
+                    Text("Three rings at the top of the PC tab: usage, temperatures, power, frame rate, clock or fans. Usage and temperature rings turn orange at 85 % and red at 95 %. Power, frame rate, clock and CPU fan rings fill against the highest value this PC has reached. Tip: touch and hold the rings to change them from the PC tab.")
                 }
                 .orbitRow()
 

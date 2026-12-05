@@ -44,11 +44,17 @@ enum DashboardMetric: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// One of the three rings at the top of the PC tab (any three of these five).
+/// One of the three rings at the top of the PC tab (any three of these). The raw values are saved and synced,
+/// so they never change; new readings are new cases.
 enum PCRingMetric: String, CaseIterable, Identifiable, Codable {
     case cpu, gpu, memory, vram, storage
+    case cpuTemperature, gpuTemperature, coolantTemperature
+    case cpuPower, gpuPower, totalPower
+    case fps, cpuClock, cpuFan, gpuFan
 
     var id: String { rawValue }
+
+    /// Under the ring, so short enough for a third of an iPhone.
     var title: String {
         switch self {
         case .cpu: return "CPU"
@@ -56,22 +62,148 @@ enum PCRingMetric: String, CaseIterable, Identifiable, Codable {
         case .memory: return "Memory"
         case .vram: return "VRAM"
         case .storage: return "Storage"
+        case .cpuTemperature: return "CPU temp"
+        case .gpuTemperature: return "GPU temp"
+        case .coolantTemperature: return "Coolant"
+        case .cpuPower: return "CPU power"
+        case .gpuPower: return "GPU power"
+        case .totalPower: return "Power"
+        case .fps: return "FPS"
+        case .cpuClock: return "CPU clock"
+        case .cpuFan: return "CPU fan"
+        case .gpuFan: return "GPU fan"
         }
     }
+
+    /// In the ring pickers and at the top of the detail sheet.
+    var longTitle: String {
+        switch self {
+        case .cpu: return "CPU usage"
+        case .gpu: return "GPU usage"
+        case .memory: return "Memory"
+        case .vram: return "Video memory"
+        case .storage: return "Storage"
+        case .cpuTemperature: return "CPU temperature"
+        case .gpuTemperature: return "GPU temperature"
+        case .coolantTemperature: return "Coolant temperature"
+        case .cpuPower: return "CPU power"
+        case .gpuPower: return "GPU power"
+        case .totalPower: return "CPU + GPU power"
+        case .fps: return "Frame rate"
+        case .cpuClock: return "CPU clock"
+        case .cpuFan: return "CPU fan"
+        case .gpuFan: return "GPU fan"
+        }
+    }
+
     var symbol: String {
         switch self {
-        case .cpu: return "cpu"
+        case .cpu, .cpuClock: return "cpu"
         case .gpu: return "square.stack.3d.up"
         case .memory, .vram: return "memorychip"
         case .storage: return "internaldrive"
+        case .cpuTemperature, .gpuTemperature: return "thermometer.medium"
+        case .coolantTemperature: return "drop"
+        case .cpuPower, .gpuPower, .totalPower: return "bolt"
+        case .fps: return "gamecontroller"
+        case .cpuFan, .gpuFan: return "fanblades"
         }
     }
+
+    /// How the ring pickers group the readings.
+    enum Category: String, CaseIterable, Identifiable {
+        case usage, temperature, power, performance, fans
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .usage: return "Usage"
+            case .temperature: return "Temperature"
+            case .power: return "Power"
+            case .performance: return "Performance"
+            case .fans: return "Fans"
+            }
+        }
+        var metrics: [PCRingMetric] { PCRingMetric.allCases.filter { $0.category == self } }
+    }
+
+    var category: Category {
+        switch self {
+        case .cpu, .gpu, .memory, .vram, .storage: return .usage
+        case .cpuTemperature, .gpuTemperature, .coolantTemperature: return .temperature
+        case .cpuPower, .gpuPower, .totalPower: return .power
+        case .fps, .cpuClock: return .performance
+        case .cpuFan, .gpuFan: return .fans
+        }
+    }
+
+    /// Watts, frames, clock and fan speed have no natural 100 %: their rings fill against the highest value
+    /// this PC has reported (`PCReadingPeaks`), never against less than this floor. nil for readings with a scale
+    /// of their own (percentages, and temperatures out of 100 °C).
+    var peakFloor: Double? {
+        switch self {
+        case .cpuPower: return 65
+        case .gpuPower: return 100
+        case .totalPower: return 150
+        case .fps: return 60
+        case .cpuClock: return 1000
+        case .cpuFan: return 1000
+        default: return nil
+        }
+    }
+
+    /// The highest believable reading (W, fps, MHz, rpm). Anything above is a sensor glitch and never becomes a peak.
+    var peakCeiling: Double {
+        switch self {
+        case .cpuPower: return 1000
+        case .gpuPower: return 1500
+        case .totalPower: return 2500
+        case .fps: return 1000
+        case .cpuClock: return 10000
+        case .cpuFan: return 10000
+        default: return .infinity
+        }
+    }
+
+    /// Fills in the accent only: a full ring of watts, frames or fan speed is not a warning. Usage and
+    /// temperatures turn orange at 85 % and red at 95 %.
+    var isNeutral: Bool { peakFloor != nil || self == .gpuFan }
+
     static let defaults: [PCRingMetric] = [.cpu, .gpu, .memory]
+}
+
+/// The highest watts, frame rate, clock and CPU fan speed one PC has reported. Kept per PC on this device
+/// (not synced), so a ring of watts shows how hard the PC works against what it has done before.
+struct PCReadingPeaks: Codable, Equatable {
+    /// Keyed by `PCRingMetric.rawValue`.
+    private(set) var values: [String: Double] = [:]
+
+    init() {}
+
+    func highest(_ metric: PCRingMetric) -> Double? { values[metric.rawValue] }
+
+    /// What a full ring stands for, or nil for a reading with its own scale.
+    func fullScale(for metric: PCRingMetric) -> Double? {
+        guard let floor = metric.peakFloor else { return nil }
+        return max(floor, values[metric.rawValue] ?? 0)
+    }
+
+    /// Raises each peak to its new reading; true when one went up (worth saving).
+    mutating func record(_ readings: [PCRingMetric: Double]) -> Bool {
+        var raised = false
+        for (metric, value) in readings where metric.peakFloor != nil && value.isFinite && value > 0 && value <= metric.peakCeiling {
+            if value > (values[metric.rawValue] ?? 0) {
+                values[metric.rawValue] = value
+                raised = true
+            }
+        }
+        return raised
+    }
 }
 
 /// A reading tile on the PC tab. Pairs share one tile (CPU · GPU), so there are fewer, calmer tiles.
 enum PCReadingTile: String, CaseIterable, Identifiable, Codable {
     case temperatures, powerDraw, fans, storage, vram, network, diskActivity, coolant, cpuClock, uptime
+    case load, memory, cpuTemperature, gpuTemperature, cpuPower, gpuPower, fps
 
     var id: String { rawValue }
     var title: String {
@@ -86,19 +218,28 @@ enum PCReadingTile: String, CaseIterable, Identifiable, Codable {
         case .coolant: return "Coolant"
         case .cpuClock: return "CPU clock"
         case .uptime: return "Uptime"
+        case .load: return "Usage"
+        case .memory: return "Memory"
+        case .cpuTemperature: return "CPU temperature"
+        case .gpuTemperature: return "GPU temperature"
+        case .cpuPower: return "CPU power"
+        case .gpuPower: return "GPU power"
+        case .fps: return "Frame rate"
         }
     }
     var symbol: String {
         switch self {
-        case .temperatures: return "thermometer.medium"
-        case .powerDraw: return "bolt"
+        case .temperatures, .cpuTemperature, .gpuTemperature: return "thermometer.medium"
+        case .powerDraw, .cpuPower, .gpuPower: return "bolt"
         case .fans: return "fanblades"
         case .storage, .diskActivity: return "internaldrive"
-        case .vram: return "memorychip"
+        case .vram, .memory: return "memorychip"
         case .network: return "arrow.up.arrow.down"
         case .coolant: return "drop"
         case .cpuClock: return "cpu"
         case .uptime: return "clock"
+        case .load: return "chart.bar"
+        case .fps: return "gamecontroller"
         }
     }
 
@@ -119,7 +260,9 @@ enum PCReadingTile: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    static let defaultOrder: [PCReadingTile] = [.temperatures, .powerDraw, .storage, .network, .vram, .fans, .diskActivity, .cpuClock, .coolant, .uptime]
+    /// Tiles added after 1.1 come last, so a saved order keeps its place and the new tiles appear under it.
+    static let defaultOrder: [PCReadingTile] = [.temperatures, .powerDraw, .storage, .network, .vram, .fans, .diskActivity, .cpuClock, .coolant, .uptime,
+                                                .load, .memory, .cpuTemperature, .gpuTemperature, .cpuPower, .gpuPower, .fps]
     static let defaultVisible: [PCReadingTile] = [.temperatures, .powerDraw, .storage, .network]
 }
 

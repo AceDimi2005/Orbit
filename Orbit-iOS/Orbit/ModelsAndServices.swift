@@ -460,6 +460,9 @@ final class OrbitViewModel: ObservableObject {
     @Published var dashboardConfiguration = DashboardConfiguration.balanced {
         didSet { saveDashboardConfiguration() }
     }
+    /// The highest watts, frame rate, clock and CPU fan speed this PC has reported: the full mark of the rings
+    /// for readings without a natural 100 %. Per PC, on this device only.
+    @Published private(set) var readingPeaks = PCReadingPeaks()
     @Published var widgetToken: String?
     @Published var isLoadingWidgetToken = false
     @Published var widgetSetupError: String?
@@ -869,6 +872,7 @@ final class OrbitViewModel: ObservableObject {
             metrics = decoded
             powerCountdown.apply(OrbitPowerCountdown(decoded.powerCountdown), requestedAt: start)
             history.append(decoded)
+            recordReadingPeaks(decoded)
             if savedPCs.isEmpty || selectedPCID.isEmpty { saveCurrentConnection() }
             if isDraggingVolume || volumeCommands.isSending || start <= lastVolumeChangeTime || Date().timeIntervalSince(lastVolumeChangeTime) < 2 { metrics.volume = sliderVolume }
             pingMs = max(1, Int(Date().timeIntervalSince(start) * 1000)); lastUpdated = Date()
@@ -925,6 +929,7 @@ final class OrbitViewModel: ObservableObject {
         metrics.diskReadMBps = metrics.diskReadMBps.map { max(0.1, drift($0, by: 6, in: 0.1...200)) }
         metrics.uptimeSeconds += 2
         history.append(metrics)
+        recordReadingPeaks(metrics)
         lastUpdated = Date()
     }
     func fetchNetworkConfigFromPC() async {
@@ -1050,6 +1055,22 @@ final class OrbitViewModel: ObservableObject {
     private func loadDashboardConfiguration() {
         let data = UserDefaults.standard.data(forKey: dashboardKey) ?? UserDefaults.standard.data(forKey: dashboardHostKey)
         dashboardConfiguration = data.flatMap { try? JSONDecoder().decode(DashboardConfiguration.self, from: $0) } ?? .balanced
+        loadReadingPeaks()
+    }
+    /// Beside the layout, under the same PC key, but never synced: peaks belong to one PC as this device saw it.
+    private var readingPeaksKey: String {
+        "readingPeaks.v1." + String(dashboardKey.dropFirst("dashboardLayout.v1.".count))
+    }
+    private func loadReadingPeaks() {
+        let data = UserDefaults.standard.data(forKey: readingPeaksKey)
+        readingPeaks = data.flatMap { try? JSONDecoder().decode(PCReadingPeaks.self, from: $0) } ?? PCReadingPeaks()
+    }
+    private func recordReadingPeaks(_ reading: PCMetrics) {
+        guard reading.isOnline, reading.telemetryAvailable != false else { return }
+        var peaks = readingPeaks
+        guard peaks.record(PCRingReading.peakReadings(reading)) else { return }
+        readingPeaks = peaks
+        if let data = try? JSONEncoder().encode(peaks) { UserDefaults.standard.set(data, forKey: readingPeaksKey) }
     }
     func prepareWidgetAccess() async {
         guard !isLoadingWidgetToken else { return }
