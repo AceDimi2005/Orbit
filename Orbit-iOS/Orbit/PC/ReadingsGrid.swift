@@ -119,7 +119,41 @@ struct PCTileReading {
         let m = vm.metrics, h = vm.history
         let live = m.telemetryAvailable != false
         func temp(_ value: Double?) -> PCValuePart? { value.map { PCValuePart(value: PCFormat.whole($0), unit: "°") } }
+        func watts(_ value: Double?) -> PCValuePart? { value.map { PCValuePart(value: PCFormat.whole($0), unit: "W") } }
+        /// One reading: its sparkline once there are three samples, else the caption.
+        func single(_ part: PCValuePart?, heat: Double?, series: [Double], caption: String?) -> PCTileReading {
+            guard live, let part else { return PCTileReading(parts: [], heat: nil, visual: .caption("Not reported")) }
+            let visual: Visual
+            if series.count >= 3 { visual = .sparkline(series) } else if let caption { visual = .caption(caption) } else { visual = .none }
+            return PCTileReading(parts: [part], heat: heat, visual: visual)
+        }
         switch tile {
+        case .load:
+            guard live else { return PCTileReading(parts: [], heat: nil, visual: .caption("Not reported")) }
+            var parts = [PCValuePart(value: PCFormat.whole(m.cpuUsage), unit: "%")], labels = ["CPU"]
+            if let gpu = m.gpuUsage { parts.append(PCValuePart(value: PCFormat.whole(gpu), unit: "%")); labels.append("GPU") }
+            return PCTileReading(parts: parts, heat: max(m.cpuUsage, m.gpuUsage ?? 0) / 100, visual: .caption(labels.joined(separator: " · ")))
+        case .memory:
+            guard live, m.ramTotalGB > 0 else { return PCTileReading(parts: [], heat: nil, visual: .caption("Not reported")) }
+            let fraction = min(1, max(0, m.ramUsedGB / m.ramTotalGB))
+            return PCTileReading(parts: [PCValuePart(value: PCFormat.number(m.ramUsedGB), unit: "of \(PCFormat.whole(m.ramTotalGB)) GB")],
+                                 heat: fraction, visual: .bar(fraction))
+        case .cpuTemperature:
+            return single(temp(m.cpuTemp), heat: m.cpuTemp.map { $0 / 100 }, series: h.cpuTemp, caption: "\(PCFormat.percent(m.cpuUsage)) load")
+        case .gpuTemperature:
+            return single(temp(m.gpuTemp), heat: m.gpuTemp.map { $0 / 100 }, series: h.gpuTemp, caption: m.gpuUsage.map { "\(PCFormat.percent($0)) load" })
+        case .cpuPower:
+            return single(watts(m.cpuPowerWatts), heat: nil, series: h.cpuPower, caption: "CPU")
+        case .gpuPower:
+            return single(watts(m.gpuPowerWatts), heat: nil, series: h.gpuPower, caption: "GPU")
+        case .fps:
+            let game = m.activeGame.flatMap { $0.isEmpty ? nil : $0 }
+            guard live, let fps = m.fps else {
+                return PCTileReading(parts: [], heat: nil, visual: .caption(live && game == nil ? "No game running" : "Not reported"))
+            }
+            let visual: Visual
+            if let game { visual = .caption(game) } else if h.fps.count >= 3 { visual = .sparkline(h.fps) } else { visual = .none }
+            return PCTileReading(parts: [PCValuePart(value: PCFormat.whole(fps), unit: "fps")], heat: nil, visual: visual)
         case .temperatures:
             let pairs: [(String, PCValuePart)] = [("CPU", temp(m.cpuTemp)), ("GPU", temp(m.gpuTemp))].compactMap { label, part in part.map { (label, $0) } }
             let hottest = [m.cpuTemp, m.gpuTemp].compactMap { $0 }.max()
