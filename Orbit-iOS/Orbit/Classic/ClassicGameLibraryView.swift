@@ -12,6 +12,7 @@ struct ClassicGameLibraryView: View {
     @State private var showsPairing = false
     @State private var showsStreamSettings = false
     @State private var showsUnlockPrompt = false
+    @State private var showsUnlockOnly = false
     @State private var secondScreenCheck: OrbitSecondScreenStreamCheck?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.orbitTheme) private var theme
@@ -128,6 +129,12 @@ struct ClassicGameLibraryView: View {
             }
             .presentationDetents([.medium, .large])
             .presentationBackground(theme.classicBackground)
+        }
+        // "Unlock only": the PIN or password through a short headless connection; no stream opens.
+        .sheet(isPresented: $showsUnlockOnly) {
+            MoonlightUnlockOnlySheet(host: sunshine, pcName: vm.selectedPCName, accent: theme.classicAccent)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(theme.classicBackground)
         }
     }
 
@@ -261,19 +268,26 @@ struct ClassicGameLibraryView: View {
                     .accessibilityLabel("Stream settings")
 
                     if vm.metrics.sessionLocked == true {
-                        Button {
-                            OrbitHaptics.press()
-                            showsUnlockPrompt = true
+                        Menu {
+                            Button("Unlock and stream…", systemImage: "lock.open") {
+                                OrbitHaptics.press()
+                                showsUnlockPrompt = true
+                            }
+                            Button("Unlock only…", systemImage: "lock.open.fill") {
+                                OrbitHaptics.press()
+                                showsUnlockOnly = true
+                            }
                         } label: {
                             Image(systemName: "lock.open.fill")
                                 .font(.subheadline.weight(.bold))
                                 .frame(width: 46)
                                 .padding(.vertical, 12)
                         }
+                        .menuStyle(.button)
                         .buttonStyle(ClassicGlassButtonStyle(tint: .yellow, cornerRadius: 16))
                         .disabled(!canStream || sunshine.desktopApp == nil)
                         .accessibilityLabel("Unlock the PC")
-                        .accessibilityHint("Asks for the Windows password, then opens the stream and signs in")
+                        .accessibilityHint("Sign in with the Windows PIN or password, with or without opening the stream")
                     }
 
                     if sunshine.isBusy {

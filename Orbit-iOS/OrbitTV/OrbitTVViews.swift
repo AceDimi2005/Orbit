@@ -80,6 +80,10 @@ struct OrbitTVRootView: View {
                 router.startStream(app, vm: vm, sunshine: sunshine, streamSettings: streamSettings, signIn: secret, present: false)
             }
         }
+        // "Unlock only": the PIN or password through a short headless connection; no stream opens.
+        .fullScreenCover(isPresented: $router.showsUnlockOnly) {
+            MoonlightUnlockOnlySheet(host: sunshine, pcName: vm.metrics.hostname, accent: palette.accent)
+        }
         .secondScreenStreamGuard($router.secondScreenCheck, context: vm.streamDisplayContext, host: sunshine)
         .onChange(of: vm.metrics.sessionLocked, initial: true) { _, locked in stream.pcLocked = locked == true }
         .task(id: sunshineKey) { await syncSunshine() }
@@ -139,6 +143,7 @@ final class TVRouter: ObservableObject {
     @Published var showsStreamSettings = false
     @Published var showsSecondScreen = false
     @Published var showsUnlock = false
+    @Published var showsUnlockOnly = false
     /// A stream waiting on Second Screen (running here, or left on for this PC).
     @Published var secondScreenCheck: OrbitSecondScreenStreamCheck?
     @Published private(set) var toast: String?
@@ -546,7 +551,7 @@ struct TVSunshinePairingPage: View {
 /// Screenshots in the headless tvOS Simulator (no remote): pass these as `SIMCTL_CHILD_…` variables to `xcrun simctl launch`.
 /// - `ORBIT_TV_DEMO=1`: demo mode (sample PC, games, audio, processes) after the launch-time iPhone sync.
 /// - `ORBIT_TV_TAB=0…3`: Play, PC, Audio, Settings.
-/// - `ORBIT_TV_PAGE=power|pairing|streamSettings|secondScreen|unlock`: opens that full-screen page.
+/// - `ORBIT_TV_PAGE=power|pairing|streamSettings|secondScreen|unlock|unlockOnly`: opens that full-screen page.
 /// - `ORBIT_TV_COUNTDOWN=shutdown|restart`: in demo mode, a running Windows countdown (the banner with Cancel).
 /// - `ORBIT_TV_SECOND_SCREEN=1`: Second Screen's page and its self-test (`card`: only the Play tab with its card).
 @MainActor
@@ -568,6 +573,7 @@ enum TVDebugHooks {
         case "streamSettings": router.showsStreamSettings = true
         case "secondScreen": router.showsSecondScreen = true
         case "unlock": router.showsUnlock = true
+        case "unlockOnly": router.showsUnlockOnly = true
         default: break
         }
     }

@@ -135,7 +135,8 @@ extension MoonlightHostCoordinator {
 extension MoonlightHostCoordinator {
     /// Signs in to a PC that sits at its lock screen without showing any video: a short headless
     /// stream session carries Enter, the password as keystrokes and Enter again, then ends. Used by
-    /// the Apple Watch (through the iPhone), which has no stream of its own. The password only
+    /// the Apple Watch (through the iPhone), which has no stream of its own, and by "Unlock only"
+    /// (`MoonlightUnlockOnlySheet`) on iPhone, iPad, Mac and Apple TV. The password only
     /// lives in memory for the duration of the call.
     @MainActor
     func unlockThroughStream(password: String, settings: MoonlightStreamSettings, timeout: TimeInterval = 25) async throws {
@@ -155,7 +156,15 @@ extension MoonlightHostCoordinator {
         fast.hdr = false
         fast.framePacing = false
         let size = MoonlightStreamTarget.make(settings: fast, hostSupportsHEVC: hostSupportsHEVC).size
-        let parameters = try await prepareStream(app: app, settings: fast, size: size, quitRunningApp: false)
+        let parameters: MoonlightConnectionParameters
+        do {
+            parameters = try await prepareStream(app: app, settings: fast, size: size, quitRunningApp: false)
+        } catch let busy as MoonlightStreamBusyError {
+            // A game is still running on the PC: resume that app instead of the desktop, so signing in
+            // never quits it. Any app's stream reaches the sign-in screen.
+            guard let running = apps.first(where: { $0.id == busy.runningAppID }) else { throw busy }
+            parameters = try await prepareStream(app: running, settings: fast, size: size, quitRunningApp: false)
+        }
         let session = MoonlightStreamSession(settings: fast)
         session.start(parameters: parameters, settings: fast, headless: true)
         defer { session.stop() }

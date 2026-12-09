@@ -653,6 +653,7 @@ private struct MoonlightUnlockForm<Status: View>: View {
     let accent: Color
     let footer: String
     let actionTitle: String
+    var fieldLabel = "Windows password"
     var busy = false
     @Binding var password: String
     let onSubmit: () -> Void
@@ -664,12 +665,13 @@ private struct MoonlightUnlockForm<Status: View>: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("Windows password", text: $password)
+                    SecureField(fieldLabel, text: $password)
                         .focused($focused)
                         #if os(iOS) || os(tvOS)
                         .textContentType(.password)
                         #endif
                         .onSubmit(onSubmit)
+                        .disabled(busy)
                 } header: {
                     Text("Sign in to \(pcName)")
                 } footer: {
@@ -774,6 +776,67 @@ struct MoonlightUnlockPromptSheet: View {
         password = ""
         onUnlock(secret)
         dismiss()
+    }
+}
+
+/// "Unlock only": signs in to the locked PC without opening a stream. What is typed here (the Windows
+/// PIN or password) goes through a short headless Sunshine session, the only channel that reaches the
+/// sign-in screen: Enter, the keystrokes, Enter, then the session ends and nothing is shown. The sheet
+/// stays open on failure so the user can retry; the text is forgotten as soon as it is sent.
+struct MoonlightUnlockOnlySheet: View {
+    @ObservedObject var host: MoonlightHostCoordinator
+    let pcName: String
+    let accent: Color
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var sending = false
+    @State private var failure: String?
+    @State private var done = false
+
+    var body: some View {
+        MoonlightUnlockForm(pcName: pcName, accent: accent,
+                            footer: "Orbit presses Enter to reach the sign-in field, types this as keystrokes over a short encrypted Sunshine connection and presses Enter again. No stream opens, and the PIN or password is never saved.",
+                            actionTitle: "Unlock", fieldLabel: "Windows PIN or password", busy: sending, password: $password,
+                            onSubmit: { Task { await unlock() } }, onCancel: { password = ""; dismiss() }) {
+            status
+        }
+        .interactiveDismissDisabled(sending)
+        .task { await host.refresh() }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if done {
+            Label("Sent to \(pcName).", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        } else if let failure {
+            Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        } else if host.isRefreshing {
+            Label("Checking Sunshine on \(pcName)…", systemImage: "antenna.radiowaves.left.and.right")
+        } else if !host.isPaired {
+            Label("Pair Orbit with Sunshine first; the sign-in goes through it.", systemImage: "link").foregroundStyle(.orange)
+        } else if host.reachable {
+            Label(host.isUsingSecondary ? "Sunshine is ready · Remote" : "Sunshine is ready", systemImage: "checkmark.circle")
+        } else if let error = host.lastError {
+            Label("Sunshine is not answering: \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
+    }
+
+    @MainActor
+    private func unlock() async {
+        guard !password.isEmpty, !sending else { return }
+        let text = password
+        password = ""
+        failure = nil
+        sending = true
+        defer { sending = false }
+        do {
+            try await host.unlockThroughStream(password: text, settings: MoonlightStreamSettingsStore.shared.settings)
+            done = true
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            dismiss()
+        } catch {
+            failure = ((error as? MoonlightError)?.message ?? error.localizedDescription) + "\n" + MoonlightSignInCopy.notSent
+        }
     }
 }
 

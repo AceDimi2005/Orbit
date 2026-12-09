@@ -21,6 +21,7 @@ struct PlayView: View {
     @State private var showsPairing = false
     @State private var showsStreamSettings = false
     @State private var showsUnlockPrompt = false
+    @State private var showsUnlockOnly = false
     /// A stream waiting on Second Screen (running here, or left on for this PC).
     @State private var secondScreenCheck: OrbitSecondScreenStreamCheck?
     @State private var toast: String?
@@ -168,6 +169,12 @@ struct PlayView: View {
             .presentationDetents([.medium, .large])
             .presentationBackground(palette.bg0)
         }
+        // "Unlock only": the PIN or password through a short headless connection; no stream opens.
+        .sheet(isPresented: $showsUnlockOnly) {
+            MoonlightUnlockOnlySheet(host: sunshine, pcName: vm.selectedPCName, accent: palette.accent)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(palette.bg0)
+        }
     }
 
     private var searchPrompt: String {
@@ -275,6 +282,13 @@ struct PlayView: View {
                 Button { OrbitHaptics.press(); showsUnlockPrompt = true } label: {
                     OrbitListRow(String(localized: "Unlock and stream"), systemImage: "lock.open",
                                  subtitle: String(localized: "Type the Windows password, then stream the desktop."))
+                }
+                .buttonStyle(OrbitRowButtonStyle())
+                .disabled(sunshine.desktopApp == nil)
+                OrbitListDivider()
+                Button { OrbitHaptics.press(); showsUnlockOnly = true } label: {
+                    OrbitListRow(String(localized: "Unlock only"), systemImage: "lock.open.fill",
+                                 subtitle: String(localized: "Type the PIN or password and sign in, without streaming."))
                 }
                 .buttonStyle(OrbitRowButtonStyle())
                 .disabled(sunshine.desktopApp == nil)

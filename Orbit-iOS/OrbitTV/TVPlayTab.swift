@@ -110,7 +110,9 @@ struct TVPlayTab: View {
                 primaryButton(hero)
                 secondaryButton(hero)
                 if vm.metrics.sessionLocked == true, availability == .ready {
-                    Button { router.showsUnlock = true } label: { Label("Unlock PC…", systemImage: "lock.open") }
+                    Button { router.showsUnlock = true } label: { Label("Unlock and stream…", systemImage: "lock.open") }
+                        .buttonStyle(.bordered)
+                    Button { router.showsUnlockOnly = true } label: { Label("Unlock only…", systemImage: "lock.open.fill") }
                         .buttonStyle(.bordered)
                 }
             }

@@ -40,6 +40,7 @@ struct StreamLaunchCard: View {
     @ObservedObject private var streamSettings = MoonlightStreamSettingsStore.shared
     @State private var showsPairing = false
     @State private var showsUnlockPrompt = false
+    @State private var showsUnlockOnly = false
     @State private var confirmsQuit = false
     @State private var note: String?
     @State private var noteTask: Task<Void, Never>?
@@ -156,6 +157,12 @@ struct StreamLaunchCard: View {
             }
             .presentationDetents([.medium, .large])
             .presentationBackground(theme.background)
+        }
+        // "Unlock only": the PIN or password through a short headless connection; no stream opens.
+        .sheet(isPresented: $showsUnlockOnly) {
+            MoonlightUnlockOnlySheet(host: sunshine, pcName: vm.selectedPCName, accent: theme.accent)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(theme.background)
         }
         .confirmationDialog(quitTitle, isPresented: $confirmsQuit, titleVisibility: .visible) {
             Button("Quit game", role: .destructive) { quitGame() }
@@ -283,6 +290,7 @@ struct StreamLaunchCard: View {
         Menu {
             if showsUnlockOption {
                 Button("Unlock and stream…", systemImage: "lock.open") { showsUnlockPrompt = true }
+                Button("Unlock only…", systemImage: "lock.open.fill") { showsUnlockOnly = true }
             }
             if let game = recentGame, canLaunchRecent {
                 Button("Launch on PC", systemImage: "desktopcomputer") { launchOnPC(game) }

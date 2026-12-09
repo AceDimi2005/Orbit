@@ -26,6 +26,7 @@ struct MacLibraryView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var showsPairing = false
     @State private var showsUnlockPrompt = false
+    @State private var showsUnlockOnly = false
     @State private var confirmForgetPairing = false
     @State private var showsSecondScreen = false
     /// A stream waiting on Second Screen (this Mac shows it, or it was left on for this PC).
@@ -96,6 +97,10 @@ struct MacLibraryView: View {
                 guard let app = sunshine.desktopApp else { secret.discard(); return }
                 startStream(app, signIn: secret)
             }
+        }
+        // "Unlock only": the PIN or password through a short headless connection; no stream window opens.
+        .sheet(isPresented: $showsUnlockOnly) {
+            MoonlightUnlockOnlySheet(host: sunshine, pcName: pcName, accent: theme.accent)
         }
         .sheet(isPresented: $showsSecondScreen) {
             MacSecondScreenSheet(host: sunshine, onPair: { showsSecondScreen = false; showsPairing = true }) { showsSecondScreen = false }
@@ -255,10 +260,14 @@ struct MacLibraryView: View {
             })
         }
         if vm.metrics.sessionLocked == true {
-            return AnyView(statusRow("\(pcName) is locked", subtitle: "Enter the Windows password; Orbit signs in when the stream opens. Nothing is saved.", symbol: "lock") {
-                Button("Unlock PC…") { showsUnlockPrompt = true }
-                    .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
-                    .disabled(!canStream || sunshine.desktopApp == nil)
+            return AnyView(statusRow("\(pcName) is locked", subtitle: "Enter the Windows PIN or password: sign in and stream, or only sign in. Nothing is saved.", symbol: "lock") {
+                HStack(spacing: 6) {
+                    Button("Unlock only…") { showsUnlockOnly = true }
+                        .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+                    Button("Unlock and stream…") { showsUnlockPrompt = true }
+                        .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+                }
+                .disabled(!canStream || sunshine.desktopApp == nil)
             })
         }
         if let error = sunshine.lastError {
