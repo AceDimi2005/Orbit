@@ -6,14 +6,16 @@ import SwiftUI
 struct MacProcessesView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @AppStorage("mac.processesAutoRefresh") private var autoRefresh = true
     @AppStorage("mac.processesInterval") private var interval = 5
+    /// The columns get smaller widths when the card is too small for the comfortable ones.
+    @State private var narrowTable = false
     @State private var query = ""
     @State private var selection = Set<MacProcess.ID>()
     @State private var sortOrder: [KeyPathComparator<MacProcess>] = [KeyPathComparator(\MacProcess.cpuSortValue, order: .reverse)]
     @State private var pendingEnd: [MacProcess] = []
     @State private var showsEndDialog = false
-    @FocusState private var searchFocused: Bool
 
     private static let intervals = [2, 5, 10]
 
@@ -51,7 +53,6 @@ struct MacProcessesView: View {
     // MARK: - Derived state
 
     private var pcName: String { vm.isDemoMode ? "Example PC" : (vm.currentPC?.name ?? vm.metrics.hostname) }
-    private var dangerTint: Color { Color(red: 1.0, green: 0.45, blue: 0.48) }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
     /// Processes matching the search box, unsorted.
@@ -67,16 +68,6 @@ struct MacProcessesView: View {
     }
     /// Demo mode simulates Wake-on-LAN in `vm.wakePC()`, so it can always "wake".
     private var canWake: Bool { vm.isDemoMode || !(vm.currentPC?.macAddress.isEmpty ?? true) }
-    private var isLive: Bool { autoRefresh && vm.metrics.isOnline && !vm.isDemoMode }
-    private var statusPillText: String { vm.isDemoMode ? "Demo" : (isLive ? "Live" : "Paused") }
-    private var statusPillTint: Color {
-        if vm.isDemoMode { return .orange }
-        return isLive ? .mint : .secondary
-    }
-    private var capturedText: String {
-        vm.processesCapturedAt.map { $0.formatted(date: .omitted, time: .standard) } ?? "—"
-    }
-
     private var cpuTotal: Double? {
         let values = vm.processes.compactMap(\.cpuPercent).filter(\.isFinite)
         return values.isEmpty ? nil : values.reduce(0, +)
@@ -88,25 +79,18 @@ struct MacProcessesView: View {
     private var topProcess: MacProcess? {
         vm.processes.filter { $0.cpuPercent != nil }.max { ($0.cpuPercent ?? 0) < ($1.cpuPercent ?? 0) }
     }
-    private var processCountText: String {
-        let total = vm.processes.count
-        return trimmedQuery.isEmpty ? "\(total)" : "\(matching.count) of \(total)"
-    }
-
     private var refreshKey: MacProcessesRefreshKey {
         MacProcessesRefreshKey(enabled: autoRefresh, interval: interval, pcID: vm.selectedPCID, online: vm.metrics.isOnline, demo: vm.isDemoMode)
     }
 
-    private var headerSubtitle: String? {
-        if vm.isDemoMode { return "Demo mode · simulated processes" }
-        guard let captured = vm.processesCapturedAt else { return vm.isLoadingProcesses ? "Reading processes…" : nil }
+    /// "Updated 21:54:56", in the table's status bar.
+    private var statusText: String {
         let total = vm.processes.count
-        var parts = ["\(total) process\(total == 1 ? "" : "es")"]
-        if !trimmedQuery.isEmpty { parts.append("\(matching.count) match\(matching.count == 1 ? "" : "es")") }
-        parts.append("captured \(captured.formatted(date: .omitted, time: .standard))")
-        parts.append(autoRefresh ? "auto-refresh every \(interval) s" : "auto-refresh off")
+        var parts = [trimmedQuery.isEmpty ? "\(total) app\(total == 1 ? "" : "s")" : "\(matching.count) of \(total)"]
+        if let captured = vm.processesCapturedAt { parts.append("updated \(captured.formatted(date: .omitted, time: .standard))") }
         return parts.joined(separator: " · ")
     }
+    private var refreshTitle: String { autoRefresh ? "Every \(interval) s" : "Paused" }
 
     private var endDialogTitle: String {
         if pendingEnd.count == 1, let process = pendingEnd.first { return "End \(process.name)?" }
@@ -213,18 +197,6 @@ struct MacProcessesView: View {
         return process.canTerminate ? "app.fill" : "lock.shield.fill"
     }
 
-    private func badgeTint(for process: MacProcess) -> Color {
-        if isActiveGame(process) { return .mint }
-        return process.canTerminate ? theme.accent : .secondary
-    }
-
-    private func meterTint(for cpu: Double?) -> Color {
-        guard let cpu, cpu.isFinite else { return theme.accent }
-        if cpu >= 80 { return dangerTint }
-        if cpu >= 40 { return .orange }
-        return theme.accent
-    }
-
     private static func memoryLabel(_ megabytes: Double?) -> String {
         guard let megabytes, megabytes.isFinite, megabytes >= 0 else { return "—" }
         if megabytes >= 1024 { return "\(MacFormat.decimal(megabytes / 1024, digits: 1)) GB" }
@@ -244,85 +216,41 @@ struct MacProcessesView: View {
     // MARK: - Happy path layout
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
+        VStack(alignment: .leading, spacing: MacLayout.card) {
+            controls
             notices
             summaryRow
             tableCard
         }
-        .frame(maxWidth: 1180, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
+        .frame(maxWidth: MacLayout.contentWidth, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, MacLayout.gutter)
+        .padding(.top, 12)
+        .padding(.bottom, MacLayout.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var header: some View {
-        MacSectionHeader("Running applications", subtitle: headerSubtitle, icon: "list.bullet.rectangle.portrait.fill") {
-            HStack(spacing: 8) {
-                MacStatusPill(text: statusPillText, tint: statusPillTint, pulsing: isLive)
-                    .id(isLive) // MacStatusPill only starts its pulse onAppear; re-create it when Live toggles.
-                searchField
-                Toggle(isOn: $autoRefresh) { Text("Auto") }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .help("Refresh the list automatically while this page is open")
-                Picker("Interval", selection: $interval) {
-                    ForEach(Self.intervals, id: \.self) { seconds in
-                        Text("\(seconds) s").tag(seconds)
-                    }
+    private var controls: some View {
+        HStack(spacing: 8) {
+            MacSearchField(prompt: "Search by name or PID", text: $query)
+                .frame(maxWidth: 280)
+            Spacer(minLength: 8)
+            Menu {
+                Picker("Refresh the list", selection: Binding(get: { autoRefresh ? interval : 0 }, set: { seconds in
+                    if seconds == 0 { autoRefresh = false } else { interval = seconds; autoRefresh = true }
+                })) {
+                    ForEach(Self.intervals, id: \.self) { seconds in Text("Every \(seconds) seconds").tag(seconds) }
+                    Text("Only when I ask").tag(0)
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 66)
-                .disabled(!autoRefresh)
-                .help("Auto-refresh interval")
-                .accessibilityLabel("Auto-refresh interval")
-                refreshButton
-            }
-        }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Button {
-                searchFocused = true
+                .pickerStyle(.inline)
             } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.secondary)
+                MacMenuLabel(refreshTitle)
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut("f", modifiers: .command)
-            .help("Search processes (⌘F)")
-            .accessibilityLabel("Search processes")
-            TextField("Name or PID", text: $query)
-                .textFieldStyle(.plain)
-                .font(.system(.callout))
-                .focused($searchFocused)
-                .onExitCommand {
-                    query = ""
-                    searchFocused = false
-                }
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Clear search")
-                .accessibilityLabel("Clear search")
-            }
+            .macCapsuleMenu()
+            .help("How often the list refreshes while this page is open")
+            .accessibilityLabel("Refresh the list")
+            .accessibilityValue(refreshTitle)
+            refreshButton
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .frame(width: 200)
-        .background(.white.opacity(searchFocused ? 0.10 : 0.06), in: Capsule())
-        .overlay(Capsule().strokeBorder(searchFocused ? theme.accent.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1))
-        .animation(.easeOut(duration: 0.15), value: searchFocused)
     }
 
     private var refreshButton: some View {
@@ -335,11 +263,11 @@ struct MacProcessesView: View {
                 Image(systemName: "arrow.clockwise")
             }
         }
-        .buttonStyle(MacIconButtonStyle(size: 26))
+        .buttonStyle(MacIconButtonStyle(size: 28))
         .disabled(vm.isLoadingProcesses)
         .keyboardShortcut("r", modifiers: [.command, .shift])
-        .help("Refresh processes (⇧⌘R)")
-        .accessibilityLabel("Refresh processes")
+        .help("Refresh now (⇧⌘R)")
+        .accessibilityLabel("Refresh now")
     }
 
     @ViewBuilder
@@ -368,109 +296,98 @@ struct MacProcessesView: View {
         }
     }
 
+    /// What the listed apps use together, and the busiest one.
     private var summaryRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    MacStatChip(label: "Processes", value: processCountText, icon: "square.stack.3d.up.fill", tint: theme.accent)
-                    MacStatChip(label: "CPU", value: MacFormat.percent(cpuTotal), icon: "cpu", tint: MacMetric.cpuLoad.accent)
-                    MacStatChip(label: "Memory", value: Self.memoryLabel(memoryTotalMB), icon: "memorychip", tint: MacMetric.memory.accent)
-                    MacStatChip(label: "Top", value: topProcess?.name ?? "—", icon: "flame.fill", tint: .orange)
-                    MacStatChip(label: "Captured", value: capturedText, icon: "clock")
-                }
-                .padding(.horizontal, 2)
-            }
-            HStack(spacing: 12) {
-                if let captured = vm.processesCapturedAt {
-                    (Text("Updated ") + Text(captured, style: .relative) + Text(" ago"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                if let status = vm.processGpuStatus, !status.isEmpty {
-                    Label(status, systemImage: "info.circle")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 2)
+        MacBalancedGrid(minTileWidth: 170) {
+            MacFactTile(title: "CPU", value: number(cpuTotal), unit: cpuTotal == nil ? nil : "%", caption: togetherText)
+            MacFactTile(title: "Memory", value: memoryParts(memoryTotalMB).value, unit: memoryParts(memoryTotalMB).unit, caption: togetherText)
+            MacFactTile(title: "Busiest", value: topProcess.map { Self.displayName($0.name) } ?? "—",
+                        caption: topProcess.map { "\(MacFormat.percent($0.cpuPercent)) CPU · \(Self.memoryLabel($0.memoryMB))" } ?? "No CPU readings")
         }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var togetherText: String { vm.processes.count == 1 ? "1 app" : "\(vm.processes.count) apps together" }
+
+    private func number(_ value: Double?) -> String { value.map { "\(Int($0.rounded()))" } ?? "—" }
+
+    private func memoryParts(_ megabytes: Double?) -> (value: String, unit: String?) {
+        guard let megabytes else { return ("—", nil) }
+        return megabytes >= 1024 ? (MacFormat.decimal(megabytes / 1024, digits: 1), "GB") : ("\(Int(megabytes.rounded()))", "MB")
+    }
+
+    /// "NeonDrift.exe" → "NeonDrift".
+    private static func displayName(_ name: String) -> String {
+        name.lowercased().hasSuffix(".exe") ? String(name.dropLast(4)) : name
     }
 
     // MARK: - Table card
 
     private var tableCard: some View {
         VStack(spacing: 0) {
-            tableToolbar
-            Divider().overlay(.white.opacity(0.08))
-            tableBody
+            tableBody.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 850 } action: { narrowTable = $0 }
+            Rectangle().fill(palette.separator).frame(height: 1)
+            selectionBar
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .macGlass(cornerRadius: 18)
+        .orbitCard()
+        .clipShape(RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var tableToolbar: some View {
-        HStack(spacing: 10) {
+    /// The bottom of the table: how many apps there are, or the selected one with what you can do to it.
+    private var selectionBar: some View {
+        HStack(spacing: 8) {
             if selectedProcesses.count == 1, let process = selectedProcesses.first {
                 selectionSummary(process)
             } else if selectedProcesses.count > 1 {
-                Text("\(selectedProcesses.count) processes selected")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Text("\(selectedProcesses.count) selected").font(.orbitSubhead.weight(.medium)).foregroundStyle(palette.text1)
             } else {
-                Text("Select a process to inspect it or end it. Right-click for more options.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(statusText).font(.orbitSubhead.monospacedDigit()).foregroundStyle(palette.text2).lineLimit(1)
+                if !vm.isDemoMode, let status = vm.processGpuStatus, !status.isEmpty {
+                    Text("· \(status)").font(.orbitSubhead).foregroundStyle(palette.text2).lineLimit(1).truncationMode(.tail).help(status)
+                }
             }
             Spacer(minLength: 8)
             if vm.endingProcessID != nil {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Ending…")
+                    Text("Ending…").font(.orbitSubhead).foregroundStyle(palette.text2)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.orange)
             }
-            Button {
-                copy(selectedProcesses.map(\.name).joined(separator: "\n"))
-            } label: {
-                Image(systemName: "doc.on.doc")
+            if !selectedProcesses.isEmpty {
+                Button {
+                    copy(selectedProcesses.map(\.name).joined(separator: "\n"))
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(MacIconButtonStyle(size: 28))
+                .help("Copy the name")
+                .accessibilityLabel("Copy the name")
+                Button("End Task…", role: .destructive) { requestEnd(selectedProcesses) }
+                    .buttonStyle(MacHoverButtonStyle())
+                    .disabled(!canEndSelection)
+                    .keyboardShortcut(.delete, modifiers: .command)
+                    .help(endHelpText)
             }
-            .buttonStyle(MacIconButtonStyle(size: 26))
-            .disabled(selectedProcesses.isEmpty)
-            .help("Copy process name")
-            .accessibilityLabel("Copy process name")
-            Button {
-                requestEnd(selectedProcesses)
-            } label: {
-                Label("End Task…", systemImage: "xmark.octagon.fill")
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: dangerTint))
-            .disabled(!canEndSelection)
-            .keyboardShortcut(.delete, modifiers: .command)
-            .help(endHelpText)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .frame(height: 46)
     }
 
     private func selectionSummary(_ process: MacProcess) -> some View {
-        HStack(spacing: 8) {
-            OrbitAppIconView(store: vm.appIcons, iconID: process.iconID, size: 24) {
-                MacIconBadge(systemName: glyph(for: process), tint: badgeTint(for: process), size: 24)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(process.name)
-                    .font(.system(.caption, weight: .bold))
-                    .lineLimit(1)
-                Text(detailLine(process))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .textSelection(.enabled)
-            }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(process.name)
+                .font(.orbitSubhead.weight(.medium))
+                .foregroundStyle(palette.text1)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Text(detailLine(process))
+                .font(.orbitFootnote.monospacedDigit())
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
         }
     }
 
@@ -492,8 +409,8 @@ struct MacProcessesView: View {
         } else if matching.isEmpty {
             VStack(spacing: 8) {
                 Text("No processes match “\(query)”.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(.orbitSubhead)
+                    .foregroundStyle(palette.text2)
                 Button("Clear Search") { query = "" }
                     .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
             }
@@ -508,7 +425,7 @@ struct MacProcessesView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("Reading processes from \(pcName)…")
-                .font(.callout)
+                .font(.orbitSubhead)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -520,29 +437,30 @@ struct MacProcessesView: View {
             TableColumn("Name", value: \.name) { process in
                 nameCell(process)
             }
-            .width(min: 180, ideal: 280)
+            .width(min: 140, ideal: narrowTable ? 180 : 280)
             TableColumn("PID", value: \.pid) { process in
                 Text(verbatim: String(process.pid))
-                    .font(.system(.callout, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(palette.text2)
             }
-            .width(min: 56, ideal: 72, max: 96)
+            .width(min: 50, ideal: narrowTable ? 52 : 72, max: 96)
             TableColumn("CPU", value: \.cpuSortValue) { process in
                 cpuCell(process)
             }
-            .width(min: 116, ideal: 150, max: 220)
+            .width(min: 116, ideal: narrowTable ? 122 : 150, max: 220)
             TableColumn("Memory", value: \.memorySortValue) { process in
                 Text(Self.memoryLabel(process.memoryMB))
                     .font(.callout.monospacedDigit())
             }
-            .width(min: 84, ideal: 104, max: 150)
+            .width(min: 72, ideal: narrowTable ? 78 : 104, max: 150)
             TableColumn("GPU", value: \.gpuSortValue) { process in
                 gpuCell(process)
             }
-            .width(min: 84, ideal: 130, max: 200)
+            .width(min: 84, ideal: narrowTable ? 90 : 130, max: 200)
         }
+        .id(narrowTable)
         .tableStyle(.inset)
-        .alternatingRowBackgrounds(.enabled)
+        .alternatingRowBackgrounds(.disabled)
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: MacProcess.ID.self) { ids in
             contextMenuItems(for: ids)
@@ -551,54 +469,47 @@ struct MacProcessesView: View {
 
     private func nameCell(_ process: MacProcess) -> some View {
         let ending = vm.endingProcessID == process.pid
-        return HStack(spacing: 8) {
+        return HStack(spacing: 10) {
             if ending {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: 22, height: 22)
+                ProgressView().controlSize(.small).frame(width: 22, height: 22)
             } else {
                 OrbitAppIconView(store: vm.appIcons, iconID: process.iconID, size: 22) {
-                    MacIconBadge(systemName: glyph(for: process), tint: badgeTint(for: process), size: 22)
+                    Image(systemName: glyph(for: process))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(isActiveGame(process) ? palette.accent : palette.text2)
+                        .frame(width: 22, height: 22)
                 }
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(process.name)
-                    .font(.system(.callout, weight: .semibold))
-                    .foregroundStyle(ending ? Color.orange : Color.white.opacity(0.92))
-                    .lineLimit(1)
-                if ending {
-                    Text("Ending…").font(.caption2).foregroundStyle(.orange)
-                } else if isActiveGame(process) {
-                    Text("Playing now").font(.caption2).foregroundStyle(.mint)
-                } else if !process.canTerminate {
-                    Text("Protected").font(.caption2).foregroundStyle(.secondary)
-                }
+            Text(process.name).font(.body.weight(.medium)).foregroundStyle(palette.text1).lineLimit(1)
+            if ending {
+                Text("Ending…").font(.orbitFootnote).foregroundStyle(palette.warning)
+            } else if isActiveGame(process) {
+                Text("Playing now").font(.orbitFootnote).foregroundStyle(palette.accentText)
+            } else if !process.canTerminate {
+                Text("Protected").font(.orbitFootnote).foregroundStyle(palette.text2)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
         .opacity(ending ? 0.75 : 1)
     }
 
     private func cpuCell(_ process: MacProcess) -> some View {
-        HStack(spacing: 8) {
-            MacProcessesMeter(fraction: process.cpuFraction, tint: meterTint(for: process.cpuPercent))
-                .frame(width: 64, height: 5)
+        HStack(spacing: 10) {
             Text(MacFormat.percent(process.cpuPercent))
                 .font(.callout.monospacedDigit())
+                .foregroundStyle(palette.text1)
                 .frame(width: 44, alignment: .trailing)
+            MacBar(progress: process.cpuFraction ?? 0).frame(width: 64).opacity(process.cpuFraction == nil ? 0.4 : 1)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("CPU \(MacFormat.percent(process.cpuPercent))")
     }
 
     private func gpuCell(_ process: MacProcess) -> some View {
-        HStack(spacing: 6) {
-            Text(MacFormat.percent(process.gpuPercent))
-                .font(.callout.monospacedDigit())
+        HStack(spacing: 8) {
+            Text(MacFormat.percent(process.gpuPercent)).font(.callout.monospacedDigit()).foregroundStyle(palette.text1)
             if let vram = process.vramMB, vram.isFinite, vram > 0 {
-                Text(Self.memoryLabel(vram))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Text(Self.memoryLabel(vram)).font(.orbitFootnote.monospacedDigit()).foregroundStyle(palette.text2)
             }
         }
     }
@@ -629,42 +540,36 @@ struct MacProcessesView: View {
     // MARK: - Not paired / offline
 
     private var notPairedState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            MacSectionHeader("Running applications", icon: "list.bullet.rectangle.portrait.fill")
-            MacEmptyState(
-                icon: "list.bullet.rectangle.portrait",
-                title: "Pair your PC",
-                message: "Running applications on your Windows PC appear here once Orbit is connected. Import the PC you paired on iPhone, or pair directly with the 6-digit code shown by Orbit Agent.",
-                tint: theme.accent,
-                actionTitle: "Pair or import a PC"
-            ) {
-                vm.showSettings(.pcs)
-            }
-            .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        MacEmptyState(
+            icon: "list.bullet.rectangle.portrait",
+            title: "Pair your PC",
+            message: "The apps running on your Windows PC appear here. Import the PC you paired on iPhone, or pair with the 6-digit code shown on the PC.",
+            tint: theme.accent,
+            actionTitle: "Pair or import a PC"
+        ) {
+            vm.showSettings(.pcs)
         }
+        .frame(maxWidth: .infinity)
+        .orbitCard()
     }
 
     private var offlineState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            MacSectionHeader("Running applications", subtitle: vm.connectionError, icon: "list.bullet.rectangle.portrait.fill")
-            VStack(spacing: 6) {
-                MacEmptyState(
-                    icon: "power",
-                    title: offlineTitle,
-                    message: offlineMessage,
-                    tint: .orange,
-                    actionTitle: offlineActionTitle
-                ) {
-                    performOfflineAction()
-                }
-                if vm.isWaking {
-                    ProgressView()
-                        .controlSize(.small)
-                        .padding(.bottom, 20)
-                }
+        VStack(spacing: 6) {
+            MacEmptyState(
+                icon: "power",
+                title: offlineTitle,
+                message: vm.connectionError ?? offlineMessage,
+                tint: .orange,
+                actionTitle: offlineActionTitle
+            ) {
+                performOfflineAction()
             }
-            .macGlass(cornerRadius: 22, tint: .orange, elevated: true)
+            if vm.isWaking {
+                ProgressView().controlSize(.small).padding(.bottom, 20)
+            }
         }
+        .frame(maxWidth: .infinity)
+        .orbitCard()
     }
 }
 
@@ -677,26 +582,6 @@ private struct MacProcessesRefreshKey: Hashable {
     var pcID: String
     var online: Bool
     var demo: Bool
-}
-
-/// Thin capsule meter used in the CPU column. `nil` draws only the track.
-private struct MacProcessesMeter: View {
-    var fraction: Double?
-    var tint: Color
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.08))
-                if let fraction {
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: max(3, geometry.size.width * min(1, max(0, fraction))))
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
 }
 
 /// Non-optional sort keys for the table (unreported readings sort last) and

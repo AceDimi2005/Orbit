@@ -103,8 +103,8 @@ struct OrbitMacApp: App {
                     if error != nil { OrbitReviewPrompter.shared.noteError() }
                 }
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        // The toolbar shows where you are (page title) and on which PC (subtitle), like every Mac app.
+        .windowToolbarStyle(.unified(showsTitle: true))
         .defaultSize(width: 1240, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) { }

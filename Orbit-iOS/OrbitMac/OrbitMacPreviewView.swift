@@ -44,186 +44,116 @@ fileprivate struct MacPreviewShortcut: Identifiable {
 
 // MARK: - Section page
 
-/// Desktop Preview section: status hero, live canvas with click-to-control, guide and options.
+/// Desktop Preview: the live picture first, then how to control the PC, the options and the shortcuts.
 struct MacPreviewView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
-    @Environment(\.macTheme) private var theme
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.orbitPalette) private var palette
     @AppStorage("mac.previewAutoStart") private var autoStart = true
     @AppStorage("mac.previewAlwaysOnTop") private var alwaysOnTop = false
 
     private static let shortcuts: [MacPreviewShortcut] = [
         MacPreviewShortcut(keys: "⌘⇧D", label: "Start or stop the preview"),
-        MacPreviewShortcut(keys: "⌘⌥D", label: "Open the preview window"),
         MacPreviewShortcut(keys: "⌘⇧K", label: "Turn Control on or off"),
+        MacPreviewShortcut(keys: "⌘⌥D", label: "Open the preview window"),
         MacPreviewShortcut(keys: "⌘⇧C", label: "Copy a snapshot"),
         MacPreviewShortcut(keys: "⌘⇧S", label: "Save a snapshot as PNG"),
-        MacPreviewShortcut(keys: "⌘⇧T", label: "Always on top (window)")
+        MacPreviewShortcut(keys: "⌘⇧T", label: "Keep the window on top")
     ]
 
     var body: some View {
         MacPage {
-            VStack(alignment: .leading, spacing: 16) {
-                heroCard
-                if let error = vm.streamError {
-                    MacNotice(title: "Preview interrupted", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
+            VStack(alignment: .leading, spacing: MacLayout.section) {
+                VStack(alignment: .leading, spacing: MacLayout.card) {
+                    if let error = vm.streamError {
+                        MacNotice(title: "Preview interrupted", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
+                    }
+                    MacPreviewCanvas(isWindowed: false, showsInlineError: false)
                 }
-                MacPreviewCanvas(isWindowed: false, showsInlineError: false)
-                HStack(alignment: .top, spacing: 14) {
-                    guideCard.frame(maxWidth: .infinity)
-                    optionsCard.frame(maxWidth: .infinity)
+                HStack(alignment: .top, spacing: MacLayout.gutter) {
+                    controlSection
+                    optionsSection
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    // MARK: Hero
-
-    private var statusText: String {
-        if vm.isDemoMode { return "Demo" }
-        if !vm.isConfigured { return "Not paired" }
-        if vm.isStreaming { return "Streaming" }
-        return vm.metrics.isOnline ? "Paused" : "Offline"
-    }
-    private var statusTint: Color {
-        if vm.isDemoMode { return .orange }
-        if !vm.isConfigured { return .secondary }
-        if vm.isStreaming { return .red }
-        return vm.metrics.isOnline ? theme.accent : .orange
-    }
-    private var summary: String {
-        if !vm.isConfigured { return "Pair your PC to stream its desktop here." }
-        if vm.isDemoMode { return "Demo mode simulates telemetry only. Pair a PC to stream a real desktop." }
-        if !vm.metrics.isOnline { return "\(vm.selectedPCName) is offline. Wake it to start the preview." }
-        if vm.isStreaming { return "Streaming \(vm.selectedPCName)'s desktop over the encrypted link. Turn on Control to click, drag, scroll and type." }
-        return "Press play to stream \(vm.selectedPCName)'s desktop as JPEG frames over the encrypted link."
+    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: MacLayout.card) {
+            MacSectionHeader(title)
+            VStack(spacing: 0) { content() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.vertical, 4)
+                .orbitCard()
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    private var heroCard: some View {
-        HStack(alignment: .center, spacing: 16) {
-            MacIconBadge(systemName: "display", tint: theme.accent, size: 48, filled: vm.isStreaming)
-            VStack(alignment: .leading, spacing: 6) {
+    private var controlSection: some View {
+        section("Control the PC from the picture") {
+            guideRow("Turn on Control", "The switch sits above the picture while it's live.", icon: "cursorarrow.click.2")
+            OrbitListDivider()
+            guideRow("Click, drag and scroll", "Works like on the PC, with right-click and the middle button too.", icon: "cursorarrow.motionlines")
+            OrbitListDivider()
+            guideRow("Type", "Click the picture first. ⌘ shortcuts stay on the Mac.", icon: "keyboard")
+            OrbitListDivider()
+            optionRow("Start automatically", "When this page opens and the PC is online.", icon: "play.circle", isOn: $autoStart)
+            OrbitListDivider()
+            optionRow("Keep the window on top", "Above other apps, on every Space.", icon: "pin", isOn: $alwaysOnTop)
+        }
+    }
+
+    private var optionsSection: some View {
+        section("Shortcuts") {
+            ForEach(Array(Self.shortcuts.enumerated()), id: \.element.id) { index, shortcut in
+                if index > 0 { OrbitListDivider(leadingInset: 16) }
                 HStack(spacing: 10) {
-                    Text("Desktop Preview")
-                        .font(.system(size: 24, weight: .bold))
-                        .lineLimit(1)
-                    MacStatusPill(text: statusText, tint: statusTint, pulsing: vm.isStreaming)
+                    Text(shortcut.label).font(.body).foregroundStyle(palette.text1).lineLimit(1)
+                    Spacer(minLength: 8)
+                    MacKeyCap(shortcut.keys)
                 }
-                Text(summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                heroChips
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
             }
-            Spacer(minLength: 8)
-            Button {
-                openWindow(id: "preview")
-            } label: {
-                Label("Open in Window", systemImage: "macwindow.on.rectangle")
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-            .help("Open the preview in its own window (⌘⌥D)")
         }
-        .padding(18)
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
-    }
-
-    private var heroChips: some View {
-        HStack(spacing: 8) {
-            if vm.isConfigured {
-                MacStatChip(label: "PC", value: vm.selectedPCName, icon: "desktopcomputer")
-            }
-            if vm.metrics.isOnline && !vm.isDemoMode {
-                MacStatChip(label: "Ping", value: "\(vm.pingMs) ms")
-                MacStatChip(label: "Link", value: vm.currentPC?.isSecure == true ? "Encrypted" : "—", icon: "lock.fill")
-            }
-            MacStatChip(label: "Rate", value: MacPreviewText.fps(vm.previewFPS, hasFrame: vm.isStreaming && vm.previewFrame != nil), icon: "speedometer")
-            MacStatChip(label: "Frame", value: MacPreviewText.frameSize(vm.previewFrame), icon: "aspectratio")
-        }
-        .lineLimit(1)
-    }
-
-    // MARK: Guide & options
-
-    private var guideCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Control mode", subtitle: "Turn on Control above the picture to drive the PC", icon: "cursorarrow.click.2")
-            guideRow("Click and drag", "Press on the picture to click; hold and move to drag. Right-click opens context menus, the middle button works too.", icon: "cursorarrow.click")
-            guideRow("Scroll", "The mouse wheel or trackpad scrolls whatever is under the PC cursor.", icon: "arrow.up.and.down")
-            guideRow("Type", "Printable keys, Return, Delete, Tab, Space and Esc go to the PC while the picture has focus. ⌘ shortcuts stay on the Mac.", icon: "keyboard")
-            guideRow("Precise at any size", "Positions are sent as a fraction of the frame, so clicks land correctly however large the window is.", icon: "scope")
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
     }
 
     private func guideRow(_ title: String, _ text: String, icon: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            MacIconBadge(systemName: icon, tint: theme.accent, size: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Text(text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+        rowBody(title, text, icon: icon) { EmptyView() }
     }
 
-    private var optionsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Options", icon: "slider.horizontal.3")
-            optionRow("Start automatically", "Begin streaming when this page or the preview window opens and the PC is online.", isOn: $autoStart)
-            optionRow("Keep the window on top", "The detached preview floats above other apps and follows you across Spaces.", isOn: $alwaysOnTop)
-            Divider().overlay(.white.opacity(0.1))
-            Text("Shortcuts")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-            ForEach(Self.shortcuts) { shortcut in
-                HStack(spacing: 10) {
-                    Text(shortcut.keys)
-                        .font(.system(.caption, design: .monospaced, weight: .semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .frame(width: 64, alignment: .leading)
-                    Text(shortcut.label)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
-    }
-
-    private func optionRow(_ title: String, _ detail: String, isOn: Binding<Bool>) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
+    private func optionRow(_ title: String, _ detail: String, icon: String, isOn: Binding<Bool>) -> some View {
+        rowBody(title, detail, icon: icon) {
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
+                .controlSize(.small)
                 .labelsHidden()
                 .accessibilityLabel(title)
         }
+    }
+
+    private func rowBody<Accessory: View>(_ title: String, _ detail: String, icon: String, @ViewBuilder accessory: () -> Accessory) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(palette.text2)
+                .frame(width: OrbitSpacing.rowIconColumn)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body).foregroundStyle(palette.text1)
+                Text(detail).font(.orbitFootnote).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            accessory()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 52)
     }
 }
 
 // MARK: - Detached window
 
-/// Content of the `Window(id: "preview")` scene: full-bleed canvas with its own HUD.
+/// Content of the `Window(id: "preview")` scene: the picture from edge to edge, with the controls floating over it.
 struct MacPreviewWindowView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
@@ -233,7 +163,7 @@ struct MacPreviewWindowView: View {
         ZStack {
             MacAmbientBackground(isOnline: vm.metrics.isOnline)
             MacPreviewCanvas(isWindowed: true, showsInlineError: true)
-                .padding(12)
+                .ignoresSafeArea()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
@@ -289,6 +219,7 @@ fileprivate struct MacPreviewCanvas: View {
 
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @AppStorage("mac.previewAutoStart") private var autoStart = true
@@ -310,8 +241,11 @@ fileprivate struct MacPreviewCanvas: View {
         Group {
             if isWindowed {
                 surface
-            } else {
+            } else if canStream || macShowsSamples {
                 surface.aspectRatio(aspect, contentMode: .fit)
+            } else {
+                // Nothing to show yet: no need for a screen-sized black panel.
+                surface.frame(height: 340)
             }
         }
         .onAppear(perform: attach)
@@ -334,7 +268,7 @@ fileprivate struct MacPreviewCanvas: View {
             let size = geometry.size
             let fitted = fittedRect(in: size)
             ZStack {
-                LinearGradient(colors: [Color(white: 0.06), .black], startPoint: .top, endPoint: .bottom)
+                if canStream || macShowsSamples || isWindowed { Color.black } else { palette.surface1 }
                 content(size: size)
                 if controlEnabled, vm.isStreaming, let rect = fitted {
                     controlOverlay(in: rect)
@@ -342,13 +276,14 @@ fileprivate struct MacPreviewCanvas: View {
             }
             .frame(width: size.width, height: size.height)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(alignment: .top) {
-            if vm.isConfigured && !vm.isDemoMode { hud }
+            if vm.isConfigured && (!vm.isDemoMode || macShowsSamples) { hud }
         }
         .overlay(alignment: .bottom) { bottomOverlay }
-        .padding(8)
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        .clipShape(RoundedRectangle(cornerRadius: isWindowed ? 0 : 20, style: .continuous))
+        .overlay {
+            if !isWindowed && canStream { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1) }
+        }
     }
 
     // MARK: Picture & placeholders
@@ -357,18 +292,18 @@ fileprivate struct MacPreviewCanvas: View {
     private func content(size: CGSize) -> some View {
         if !vm.isConfigured {
             MacEmptyState(icon: "desktopcomputer", title: "Pair your PC",
-                          message: "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit Agent on Windows.",
+                          message: "Import the PC you already paired on your iPhone, or pair with the 6-digit code shown on the PC.",
                           tint: theme.accent, actionTitle: "Open My PCs") { goToPCs() }
-        } else if vm.isDemoMode {
-            MacEmptyState(icon: "eye", title: "Demo mode",
-                          message: "The desktop preview streams real frames from a paired PC, so there is nothing to simulate here.",
+        } else if vm.isDemoMode && !macShowsSamples {
+            MacEmptyState(icon: "display", title: "Your PC's desktop, live",
+                          message: "Demo mode has no picture to show. Pair your PC to see its screen here and control it with this Mac's mouse and keyboard.",
                           tint: .orange, actionTitle: "Pair a PC") {
                 vm.setDemoMode(false)
                 goToPCs()
             }
         } else if !vm.metrics.isOnline {
             MacEmptyState(icon: "power", title: "\(vm.selectedPCName) is offline",
-                          message: vm.connectionError ?? "Wake the PC or check that Orbit Agent is running. The preview starts as soon as it is back.",
+                          message: vm.connectionError ?? "Wake the PC or check that PC Companion is running. The preview starts as soon as it's back.",
                           tint: .orange, actionTitle: vm.isWaking ? "Waking…" : "Power On") {
                 Task { await vm.wakePC() }
             }
@@ -406,9 +341,9 @@ fileprivate struct MacPreviewCanvas: View {
             MacPreviewPlayButton(tint: theme.accent) { vm.startPreview() }
             VStack(spacing: 4) {
                 Text(vm.previewFrame == nil ? "Start the desktop preview" : "Preview paused")
-                    .font(.headline.weight(.bold))
-                Text("Streams \(vm.selectedPCName)'s screen as JPEG frames over the encrypted link.")
-                    .font(.callout)
+                    .font(.orbitHeadline)
+                Text("Shows \(vm.selectedPCName)'s screen here, over the encrypted connection.")
+                    .font(.orbitSubhead)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
@@ -421,59 +356,89 @@ fileprivate struct MacPreviewCanvas: View {
         VStack(spacing: 12) {
             ProgressView().controlSize(.large)
             Text("Connecting to the desktop stream…")
-                .font(.callout)
+                .font(.orbitSubhead)
                 .foregroundStyle(.secondary)
         }
     }
 
     // MARK: HUD
 
+    /// Floating glass over the picture: what's playing on the left, the controls on the right.
     private var hud: some View {
         HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if vm.isStreaming {
-                    MacStatusPill(text: "LIVE", tint: .red, pulsing: true)
-                } else if canStream {
-                    MacStatusPill(text: "Paused", tint: .secondary, icon: "pause.fill")
+                    MacStatusPill(text: "Live", tint: palette.danger)
+                } else if canStream || macShowsSamples {
+                    MacStatusPill(text: "Paused", tint: palette.text2)
                 } else {
-                    MacStatusPill(text: "Offline", tint: .orange, icon: "bolt.slash.fill")
+                    MacStatusPill(text: "Offline", tint: palette.text2)
                 }
-                hudChip(MacPreviewText.fps(vm.previewFPS, hasFrame: vm.isStreaming && vm.previewFrame != nil), icon: "speedometer")
-                hudChip(MacPreviewText.frameSize(vm.previewFrame), icon: "aspectratio")
+                if vm.isStreaming, vm.previewFrame != nil {
+                    Text("\(MacPreviewText.fps(vm.previewFPS, hasFrame: true)) · \(MacPreviewText.frameSize(vm.previewFrame))")
+                        .font(.orbitFootnote.monospacedDigit())
+                        .foregroundStyle(palette.text2)
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                }
                 if controlEnabled {
-                    hudChip(keyboardCaptured ? "Keys → PC" : "Click the picture to type", icon: "keyboard", tint: theme.accent)
+                    Text(keyboardCaptured ? "Keys go to the PC" : "Click the picture to type")
+                        .font(.orbitFootnote.weight(.medium))
+                        .foregroundStyle(palette.accentText)
+                        .lineLimit(1)
                 }
             }
-            .padding(.leading, isWindowed ? 62 : 0)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .orbitGlass(in: Capsule())
+            // Clear of the window's close, minimise and zoom buttons.
+            .padding(.leading, isWindowed ? 74 : 0)
             Spacer(minLength: 8)
             HStack(spacing: 8) { hudButtons }
         }
-        .padding(10)
+        .padding(12)
         .background(
-            LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
                 .allowsHitTesting(false)
         )
     }
 
-    private func hudChip(_ text: String, icon: String, tint: Color = .white) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 10, weight: .bold))
-            Text(text)
-                .font(.system(.caption, weight: .bold))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .lineLimit(1)
-        }
-        .foregroundStyle(tint.opacity(0.92))
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(.black.opacity(0.5), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
     @ViewBuilder
     private var hudButtons: some View {
+        if vm.isStreaming || vm.previewFrame != nil { frameButtons }
+
+        if isWindowed {
+            Button {
+                alwaysOnTop.toggle()
+            } label: {
+                Image(systemName: alwaysOnTop ? "pin.fill" : "pin")
+            }
+            .buttonStyle(MacIconButtonStyle(size: 28))
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .help(alwaysOnTop ? "Stop floating above other windows (⌘⇧T)" : "Keep on top (⌘⇧T)")
+            .accessibilityLabel("Keep on top")
+        } else {
+            Button {
+                openWindow(id: "preview")
+            } label: {
+                Image(systemName: "macwindow.on.rectangle")
+            }
+            .buttonStyle(MacIconButtonStyle(size: 28))
+            .help("Open in a separate window (⌘⌥D)")
+            .accessibilityLabel("Open in window")
+        }
+
+        // Paused, the play button in the middle of the picture starts it.
+        if vm.isStreaming {
+            Button("Stop") { vm.stopPreview() }
+                .buttonStyle(MacHoverButtonStyle())
+                .help("Stop the desktop preview (⌘⇧D)")
+        }
+    }
+
+    /// What you can do with a picture: copy it, save it, control the PC through it.
+    @ViewBuilder
+    private var frameButtons: some View {
         Button(action: copySnapshot) {
             Image(systemName: "camera.on.rectangle")
         }
@@ -501,58 +466,16 @@ fileprivate struct MacPreviewCanvas: View {
         .keyboardShortcut("k", modifiers: [.command, .shift])
         .disabled(!vm.isStreaming)
         .help(controlEnabled ? "Stop sending clicks and keys to the PC (⌘⇧K)" : "Send clicks, scrolling and typing to the PC (⌘⇧K)")
-
-        if isWindowed {
-            Button {
-                alwaysOnTop.toggle()
-            } label: {
-                Image(systemName: alwaysOnTop ? "pin.fill" : "pin")
-            }
-            .buttonStyle(MacIconButtonStyle(tint: alwaysOnTop ? theme.accent : .white, size: 28))
-            .keyboardShortcut("t", modifiers: [.command, .shift])
-            .help(alwaysOnTop ? "Stop floating above other windows (⌘⇧T)" : "Always on top (⌘⇧T)")
-            .accessibilityLabel("Always on top")
-        } else {
-            Button {
-                openWindow(id: "preview")
-            } label: {
-                Image(systemName: "macwindow.on.rectangle")
-            }
-            .buttonStyle(MacIconButtonStyle(size: 28))
-            .help("Open in a separate window (⌘⌥D)")
-            .accessibilityLabel("Open in window")
-        }
-
-        Button {
-            if vm.isStreaming { vm.stopPreview() } else { vm.startPreview() }
-        } label: {
-            Label(vm.isStreaming ? "Stop" : "Start", systemImage: vm.isStreaming ? "stop.fill" : "play.fill")
-        }
-        .buttonStyle(MacHoverButtonStyle(tint: vm.isStreaming ? .orange : theme.accent, prominent: !vm.isStreaming))
-        .disabled(!vm.isStreaming && !canStream)
-        .help(vm.isStreaming ? "Stop the desktop preview (⌘⇧D)" : "Start the desktop preview (⌘⇧D)")
-
-        if isWindowed {
-            Button {
-                dismissWindow(id: "preview")
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(MacIconButtonStyle(size: 28))
-            .help("Close window (⌘W)")
-            .accessibilityLabel("Close preview window")
-        }
     }
 
     private var bottomOverlay: some View {
         VStack(spacing: 8) {
             if let message = snapshotMessage {
                 Label(message, systemImage: "checkmark.circle.fill")
-                    .font(.system(.caption, weight: .semibold))
+                    .font(.orbitFootnote.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(.black.opacity(0.62), in: Capsule())
-                    .overlay(Capsule().strokeBorder(theme.accent.opacity(0.4), lineWidth: 1))
+                    .orbitGlass(in: Capsule())
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if showsInlineError, let error = vm.streamError {

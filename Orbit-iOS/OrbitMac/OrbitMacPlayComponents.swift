@@ -92,6 +92,8 @@ enum MacPlayLibrary {
 struct MacDemoCoverArt: View {
     let game: OrbitLibraryGame
     var portrait = true
+    /// Off where the title is written over the art.
+    var showsMonogram = true
 
     var body: some View {
         let hue = Self.hue(for: game.title)
@@ -103,7 +105,7 @@ struct MacDemoCoverArt: View {
                     let side = min(proxy.size.width, proxy.size.height)
                     let small = proxy.size.width < 90
                     ZStack(alignment: .bottomTrailing) {
-                        Text(verbatim: game.monogram)
+                        Text(verbatim: showsMonogram ? game.monogram : "")
                             .font(.system(size: max(14, side * (portrait ? 0.42 : 0.36)), weight: .bold, design: .rounded))
                             .foregroundStyle(Color(hue: hue, saturation: 0.18, brightness: 1).opacity(0.9))
                             .lineLimit(1)
@@ -140,6 +142,7 @@ struct MacGameArtwork: View {
     @ObservedObject var icons: OrbitAppIconStore
     var sunshineArt: NSImage?
     var portrait = true
+    var showsMonogram = true
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
@@ -156,9 +159,9 @@ struct MacGameArtwork: View {
                             .frame(width: 56, height: 56)
                     }
             } else if covers.showsGeneratedArt {
-                MacDemoCoverArt(game: game, portrait: portrait)
+                MacDemoCoverArt(game: game, portrait: portrait, showsMonogram: showsMonogram)
             } else {
-                monogram(showsInitials: true)
+                monogram(showsInitials: showsMonogram)
             }
         }
         .animation(.easeOut(duration: 0.2), value: covers.image(for: game) != nil)
@@ -191,6 +194,54 @@ struct MacGameArtwork: View {
     }
 }
 
+/// Only the colours of a game's art, for the surface behind it: a tiny blurred copy scaled up, so it costs nothing to
+/// redraw. Falls back to the demo art's gradient, then to nothing.
+struct MacArtBackdrop: View {
+    let game: OrbitLibraryGame
+    @ObservedObject var covers: OrbitGameCoverStore
+    @ObservedObject var icons: OrbitAppIconStore
+    var sunshineArt: NSImage?
+
+    var body: some View {
+        if let image = covers.image(for: game) ?? sunshineArt ?? icons.image(for: game.iconID),
+           let melted = MacArtBlur.image(image, key: "\(game.id)|\(Int(image.size.width))x\(Int(image.size.height))") {
+            Color.clear.overlay { Image(nsImage: melted).resizable().interpolation(.high).scaledToFill() }.clipped()
+        } else if covers.showsGeneratedArt {
+            let hue = MacDemoCoverArt.hue(for: game.title)
+            LinearGradient(colors: [Color(hue: hue, saturation: 0.55, brightness: 0.52),
+                                    Color(hue: (hue + 0.06).truncatingRemainder(dividingBy: 1), saturation: 0.6, brightness: 0.22)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+}
+
+/// Makes `MacArtBackdrop`'s picture: the art at 48 px, blurred.
+enum MacArtBlur {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 24
+        return cache
+    }()
+
+    static func image(_ source: NSImage, key: String) -> NSImage? {
+        if let done = cache.object(forKey: key as NSString) { return done }
+        let side = 48
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let art = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(art, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let small = context.makeImage() else { return nil }
+        let input = CIImage(cgImage: small)
+        let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: 6).cropped(to: input.extent)
+        guard let output = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(blurred, from: input.extent) else { return nil }
+        let result = NSImage(cgImage: output, size: NSSize(width: side, height: side))
+        cache.setObject(result, forKey: key as NSString)
+        return result
+    }
+}
+
 /// "● Running" with the `positive` dot, else the launcher's name.
 struct MacGameStatusLine: View {
     let game: OrbitLibraryGame
@@ -205,13 +256,13 @@ struct MacGameStatusLine: View {
                 Text(game.source.title)
             }
         }
-        .font(.orbitCaption)
+        .font(.orbitFootnote)
         .foregroundStyle(palette.text2)
         .lineLimit(1)
     }
 }
 
-/// The library's portrait cover: 2:3 art, a title that always reserves two lines, then the launcher or "Running".
+/// The library's portrait cover: 2:3 art, a title of up to two lines, then the launcher or "Running".
 struct MacGameCoverCard: View {
     let game: OrbitLibraryGame
     @ObservedObject var covers: OrbitGameCoverStore
@@ -231,15 +282,12 @@ struct MacGameCoverCard: View {
                     .overlay(RoundedRectangle(cornerRadius: OrbitRadius.cover, style: .continuous)
                         .strokeBorder(hovered ? palette.text3 : palette.hairline, lineWidth: 1))
                 VStack(alignment: .leading, spacing: 2) {
-                    ZStack(alignment: .topLeading) {
-                        Text(verbatim: "A\nA").hidden().accessibilityHidden(true)
-                        Text(game.title)
-                            .foregroundStyle(palette.text1)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.orbitFootnote.weight(.semibold))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(game.title)
+                        .font(.orbitSubhead.weight(.medium))
+                        .foregroundStyle(palette.text1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     MacGameStatusLine(game: game)
                 }
             }
@@ -261,8 +309,9 @@ struct MacGameContinueCard: View {
     @ObservedObject var covers: OrbitGameCoverStore
     @ObservedObject var icons: OrbitAppIconStore
     var sunshineArt: NSImage?
-    var width: CGFloat = 260
+    var width: CGFloat = 248
     var action: () -> Void
+    @State private var hovered = false
     @Environment(\.orbitPalette) private var palette
 
     private var subtitle: String {
@@ -290,17 +339,18 @@ struct MacGameContinueCard: View {
             .frame(width: width, alignment: .leading)
             .frame(minHeight: width * 9 / 16, alignment: .bottomLeading)
             .background {
-                MacGameArtwork(game: game, covers: covers, icons: icons, sunshineArt: sunshineArt, portrait: false)
+                MacGameArtwork(game: game, covers: covers, icons: icons, sunshineArt: sunshineArt, portrait: false, showsMonogram: false)
                     .overlay {
                         LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.35), .init(color: .black.opacity(0.6), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
                     }
             }
             .clipShape(RoundedRectangle(cornerRadius: OrbitRadius.coverWide, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: OrbitRadius.coverWide, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: OrbitRadius.coverWide, style: .continuous).strokeBorder(hovered ? palette.text3 : palette.hairline, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: OrbitRadius.coverWide, style: .continuous))
         }
         .buttonStyle(OrbitPlainPressStyle())
+        .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(game.title)
         .accessibilityValue(subtitle)
@@ -314,25 +364,27 @@ struct MacFilterChip: View {
     let count: Int?
     let isSelected: Bool
     let action: () -> Void
+    @State private var hovered = false
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(title).font(.orbitSubheadStrong)
+                Text(title).font(.orbitSubhead.weight(.medium))
                 if let count {
                     Text(verbatim: "\(count)")
                         .font(.orbitFootnote.monospacedDigit())
                         .foregroundStyle(isSelected ? palette.onPrimary.opacity(0.7) : palette.text3)
                 }
             }
-            .foregroundStyle(isSelected ? palette.onPrimary : palette.text2)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 30)
-            .background(isSelected ? palette.primaryFill : palette.surface1, in: Capsule())
+            .foregroundStyle(isSelected ? palette.onPrimary : (hovered ? palette.text1 : palette.text2))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 28)
+            .background(isSelected ? palette.primaryFill : (hovered ? palette.surface2 : palette.surface1), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(OrbitPlainPressStyle())
+        .onHover { hovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -50,8 +50,7 @@ struct MacLibraryView: View {
 
     var body: some View {
         MacPage {
-            VStack(alignment: .leading, spacing: 28) {
-                if vm.isDemoMode { MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) } }
+            VStack(alignment: .leading, spacing: MacLayout.section) {
                 if vm.currentPC == nil && !vm.isDemoMode {
                     OrbitEmptyState(icon: "play.rectangle", title: "Pair your PC",
                                     message: "Pair your PC to play its games on this Mac.",
@@ -226,9 +225,7 @@ struct MacLibraryView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
+                .macIconMenu(size: 30)
                 .help("More")
             }
             .padding(.horizontal, 16)
@@ -305,6 +302,8 @@ struct MacLibraryView: View {
                     }
                 }
             }
+            // Cards slide under the window's edge instead of being cut at the content's.
+            .scrollClipDisabled()
         }
     }
 
@@ -334,7 +333,7 @@ struct MacLibraryView: View {
                     }
                 }
             }
-            libraryContent
+            libraryContent.padding(.top, 4)
         }
         .opacity(isOnline ? 1 : 0.55)
     }
@@ -350,15 +349,8 @@ struct MacLibraryView: View {
 
     private var libraryControls: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.text2)
-                TextField("Search \(allGames.count) games", text: $search)
-                    .textFieldStyle(.plain)
-                    .onExitCommand { search = "" }
-            }
-            .padding(.horizontal, 10)
-            .frame(width: 220, height: 28)
-            .background(palette.surface2, in: Capsule())
+            MacSearchField(prompt: "Search \(allGames.count) games", text: $search)
+                .frame(width: 220)
             Menu {
                 Picker("Sort by", selection: $sortRaw) {
                     ForEach(OrbitGameSort.allCases) { Text($0.title).tag($0.rawValue) }
@@ -367,9 +359,7 @@ struct MacLibraryView: View {
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .macIconMenu()
             .help("Sort")
             if library.isLoading || vm.isLoadingGames { ProgressView().controlSize(.small) }
         }
@@ -657,8 +647,8 @@ struct MacStreamWindowView: View {
             } else if !closing {
                 VStack(spacing: 10) {
                     Image(systemName: "play.rectangle").font(.system(size: 34, weight: .medium)).foregroundStyle(.secondary)
-                    Text("No stream running").font(.headline)
-                    Text("Choose an app in Stream and press Stream, or press ⇧⌘S for the desktop.").font(.callout).foregroundStyle(.secondary)
+                    Text("No stream running").font(.orbitHeadline)
+                    Text("Choose an app in Stream and press Stream, or press ⇧⌘S for the desktop.").font(.orbitSubhead).foregroundStyle(.secondary)
                 }
             }
         }

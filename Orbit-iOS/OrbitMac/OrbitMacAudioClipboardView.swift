@@ -4,12 +4,13 @@ import SwiftUI
 
 // MARK: - Audio mixer
 
-/// Per-app audio mixer: master volume, playback devices and one glass row per
-/// Windows audio session with volume, mute and (when the agent supports it)
-/// per-app output routing. Only values the agent reported are shown.
+/// Per-app audio mixer: the master volume across the top, then one line per Windows audio session (volume, mute and,
+/// when the agent supports it, the output it plays on) beside the PC's output and input devices. Only values the agent
+/// reported are shown.
 struct MacAudioView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     /// Sessions whose slider is currently being dragged; auto-refresh pauses while non-empty.
     @State private var draggingIDs: Set<String> = []
     /// Windows' default output and input (PC Companion 4.6.0b4+).
@@ -20,19 +21,24 @@ struct MacAudioView: View {
 
     var body: some View {
         MacPage {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 24) {
                 if vm.currentPC == nil && !vm.isDemoMode {
                     unpairedState
                 } else if !vm.metrics.isOnline {
                     offlineState
                 } else {
-                    HStack(alignment: .top, spacing: 14) {
-                        masterCard.frame(maxWidth: .infinity)
-                        outputsCard.frame(maxWidth: .infinity)
-                    }
+                    masterCard
                     notices
-                    sessionsHeader
-                    sessionsContent
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 24) {
+                            mixer.frame(minWidth: 480, maxWidth: .infinity, alignment: .leading)
+                            devicesRail.frame(width: 300, alignment: .leading)
+                        }
+                        VStack(alignment: .leading, spacing: MacLayout.section) {
+                            devicesRail
+                            mixer
+                        }
+                    }
                 }
             }
         }
@@ -75,202 +81,140 @@ struct MacAudioView: View {
     // MARK: Master
 
     private var isMuted: Bool { vm.metrics.isMuted }
-    private var masterTint: Color { isMuted ? .orange : theme.accent }
-    /// `nil` keeps the ring empty when the agent did not report a system volume.
-    private var masterProgress: Double? { volumeKnown ? vm.metrics.volume / 100 : nil }
     private var masterValueText: String { volumeKnown ? "\(Int(vm.metrics.volume.rounded()))" : "—" }
-    private var masterHint: String {
-        volumeKnown
-            ? "⌘⌥↑ and ⌘⌥↓ nudge the volume · ⌘⇧M toggles mute"
-            : "The agent did not report a system volume. Check the default playback device on the PC."
-    }
 
     private var masterCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            MacSectionHeader("Master volume", subtitle: vm.selectedPCName, icon: "speaker.wave.3.fill") {
-                MacStatusPill(text: isMuted ? "Muted" : "Live", tint: isMuted ? .orange : .mint, pulsing: !isMuted)
+        HStack(spacing: 18) {
+            Button { Task { await vm.sendAction("mute") } } label: {
+                Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
-            HStack(alignment: .center, spacing: 16) {
-                masterRing
-                masterReadout
-                masterMuteButton
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 20, tint: theme.accent, elevated: true)
-    }
-
-    private var masterRing: some View {
-        ZStack {
-            MacRing(progress: masterProgress, lineWidth: 6, tint: masterTint)
-                .frame(width: 72, height: 72)
-            Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(isMuted ? AnyShapeStyle(Color.orange) : AnyShapeStyle(theme.heroGradient))
-        }
-    }
-
-    private var masterReadout: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(masterValueText)
-                    .font(.system(size: 34, weight: .bold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                if volumeKnown {
-                    Text("%").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-                }
-            }
-            masterSlider
-            Text(masterHint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        }
-    }
-
-    private var masterMuteButton: some View {
-        Button {
-            Task { await vm.sendAction("mute") }
-        } label: {
-            Label(isMuted ? "Unmute" : "Mute", systemImage: isMuted ? "speaker.wave.2.fill" : "speaker.slash.fill")
-        }
-        .buttonStyle(MacHoverButtonStyle(tint: masterTint, prominent: isMuted))
-        .help(isMuted ? "Unmute the PC (⌘⇧M)" : "Mute the PC (⌘⇧M)")
-    }
-
-    private var masterSlider: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "speaker.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
-                vm.isDraggingVolume = editing
-            }
+            .buttonStyle(OrbitIconButtonStyle(diameter: 44, isActive: isMuted))
             .disabled(!volumeKnown)
-            .accessibilityLabel("PC volume")
-            Image(systemName: "speaker.wave.3.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: Outputs
-
-    private var outputsSubtitle: String? {
-        if defaults.devices != nil { return "Click a device to make it Windows' default" }
-        if vm.audioOutputs.isEmpty { return nil }
-        return vm.audioOutputs.count == 1 ? "1 playback device" : "\(vm.audioOutputs.count) playback devices"
-    }
-
-    private var outputsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader(defaults.devices == nil ? "Outputs" : "Devices", subtitle: outputsSubtitle, icon: "hifispeaker.fill") {
-                if vm.audioRoutingAvailable {
-                    MacStatusPill(text: "Per-app routing", tint: .mint, icon: "arrow.triangle.branch")
-                } else {
-                    MacStatusPill(text: "Mixer only", tint: .secondary, icon: "slider.horizontal.3")
+            .help(isMuted ? "Unmute the PC (⌘⇧M)" : "Mute the PC (⌘⇧M)")
+            .accessibilityLabel(isMuted ? "Unmute the PC" : "Mute the PC")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Master volume").font(.orbitHeadline).foregroundStyle(palette.text1)
+                    if isMuted { Text("Muted").font(.orbitSubhead).foregroundStyle(palette.text2) }
+                    if !volumeKnown {
+                        Text("The PC did not report a volume. Check its default playback device.")
+                            .font(.orbitSubhead)
+                            .foregroundStyle(palette.text2)
+                    }
                 }
+                Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
+                    vm.isDraggingVolume = editing
+                }
+                .labelsHidden()
+                .disabled(!volumeKnown)
+                .accessibilityLabel("PC volume")
+                .help("⌘⌥↑ and ⌘⌥↓ change the volume from any page")
             }
+            OrbitValueText(masterValueText, unit: volumeKnown ? "%" : nil, style: .stat, color: isMuted ? palette.text2 : nil)
+                .frame(width: 74, alignment: .trailing)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .orbitCard()
+    }
+
+    // MARK: Devices
+
+    private var devicesRail: some View {
+        VStack(alignment: .leading, spacing: 20) {
             if let devices = defaults.devices {
                 ForEach(OrbitAudioFlow.allCases) { flow in
-                    defaultDeviceList(flow, devices.devices(flow))
+                    deviceGroup(flow.title) {
+                        let list = devices.devices(flow)
+                        if list.isEmpty { deviceNote(flow.emptyText) }
+                        ForEach(Array(list.enumerated()), id: \.element.id) { index, device in
+                            if index > 0 { OrbitListDivider(leadingInset: 42) }
+                            defaultDeviceRow(device, flow: flow)
+                        }
+                    }
                 }
                 if let error = defaults.error {
-                    Text(error).font(.caption).foregroundStyle(.orange)
+                    Text(error).font(.orbitFootnote).foregroundStyle(palette.warning).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                if vm.audioOutputs.isEmpty {
-                    Text(vm.audioUpdated == nil && !vm.isDemoMode ? "Reading playback devices…" : "The agent did not report any playback devices.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(vm.audioOutputs) { output in
-                            outputRow(output)
-                        }
+                deviceGroup("Outputs") {
+                    if vm.audioOutputs.isEmpty {
+                        deviceNote(vm.audioUpdated == nil && !vm.isDemoMode ? "Reading playback devices…" : "The PC did not report any playback devices.")
+                    }
+                    ForEach(Array(vm.audioOutputs.enumerated()), id: \.element.id) { index, output in
+                        if index > 0 { OrbitListDivider(leadingInset: 42) }
+                        deviceLabel(output.name, symbol: "hifispeaker", isDefault: false, routed: routedCount(output.id))
                     }
                 }
                 if defaults.olderAgent {
                     Text("Update the PC Companion to 4.6.0 or later to choose the default output and input from here.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
     }
 
-    private func defaultDeviceList(_ flow: OrbitAudioFlow, _ list: [OrbitAudioDevice]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(flow.title, systemImage: flow.symbol)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if list.isEmpty {
-                Text(flow.emptyText).font(.caption).foregroundStyle(.secondary)
+    private func deviceGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.orbitSection).foregroundStyle(palette.text1).accessibilityAddTraits(.isHeader).frame(minHeight: 28)
+            OrbitListGroup(content: content)
+        }
+    }
+
+    private func deviceNote(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitSubhead)
+            .foregroundStyle(palette.text2)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func routedCount(_ id: String) -> Int { vm.audioSessions.filter { $0.outputDeviceID == id }.count }
+
+    /// A device like in the Mac's own Sound menu: glyph, name, and a checkmark on Windows' default.
+    private func deviceLabel(_ name: String, symbol: String, isDefault: Bool, isChanging: Bool = false, note: String? = nil, routed: Int = 0) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isDefault ? palette.text1 : palette.text2)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .font(.body.weight(isDefault ? .medium : .regular))
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if note != nil || routed > 0 {
+                    Text([note, routed > 0 ? "\(routed) \(routed == 1 ? "app plays" : "apps play") here" : nil].compactMap { $0 }.joined(separator: " · "))
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
+                        .lineLimit(1)
+                }
             }
-            ForEach(list) { device in
-                defaultDeviceRow(device, flow: flow)
+            Spacer(minLength: 6)
+            if isChanging {
+                ProgressView().controlSize(.small)
+            } else if isDefault {
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(palette.accent)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 40)
+        .contentShape(Rectangle())
     }
 
     private func defaultDeviceRow(_ device: OrbitAudioDevice, flow: OrbitAudioFlow) -> some View {
-        let routed = flow == .output ? vm.audioSessions.filter { $0.outputDeviceID == device.id }.count : 0
-        return Button {
-            choose(device, flow: flow)
-        } label: {
-            HStack(spacing: 10) {
-                if choosingID == device.id {
-                    ProgressView().controlSize(.small).frame(width: 18)
-                } else {
-                    Image(systemName: device.isDefault ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(device.isDefault ? AnyShapeStyle(theme.accent) : AnyShapeStyle(.secondary))
-                        .frame(width: 18)
-                }
-                Text(device.name)
-                    .font(.system(.subheadline, weight: device.isDefault ? .semibold : .regular))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 6)
-                if device.isDefaultCommunication && !device.isDefault {
-                    MacStatusPill(text: "Calls", tint: .secondary, icon: "phone.fill")
-                }
-                if routed > 0 {
-                    MacStatChip(label: routed == 1 ? "app" : "apps", value: "\(routed)", icon: "app.fill", tint: theme.secondary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color.white.opacity(device.isDefault ? 0.08 : 0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .contentShape(Rectangle())
+        Button { choose(device, flow: flow) } label: {
+            deviceLabel(device.name, symbol: flow == .output ? "hifispeaker" : "mic", isDefault: device.isDefault, isChanging: choosingID == device.id,
+                        note: device.isDefaultCommunication && !device.isDefault ? "Calls" : nil, routed: flow == .output ? routedCount(device.id) : 0)
         }
-        .buttonStyle(.plain)
-        .disabled(device.isDefault || defaults.changing != nil)
+        .buttonStyle(OrbitRowButtonStyle())
+        .allowsHitTesting(!device.isDefault && defaults.changing == nil)
         .help(device.isDefault ? "Windows' default \(flow.title.lowercased())" : "Make this Windows' default \(flow.title.lowercased()) (calls move too)")
         .accessibilityLabel("\(device.name)\(device.isDefault ? ", default" : "")")
-    }
-
-    private func outputRow(_ output: MacAudioOutput) -> some View {
-        let routed = vm.audioSessions.filter { $0.outputDeviceID == output.id }.count
-        return HStack(spacing: 10) {
-            MacIconBadge(systemName: "hifispeaker.fill", tint: theme.secondary, size: 28)
-            Text(output.name)
-                .font(.system(.subheadline, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 6)
-            if routed > 0 {
-                MacStatChip(label: routed == 1 ? "app" : "apps", value: "\(routed)", icon: "app.fill", tint: theme.secondary)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
     // MARK: Notices
@@ -290,45 +234,30 @@ struct MacAudioView: View {
 
     // MARK: Sessions
 
-    private var sessionsSubtitle: String? {
-        var parts: [String] = []
-        if !vm.audioSessions.isEmpty {
-            parts.append(vm.audioSessions.count == 1 ? "1 app" : "\(vm.audioSessions.count) apps")
+    private var mixer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sessionsHeader
+            sessionsContent
         }
-        if let updated = vm.audioUpdated {
-            parts.append("Updated \(updated.formatted(date: .omitted, time: .standard))")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var anyUnmuted: Bool { vm.audioSessions.contains { !$0.isMuted } }
 
     private var sessionsHeader: some View {
-        MacSectionHeader("Apps", subtitle: sessionsSubtitle, icon: "slider.vertical.3") {
+        MacSectionHeader("Apps") {
             HStack(spacing: 8) {
                 if !vm.audioSessions.isEmpty {
                     Button(anyUnmuted ? "Mute all" : "Unmute all") {
                         let target = anyUnmuted
                         for session in vm.audioSessions where session.isMuted != target { vm.toggleAppMute(session) }
                     }
-                    .buttonStyle(MacHoverButtonStyle(tint: anyUnmuted ? .orange : theme.accent))
+                    .buttonStyle(OrbitTextButtonStyle())
                     .help(anyUnmuted ? "Mute every app" : "Unmute every app")
                 }
-                if vm.isLoadingAudio {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button {
-                        Task { await vm.refreshAudio() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .buttonStyle(MacIconButtonStyle(size: 26))
-                    .disabled(vm.isDemoMode)
-                    .help("Refresh audio sessions")
-                    .accessibilityLabel("Refresh audio sessions")
-                }
+                if vm.isLoadingAudio { ProgressView().controlSize(.small) }
             }
         }
+        .frame(minHeight: 28)
     }
 
     @ViewBuilder
@@ -343,7 +272,7 @@ struct MacAudioView: View {
                     actionTitle: "Try again",
                     action: { Task { await vm.refreshAudio() } }
                 )
-                .macGlass(cornerRadius: 20, tint: .orange)
+                .macGlass(tint: .orange)
             } else if vm.isLoadingAudio || (vm.audioUpdated == nil && !vm.isDemoMode) {
                 loadingCard
             } else {
@@ -355,26 +284,28 @@ struct MacAudioView: View {
                     actionTitle: "Refresh",
                     action: { Task { await vm.refreshAudio() } }
                 )
-                .macGlass(cornerRadius: 20, tint: theme.accent)
+                .macGlass(tint: theme.accent)
             }
         } else {
             // Like Windows Task Manager: apps, then background processes, then Windows.
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(OrbitAudioSessionKind.groups(vm.audioSessions, kind: \.kind)) { group in
                     VStack(alignment: .leading, spacing: 8) {
-                        if group.kind != nil {
+                        if group.kind != nil, group.kind != .app {
                             Text(group.title)
-                                .font(.system(.subheadline, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, 4)
+                                .font(.orbitSubhead.weight(.medium))
+                                .foregroundStyle(palette.text2)
                         }
-                        ForEach(group.sessions) { session in
-                            MacAudioclipSessionRow(session: session, draggingIDs: $draggingIDs)
+                        OrbitListGroup {
+                            ForEach(Array(group.sessions.enumerated()), id: \.element.id) { index, session in
+                                if index > 0 { OrbitListDivider(leadingInset: 60) }
+                                MacAudioclipSessionRow(session: session, draggingIDs: $draggingIDs)
+                            }
                         }
                     }
                 }
             }
-            .animation(.snappy(duration: 0.25), value: vm.audioSessions.map(\.id))
+            .animation(OrbitMotion.state, value: vm.audioSessions.map(\.id))
         }
     }
 
@@ -382,13 +313,13 @@ struct MacAudioView: View {
         HStack(spacing: 12) {
             ProgressView().controlSize(.small)
             Text("Reading audio sessions from \(vm.selectedPCName)…")
-                .font(.callout)
+                .font(.orbitSubhead)
                 .foregroundStyle(.secondary)
             Spacer()
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 16)
+        .macGlass()
     }
 
     // MARK: Empty states
@@ -402,26 +333,27 @@ struct MacAudioView: View {
             actionTitle: "Pair or import a PC",
             action: { vm.showSettings(.pcs) }
         )
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        .macGlass(tint: theme.accent, elevated: true)
     }
 
     private var offlineState: some View {
         MacEmptyState(
             icon: "wifi.slash",
             title: "\(vm.selectedPCName) is offline",
-            message: vm.connectionError.map { "The audio mixer needs a live connection. \($0)" } ?? "The audio mixer needs a live connection to the Orbit Agent.",
+            message: vm.connectionError.map { "The audio mixer needs a live connection. \($0)" } ?? "The audio mixer needs a live connection to Orbit PC Companion.",
             tint: .orange,
             actionTitle: vm.isWaking ? "Waking…" : "Retry",
             action: { Task { await vm.refreshMetrics() } }
         )
-        .macGlass(cornerRadius: 22, tint: .orange)
+        .macGlass(tint: .orange)
     }
 }
 
-/// One Windows audio session: icon, name, output device, mute, volume.
+/// One Windows audio session on one line: icon, name with the output it plays on, volume, mute.
 private struct MacAudioclipSessionRow: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     let session: MacAudioSession
     @Binding var draggingIDs: Set<String>
     @State private var hovered = false
@@ -429,89 +361,94 @@ private struct MacAudioclipSessionRow: View {
     private var symbol: String {
         MacAudioclipIcon.symbol(for: session.name, activeGame: vm.metrics.activeGame, activeProcess: vm.metrics.activeGameProcess)
     }
-    private var tint: Color { MacAudioclipIcon.tint(for: symbol, theme: theme) }
     private var isRouting: Bool { vm.audioRoutingSessionID == session.id }
-    private var meta: String {
-        var parts: [String] = []
-        if session.pid == 0 {
-            parts.append("Windows system sounds")
-        } else {
-            if session.title != session.name { parts.append(session.name) }
-            parts.append("PID \(session.pid)")
-        }
-        if let device = session.outputDeviceName, !device.isEmpty { parts.append(device) }
+    private var canRoute: Bool { vm.audioRoutingAvailable && !vm.audioOutputs.isEmpty }
+    private var details: String {
+        var parts = [session.pid == 0 ? "Windows system sounds" : session.name]
+        if session.pid != 0 { parts.append("PID \(session.pid)") }
         return parts.joined(separator: " · ")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                OrbitAppIconView(store: vm.appIcons, iconID: session.iconID, size: 36, dimmed: session.isMuted) {
-                    MacIconBadge(systemName: symbol, tint: tint, size: 36, filled: symbol == "gamecontroller.fill")
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(session.title)
-                            .font(.system(.headline, weight: .semibold))
-                            .lineLimit(1)
-                        if session.isMuted {
-                            MacStatusPill(text: "Muted", tint: .orange, icon: "speaker.slash.fill")
-                        } else if session.isActive == true {
-                            MacStatusPill(text: "Playing", tint: .mint, icon: "waveform")
-                        }
+        HStack(spacing: 12) {
+            OrbitAppIconView(store: vm.appIcons, iconID: session.iconID, size: 32, dimmed: session.isMuted) {
+                MacIconBadge(systemName: symbol, tint: theme.accent, size: 32)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(session.title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(palette.text1)
+                        .lineLimit(1)
+                    if session.isActive == true, !session.isMuted {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .accessibilityLabel("Playing")
                     }
-                    Text(meta)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                }
+                if canRoute { routingMenu } else {
+                    Text(session.outputDeviceName ?? details)
+                        .font(.orbitFootnote)
+                        .foregroundStyle(palette.text2)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Spacer(minLength: 8)
-                if vm.audioRoutingAvailable && !vm.audioOutputs.isEmpty {
-                    routingMenu
-                }
-                muteButton
             }
-            volumeRow
+            .frame(width: 176, alignment: .leading)
+            .help(details)
+            Slider(value: Binding(get: { session.volume }, set: { vm.setAppVolume(session, volume: $0) }), in: 0...100) { editing in
+                if editing { draggingIDs.insert(session.id) } else { draggingIDs.remove(session.id) }
+                vm.setAudioDragging(session.id, editing)
+            }
+            .controlSize(.small)
+            .labelsHidden()
+            .opacity(session.isMuted ? 0.45 : 1)
+            .accessibilityLabel("\(session.title) volume")
+            Text(MacFormat.percent(session.volume))
+                .orbitNumberFont(.row)
+                .foregroundStyle(session.isMuted ? palette.text3 : palette.text2)
+                .contentTransition(.numericText())
+                .frame(width: 42, alignment: .trailing)
+            muteButton
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 16, tint: tint, hovered: hovered)
-        .animation(.easeOut(duration: 0.15), value: hovered)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 56)
+        .background(hovered ? palette.surface2.opacity(0.5) : .clear)
+        .animation(.easeOut(duration: 0.12), value: hovered)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(session.title), \(MacFormat.percent(session.volume))\(session.isMuted ? ", muted" : "")")
     }
 
+    /// The output this app plays on, as the row's second line; click it to move the app to another device.
     private var routingMenu: some View {
-        HStack(spacing: 6) {
-            if isRouting {
-                ProgressView().controlSize(.small)
-            }
-            Menu {
-                ForEach(vm.audioOutputs) { output in
-                    Button {
-                        Task { await vm.routeApp(session, to: output.id) }
-                    } label: {
-                        if output.id == session.outputDeviceID {
-                            Label(output.name, systemImage: "checkmark")
-                        } else {
-                            Text(output.name)
-                        }
-                    }
+        Menu {
+            ForEach(vm.audioOutputs) { output in
+                Button {
+                    Task { await vm.routeApp(session, to: output.id) }
+                } label: {
+                    if output.id == session.outputDeviceID { Label(output.name, systemImage: "checkmark") } else { Text(output.name) }
                 }
-            } label: {
-                Label(session.outputDeviceName ?? "Choose output", systemImage: "hifispeaker")
-                    .font(.system(.caption, weight: .semibold))
-                    .lineLimit(1)
-                    .frame(maxWidth: 200)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .disabled(vm.audioRoutingSessionID != nil)
-            .help("Route this app's audio to another playback device")
-            .accessibilityLabel("Output device for \(session.title)")
+        } label: {
+            HStack(spacing: 4) {
+                Text(isRouting ? "Moving…" : (session.outputDeviceName ?? "Choose output"))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .font(.orbitFootnote)
+            .foregroundStyle(palette.text2)
+            .contentShape(Rectangle())
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(vm.audioRoutingSessionID != nil)
+        .help("Play this app on another device")
+        .accessibilityLabel("Output device for \(session.title)")
     }
 
     private var muteButton: some View {
@@ -520,32 +457,9 @@ private struct MacAudioclipSessionRow: View {
         } label: {
             Image(systemName: session.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
         }
-        .buttonStyle(MacIconButtonStyle(tint: session.isMuted ? .orange : .white, size: 30))
+        .buttonStyle(OrbitIconButtonStyle(diameter: 28, isActive: session.isMuted))
         .help(session.isMuted ? "Unmute \(session.title)" : "Mute \(session.title)")
         .accessibilityLabel(session.isMuted ? "Unmute \(session.title)" : "Mute \(session.title)")
-    }
-
-    private var volumeRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "speaker.fill")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Slider(value: Binding(get: { session.volume }, set: { vm.setAppVolume(session, volume: $0) }), in: 0...100) { editing in
-                if editing { draggingIDs.insert(session.id) } else { draggingIDs.remove(session.id) }
-                vm.setAudioDragging(session.id, editing)
-            }
-            .tint(session.isMuted ? .orange : tint)
-            .accessibilityLabel("\(session.title) volume")
-            Image(systemName: "speaker.wave.3.fill")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(MacFormat.percent(session.volume))
-                .font(.system(.callout, weight: .bold))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .frame(width: 48, alignment: .trailing)
-        }
-        .opacity(session.isMuted ? 0.6 : 1)
     }
 }
 
@@ -567,17 +481,6 @@ private enum MacAudioclipIcon {
     private static func matches(_ value: String, _ needles: [String]) -> Bool {
         needles.contains { value.contains($0) }
     }
-
-    static func tint(for symbol: String, theme: MacTheme) -> Color {
-        switch symbol {
-        case "globe": return Color(red: 0.48, green: 0.72, blue: 1)
-        case "music.note": return Color(red: 0.35, green: 0.94, blue: 0.66)
-        case "bubble.left.and.bubble.right.fill": return Color(red: 0.68, green: 0.65, blue: 0.98)
-        case "gamecontroller.fill": return .mint
-        case "speaker.wave.2.fill": return theme.secondary
-        default: return theme.accent
-        }
-    }
 }
 
 // MARK: - Shared clipboard
@@ -586,6 +489,7 @@ private enum MacAudioclipIcon {
 /// button press, and the editor doubles as a scratch pad.
 struct MacClipboardView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
+    @Environment(\.orbitPalette) private var palette
     @Environment(\.macTheme) private var theme
     @AppStorage("mac.clipboardMono") private var monospaced = false
     @State private var macSnapshot: MacAudioclipPasteboardSnapshot?
@@ -605,8 +509,6 @@ struct MacClipboardView: View {
                 } else if !vm.metrics.isOnline {
                     offlineState
                 } else {
-                    header
-                    if vm.isDemoMode { demoNotice }
                     if let error = vm.clipboardError {
                         MacNotice(title: "Clipboard problem", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
                     }
@@ -614,7 +516,6 @@ struct MacClipboardView: View {
                         MacNotice(title: "Clipboard", message: status, icon: "checkmark.circle.fill", tint: theme.accent)
                     }
                     editorCard
-                    actionsGrid
                     macPreviewCard
                 }
             }
@@ -624,30 +525,6 @@ struct MacClipboardView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshMacPreview()
         }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        MacSectionHeader(
-            "Shared clipboard",
-            subtitle: "Text moves only when you ask · \(vm.selectedPCName)\(vm.currentPC?.isSecure == true ? " · encrypted link" : "")",
-            icon: "doc.on.clipboard.fill"
-        ) {
-            HStack(spacing: 10) {
-                if vm.isClipboardBusy {
-                    ProgressView().controlSize(.small)
-                }
-                Toggle("Monospaced", isOn: $monospaced)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .help("Show the text in a monospaced font")
-            }
-        }
-    }
-
-    private var demoNotice: some View {
-        MacDemoLine(message: "Demo · Pull and Push need your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
     }
 
     // MARK: Editor
@@ -661,98 +538,78 @@ struct MacClipboardView: View {
         return parts.joined(separator: " · ")
     }
 
+    /// One card like a small editor: what to do with this Mac's clipboard on the left of its bar, the PC on the right.
     private var editorCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button { vm.pasteFromMac(); refreshMacPreview() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                    .help("Replace the text with this Mac's clipboard")
+                Button { vm.copyClipboardToMac(); refreshMacPreview() } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    .disabled(vm.clipboardText.isEmpty)
+                    .help("Copy this text to this Mac's clipboard")
+                Button {
+                    vm.clipboardText = ""
+                    vm.clipboardStatus = nil
+                    vm.clipboardError = nil
+                } label: { Text("Clear") }
+                    .disabled(vm.clipboardText.isEmpty)
+                    .help("Clear the editor (the PC's clipboard is not changed)")
+                Spacer(minLength: 12)
+                if vm.isClipboardBusy { ProgressView().controlSize(.small) }
+                Button { Task { await vm.pullClipboard() } } label: { Label("Pull from PC", systemImage: "arrow.down") }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(!canTalkToPC)
+                    .help("Load the text on the PC's clipboard (⌘⇧R)")
+                Button { Task { await vm.pushClipboard() } } label: { Label("Push to PC", systemImage: "arrow.up") }
+                    .buttonStyle(OrbitPrimaryButtonStyle(size: .compact, fullWidth: false))
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!canTalkToPC || vm.clipboardText.isEmpty || !vm.clipboardFitsLimit)
+                    .help(vm.clipboardFitsLimit ? "Send this text to the PC's clipboard (⌘↩)" : "The text exceeds the 1 MB clipboard limit")
+            }
+            .buttonStyle(OrbitSecondaryButtonStyle(size: .compact))
+            .padding(12)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $vm.clipboardText)
                     .font(editorFont)
                     .scrollContentBackground(.hidden)
                     .autocorrectionDisabled()
-                    .padding(6)
-                    .frame(height: 300)
+                    .padding(8)
+                    .frame(minHeight: 340)
                     .accessibilityLabel("Shared clipboard text")
                 if vm.clipboardText.isEmpty {
-                    Text("Type or paste text here, then push it to your PC. Pull loads whatever the PC has copied.")
+                    Text("Type or paste text here, then push it to \(vm.selectedPCName). Pull loads what the PC has copied.")
                         .font(editorFont)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 14)
+                        .foregroundStyle(palette.text3)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
                         .allowsHitTesting(false)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.22)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
-            HStack(spacing: 10) {
-                Image(systemName: vm.clipboardFitsLimit ? "character.cursor.ibeam" : "exclamationmark.triangle.fill")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(vm.clipboardFitsLimit ? Color.secondary : Color.red)
-                Text(counterText)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(vm.clipboardFitsLimit ? Color.secondary : Color.red)
-                    .lineLimit(1)
+            .background(palette.bg0, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12)
+            HStack(spacing: 6) {
+                if !vm.clipboardFitsLimit { Image(systemName: "exclamationmark.triangle.fill") }
+                Text(counterText).lineLimit(1)
                 Spacer(minLength: 8)
-                MacStatChip(label: "Pull", value: "⌘⇧R", icon: "keyboard")
-                MacStatChip(label: "Push", value: "⌘↩")
+                Text(footerNote).foregroundStyle(palette.text3).lineLimit(1)
+                Toggle("Monospaced", isOn: $monospaced)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .foregroundStyle(palette.text2)
+                    .padding(.leading, 10)
+                    .help("Show the text in a monospaced font")
             }
+            .font(.orbitFootnote.monospacedDigit())
+            .foregroundStyle(vm.clipboardFitsLimit ? palette.text2 : palette.danger)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
-        .padding(14)
-        .macGlass(cornerRadius: 18, tint: theme.accent, elevated: true)
+        .orbitCard()
     }
 
-    // MARK: Actions
-
-    private var actionsGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 8)], spacing: 8) {
-            Button {
-                Task { await vm.pullClipboard() }
-            } label: {
-                Label("Pull from PC", systemImage: "arrow.down.doc.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-            .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(!canTalkToPC)
-            .help("Load the text on the PC clipboard (⌘⇧R)")
-
-            Button {
-                Task { await vm.pushClipboard() }
-            } label: {
-                Label("Push to PC", systemImage: "arrow.up.doc.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: theme.accent, prominent: true))
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!canTalkToPC || vm.clipboardText.isEmpty || !vm.clipboardFitsLimit)
-            .help(vm.clipboardFitsLimit ? "Send this text to the PC clipboard (⌘↩)" : "The text exceeds the 1 MB clipboard limit")
-
-            Button {
-                vm.copyClipboardToMac()
-                refreshMacPreview()
-            } label: {
-                Label("Copy to Mac", systemImage: "doc.on.doc.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(MacHoverButtonStyle())
-            .disabled(vm.clipboardText.isEmpty)
-            .help("Copy this text to the Mac clipboard")
-
-            Button {
-                vm.pasteFromMac()
-                refreshMacPreview()
-            } label: {
-                Label("Paste from Mac", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(MacHoverButtonStyle())
-            .help("Replace the text with the Mac clipboard")
-
-            Button {
-                vm.clipboardText = ""
-                vm.clipboardStatus = nil
-                vm.clipboardError = nil
-            } label: {
-                Label("Clear", systemImage: "xmark.circle").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: .orange))
-            .disabled(vm.clipboardText.isEmpty)
-            .help("Clear the editor (the PC clipboard is not changed)")
-        }
+    private var footerNote: String {
+        if vm.isDemoMode { return "Pull and Push need your PC" }
+        return "Sent only when you ask\(vm.currentPC?.isSecure == true ? " · encrypted" : "")"
     }
 
     // MARK: Mac pasteboard preview
@@ -778,25 +635,25 @@ struct MacClipboardView: View {
             if let snapshot = macSnapshot {
                 Text(snapshot.preview.isEmpty ? " " : snapshot.preview)
                     .font(previewFont)
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(palette.text1)
                     .lineLimit(3)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if snapshot.hiddenLines > 0 {
                     Text(snapshot.hiddenLines == 1 ? "+1 more line" : "+\(snapshot.hiddenLines) more lines")
-                        .font(.caption2)
+                        .font(.orbitFootnote)
                         .foregroundStyle(.secondary)
                 }
             } else {
                 Text("The Mac clipboard does not contain text.")
-                    .font(.caption)
+                    .font(.orbitFootnote)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
+        .macGlass()
     }
 
     private func refreshMacPreview() {
@@ -824,19 +681,19 @@ struct MacClipboardView: View {
             actionTitle: "Pair or import a PC",
             action: { vm.showSettings(.pcs) }
         )
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        .macGlass(tint: theme.accent, elevated: true)
     }
 
     private var offlineState: some View {
         MacEmptyState(
             icon: "wifi.slash",
             title: "\(vm.selectedPCName) is offline",
-            message: vm.connectionError.map { "The shared clipboard needs a live connection. \($0)" } ?? "The shared clipboard needs a live connection to the Orbit Agent.",
+            message: vm.connectionError.map { "The shared clipboard needs a live connection. \($0)" } ?? "The shared clipboard needs a live connection to Orbit PC Companion.",
             tint: .orange,
             actionTitle: vm.isWaking ? "Waking…" : "Retry",
             action: { Task { await vm.refreshMetrics() } }
         )
-        .macGlass(cornerRadius: 22, tint: .orange)
+        .macGlass(tint: .orange)
     }
 }
 

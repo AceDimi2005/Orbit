@@ -13,9 +13,8 @@ struct MacDisplayView: View {
     private var isReady: Bool { vm.metrics.isOnline || vm.isDemoMode }
 
     var body: some View {
-        MacPage(maxWidth: 820) {
-            VStack(alignment: .leading, spacing: 24) {
-                if vm.isDemoMode { MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) } }
+        MacPage {
+            VStack(alignment: .leading, spacing: MacLayout.section) {
                 if vm.currentPC == nil && !vm.isDemoMode {
                     OrbitEmptyState(icon: "display", title: "Pair your PC", message: "Pair your PC to switch its displays from this Mac.",
                                     actionTitle: "Find my PC") { vm.showSettings(.pcs) }
@@ -52,20 +51,21 @@ struct MacHardwareView: View {
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        MacPage(maxWidth: 820) {
-            VStack(alignment: .leading, spacing: 20) {
-                if vm.isDemoMode { MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) } }
+        MacPage {
+            VStack(alignment: .leading, spacing: MacLayout.card) {
                 if let specs = vm.specs {
+                    MacBalancedGrid(minTileWidth: 300) {
+                        part("Processor", specs.cpu.name, specs.cpu.physicalCores.map { "\($0) cores · \(specs.cpu.logicalCores ?? $0) threads" }, icon: "cpu")
+                        part("Graphics", specs.gpus.first?.name, specs.gpus.first?.vramGB.map { "\(MacFormat.decimal($0, digits: 0)) GB of video memory" }, icon: "square.stack.3d.up")
+                        part("Memory", specs.memory.totalGB.map { "\(MacFormat.decimal($0, digits: 0)) GB" },
+                             join([specs.memory.modules.isEmpty ? nil : "\(specs.memory.modules.count) \(specs.memory.modules.count == 1 ? "module" : "modules")",
+                                   specs.memory.modules.first?.speedMHz.map { "\(Int($0)) MT/s" }]), icon: "memorychip")
+                        part("Storage", specs.disks.first?.name, specs.disks.count > 1 ? "and " + specs.disks.dropFirst().prefix(3).compactMap(\.name).joined(separator: ", ") : nil, icon: "internaldrive")
+                        part("Motherboard", specs.motherboard.model ?? specs.motherboard.manufacturer, specs.motherboard.model == nil ? nil : specs.motherboard.manufacturer, icon: "circle.grid.cross")
+                        if let cooler = specs.coolerName, !cooler.isEmpty { part("Cooling", cooler, nil, icon: "fanblades") }
+                    }
                     OrbitListGroup {
                         row("System", [specs.osName, specs.osVersion].compactMap { $0 }.joined(separator: " "), icon: "desktopcomputer", first: true)
-                        row("Processor", join([specs.cpu.name, specs.cpu.physicalCores.map { "\($0) cores, \(specs.cpu.logicalCores ?? $0) threads" }]), icon: "cpu")
-                        row("Graphics", join([specs.gpus.first?.name, specs.gpus.first?.vramGB.map { "\(MacFormat.decimal($0)) GB" }]), icon: "square.stack.3d.up")
-                        row("Memory", join([specs.memory.totalGB.map { "\(MacFormat.decimal($0, digits: 0)) GB" },
-                                            specs.memory.modules.first?.speedMHz.map { "\(Int($0)) MT/s" },
-                                            specs.memory.modules.isEmpty ? nil : "\(specs.memory.modules.count) modules"]), icon: "memorychip")
-                        row("Motherboard", join([specs.motherboard.manufacturer, specs.motherboard.model]), icon: "circle.grid.cross")
-                        row("Storage", specs.disks.compactMap(\.name).prefix(3).joined(separator: ", "), icon: "internaldrive")
-                        if let cooler = specs.coolerName, !cooler.isEmpty { row("Cooling", cooler, icon: "fanblades") }
                         if let agent = vm.metrics.agentVersion {
                             row("PC Companion", OrbitCompanionVersion.display(agent) ?? agent, icon: "app.badge")
                         }
@@ -96,6 +96,34 @@ struct MacHardwareView: View {
         return values.isEmpty ? nil : values.joined(separator: " · ")
     }
 
+    /// One component on its own card: what it is, its name, and the number that matters.
+    private func part(_ title: String, _ name: String?, _ detail: String?, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 13, weight: .medium)).frame(width: 18, height: 16).accessibilityHidden(true)
+                Text(title).font(.orbitSubhead.weight(.medium))
+            }
+            .foregroundStyle(palette.text2)
+            Spacer(minLength: 16)
+            Text(name.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
+                .font(.orbitTitle)
+                .foregroundStyle(palette.text1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Text(detail ?? " ")
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.top, 2)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 118, maxHeight: .infinity, alignment: .topLeading)
+        .orbitCard()
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
     private func row(_ title: String, _ value: String?, icon: String, first: Bool = false) -> some View {
         if !first { OrbitListDivider() }
@@ -122,24 +150,19 @@ struct MacHardwareView: View {
 
 // MARK: - Electricity
 
-/// Insights › Electricity: this month's estimate for the selected PC, its price, and a way into the summary.
+/// Insights › Electricity: this month's report for the selected PC (`MacElectricityReport`), or how to get one.
 struct MacElectricityView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        MacPage(maxWidth: 900) {
+        MacPage {
             VStack(alignment: .leading, spacing: 20) {
-                if vm.isDemoMode { MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) } }
                 if vm.currentPC == nil && !vm.isDemoMode {
                     OrbitEmptyState(icon: "bolt", title: "Pair your PC", message: "Pair your PC to see what it costs to run each month.",
                                     actionTitle: "Find my PC") { vm.showSettings(.pcs) }
                 } else {
-                    MacThisMonthCard()
-                    Text("Orbit PC Companion measures what the PC draws and prices it with your country's average electricity price, or the price you enter.")
-                        .font(.orbitFootnote)
-                        .foregroundStyle(palette.text2)
-                        .fixedSize(horizontal: false, vertical: true)
+                    MacElectricityReport()
                 }
             }
         }

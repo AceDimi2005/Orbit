@@ -687,7 +687,7 @@ final class OrbitMacViewModel: ObservableObject {
             specs = result
         } catch {
             guard version == generation else { return }
-            specsError = "Could not read specifications. Check that the Orbit Agent is up to date."
+            specsError = "Could not read specifications. Check that Orbit PC Companion is up to date."
         }
     }
 

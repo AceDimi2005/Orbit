@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 // Electricity cost and the monthly summary on the Mac: a compact "This Month" card in Sessions (which is
@@ -153,15 +154,17 @@ final class MacThisMonthModel: ObservableObject {
     }
 }
 
-// MARK: - This Month card
+// MARK: - Electricity page
 
-struct MacThisMonthCard: View {
+/// Insights › Electricity: what the month cost with a bar per day, the figures behind it, and where the energy went
+/// (by game and by part of the PC). All of it is the PC's own report (`GET /api/energy/summary`).
+struct MacElectricityReport: View {
     @EnvironmentObject var vm: OrbitMacViewModel
-    @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @StateObject private var model = MacThisMonthModel()
-    @State private var showsSummary = false
-    /// The price the editor opened with (kept while the card reads the PC again behind it).
+    /// The price the editor opened with (kept while the page reads the PC again behind it).
     @State private var editingPrice: OrbitEnergyPrice?
+    @State private var hoveredDate: Date?
 
     private var pcName: String { vm.selectedPCName }
     /// The PC's price, from this month's report (the same object as `GET /api/energy/price`).
@@ -169,41 +172,30 @@ struct MacThisMonthCard: View {
     private var canSetPrice: Bool { model.phase == .ready && model.hasEnergyFeature && price != nil && (vm.isDemoMode || vm.metrics.isOnline) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            MacIconBadge(systemName: "calendar", tint: .orange, size: 44)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 8) {
-                    Text("This Month")
-                        .font(.system(.title3, weight: .bold))
-                    if let month = (model.energy?.monthID ?? model.summary?.monthID) {
-                        Text(month.title()).font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: MacLayout.section) {
+            if let energy = model.energy {
+                VStack(alignment: .leading, spacing: MacLayout.card) {
+                    monthPanel(energy)
+                    facts(energy)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: MacLayout.section) {
+                        games(energy).frame(minWidth: 340, maxWidth: .infinity)
+                        if energy.breakdown != nil { parts(energy).frame(minWidth: 340, maxWidth: .infinity) }
                     }
-                    if model.energy != nil { MacStatusPill(text: "Estimate", tint: .yellow, icon: "info.circle.fill") }
+                    VStack(alignment: .leading, spacing: MacLayout.section) {
+                        games(energy)
+                        if energy.breakdown != nil { parts(energy) }
+                    }
                 }
-                details
+                Text("Estimated from the CPU and GPU power \(pcName) reports, plus the rest of the PC and the power supply's losses. Monitors, other devices and standby are not counted, so your bill is higher.")
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                emptyState
             }
-            Spacer(minLength: 8)
-            if model.phase == .loading { ProgressView().controlSize(.small) }
-            if canSetPrice {
-                Button {
-                    editingPrice = price
-                } label: {
-                    Label(price?.hasPrice == true ? "Price…" : "Set Price…", systemImage: "pencil")
-                }
-                .buttonStyle(MacHoverButtonStyle(tint: .yellow))
-                .help(price?.hasPrice == true ? "Change the electricity price Orbit uses for \(pcName)" : "Enter your electricity price to see what \(pcName) costs to run")
-            }
-            Button {
-                showsSummary = true
-            } label: {
-                Label("Monthly summary", systemImage: "calendar")
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: .orange, prominent: model.hasSummaryFeature))
-            .disabled(!model.hasSummaryFeature)
-            .help(model.hasSummaryFeature ? "Your month in games: top games, records, temperatures and energy" : "Needs a newer Orbit PC Companion on the PC")
         }
-        .padding(18)
-        .macGlass(cornerRadius: 22, tint: .orange)
         .task(id: "\(vm.selectedPCID)|\(vm.metrics.isOnline)|\(vm.isDemoMode)") {
             // Another PC, or the PC came back (perhaps with a newer agent): read its features again.
             model.forgetFeatures()
@@ -211,11 +203,6 @@ struct MacThisMonthCard: View {
                 await model.load(vm)
                 do { try await Task.sleep(for: model.retryDelay) } catch { break }
             }
-        }
-        .sheet(isPresented: $showsSummary) {
-            MacMonthlySummarySheet(initial: model.summary)
-                .environmentObject(vm)
-                .macAppearance()
         }
         .sheet(isPresented: Binding(get: { editingPrice != nil }, set: { if !$0 { editingPrice = nil } })) {
             if let editingPrice {
@@ -229,46 +216,178 @@ struct MacThisMonthCard: View {
         }
     }
 
+    // MARK: States without a report
+
     @ViewBuilder
-    private var details: some View {
+    private var emptyState: some View {
         switch model.phase {
-        case .ready:
-            // The top game's name can be long: drop chips rather than overflow a narrow window.
-            ViewThatFits(in: .horizontal) {
-                chips(showsTopGame: true, showsEnergy: true)
-                chips(showsTopGame: false, showsEnergy: true)
-                chips(showsTopGame: false, showsEnergy: false)
-            }
-        case .olderAgent:
-            Text("Update Orbit PC Companion on \(pcName) to see electricity cost and monthly summaries.")
-                .font(.caption).foregroundStyle(.secondary)
-        case .offline:
-            Text("Connect to \(pcName) to see what this month cost and what you played.")
-                .font(.caption).foregroundStyle(.secondary)
-        case .failed(let message):
-            Text(message).font(.caption).foregroundStyle(.orange).lineLimit(2)
         case .idle, .loading:
-            Text("Reading this month from \(pcName)…").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Reading this month from \(pcName)…").font(.orbitSubhead).foregroundStyle(palette.text2)
+            }
+        case .olderAgent, .ready:
+            OrbitEmptyState(icon: "bolt", title: "Update Orbit PC Companion", message: "A newer version on \(pcName) measures what the PC draws and what it costs.")
+        case .offline:
+            OrbitEmptyState(icon: "bolt", title: "\(pcName) is offline", message: "Connect to it to see what this month cost.")
+        case .failed(let message):
+            OrbitEmptyState(icon: "exclamationmark.triangle", title: "Couldn't read this month", message: message, actionTitle: "Try again") { Task { await model.load(vm) } }
         }
     }
 
-    private func chips(showsTopGame: Bool, showsEnergy: Bool) -> some View {
-        HStack(spacing: 8) {
-            if let energy = model.energy {
-                if energy.cost != nil, energy.currency != nil {
-                    MacStatChip(label: "Cost", value: OrbitEnergyFormat.cost(energy.cost, currency: energy.currency, kWh: energy.kWh,
-                                                                             pricePerKWh: energy.price?.pricePerKWh),
-                                icon: "bolt.fill", tint: .yellow)
-                } else {
-                    MacStatChip(label: "Cost", value: "No price yet", icon: "bolt.fill", tint: .yellow)
-                        .help("Orbit has no electricity price for this PC's country. Click Set Price… to enter the one on your bill.")
+    // MARK: The month
+
+    private func cost(_ amount: Double?, kWh: Double, in energy: OrbitEnergyMonth) -> String? {
+        guard amount != nil, energy.currency != nil else { return nil }
+        return OrbitEnergyFormat.cost(amount, currency: energy.currency, kWh: kWh, pricePerKWh: energy.price?.pricePerKWh)
+    }
+
+    private func amount(_ kWh: Double, _ amount: Double?, in energy: OrbitEnergyMonth) -> String {
+        [OrbitEnergyFormat.energy(kWh), cost(amount, kWh: kWh, in: energy)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func monthPanel(_ energy: OrbitEnergyMonth) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(energy.monthID?.title() ?? energy.month) · estimate")
+                        .font(.orbitSubhead.weight(.medium))
+                        .foregroundStyle(palette.text2)
+                    Text(cost(energy.cost, kWh: energy.kWh, in: energy) ?? OrbitEnergyFormat.energy(energy.kWh))
+                        .orbitNumberFont(.hero)
+                        .foregroundStyle(palette.text1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .contentTransition(.numericText())
+                    Text(headline(energy))
+                        .font(.orbitSubhead)
+                        .foregroundStyle(palette.text2)
                 }
-                if showsEnergy { MacStatChip(label: "Energy", value: OrbitEnergyFormat.energy(energy.kWh), icon: "powerplug.fill") }
+                Spacer(minLength: 8)
+                if canSetPrice {
+                    Button(price?.hasPrice == true ? "Change price…" : "Set price…") { editingPrice = price }
+                        .buttonStyle(MacHoverButtonStyle())
+                        .help(price?.hasPrice == true ? "Change the electricity price Orbit uses for \(pcName)" : "Enter your electricity price to see what \(pcName) costs to run")
+                }
             }
-            if let summary = model.summary {
-                MacStatChip(label: "Played", value: OrbitEnergyFormat.duration(summary.playSeconds), icon: "gamecontroller.fill", tint: .orange)
-                if showsTopGame, let top = summary.topGame {
-                    MacStatChip(label: "Top game", value: top.name, icon: "crown.fill", tint: .orange)
+            chart(energy)
+        }
+        .padding(20)
+        .orbitCard(radius: 20)
+    }
+
+    private func headline(_ energy: OrbitEnergyMonth) -> String {
+        var parts: [String] = []
+        if energy.cost != nil, energy.currency != nil { parts.append(OrbitEnergyFormat.energy(energy.kWh)) }
+        if let hours = energy.trackedHours, hours > 0 { parts.append("\(OrbitEnergyFormat.hours(hours)) of use") }
+        return parts.isEmpty ? "No use recorded yet" : parts.joined(separator: " · ")
+    }
+
+    private func chart(_ energy: OrbitEnergyMonth) -> some View {
+        let hasCost = energy.cost != nil && energy.currency != nil
+        let days = energy.days.compactMap { day in OrbitEnergyFormat.date(fromDay: day.day).map { (day: day, date: $0, value: hasCost ? day.cost ?? 0 : day.kWh) } }
+        let hovered = hoveredDate.flatMap { date in days.last { $0.date <= date } }
+        let first = days.first?.date ?? Date(), last = days.last?.date ?? Date()
+        return Chart {
+            ForEach(days, id: \.day.id) { item in
+                BarMark(x: .value("Day", item.date, unit: .day), y: .value(hasCost ? "Cost" : "Energy", item.value), width: .ratio(0.62))
+                    .foregroundStyle(palette.accent.opacity(hovered == nil || hovered?.day.id == item.day.id ? 1 : 0.35))
+                    .cornerRadius(3)
+                    .accessibilityLabel(OrbitEnergyFormat.longDay(item.day.day))
+                    .accessibilityValue(amount(item.day.kWh, item.day.cost, in: energy))
+            }
+            if let hovered {
+                RuleMark(x: .value("Selected day", hovered.date, unit: .day))
+                    .foregroundStyle(.clear)
+                    .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(OrbitEnergyFormat.longDay(hovered.day.day)).font(.orbitFootnote).foregroundStyle(palette.text2)
+                            Text(amount(hovered.day.kWh, hovered.day.cost, in: energy)).font(.orbitSubheadStrong.monospacedDigit()).foregroundStyle(palette.text1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(palette.surface3, in: RoundedRectangle(cornerRadius: OrbitRadius.control, style: .continuous))
+                    }
+            }
+        }
+        // The whole month, so the 2nd's two bars are as wide as the 30th's thirty.
+        .chartXScale(domain: energy.chartDomain() ?? first.addingTimeInterval(-43_200)...last.addingTimeInterval(43_200))
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 7)) { _ in
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(palette.text3)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine().foregroundStyle(palette.separator)
+                AxisValueLabel().foregroundStyle(palette.text3)
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let point):
+                            guard let plot = proxy.plotFrame else { return }
+                            hoveredDate = proxy.value(atX: point.x - geometry[plot].origin.x)
+                        case .ended: hoveredDate = nil
+                        }
+                    }
+            }
+        }
+        .frame(height: 190)
+        .accessibilityLabel("Daily \(hasCost ? "cost" : "energy") for \(energy.monthID?.title() ?? energy.month)")
+    }
+
+    // MARK: Figures
+
+    private func facts(_ energy: OrbitEnergyMonth) -> some View {
+        MacBalancedGrid(minTileWidth: 180) {
+            if let today = energy.today {
+                MacFactTile(title: "Today", value: cost(today.cost, kWh: today.kWh, in: energy) ?? OrbitEnergyFormat.energy(today.kWh),
+                            caption: cost(today.cost, kWh: today.kWh, in: energy) == nil ? nil : OrbitEnergyFormat.energy(today.kWh))
+            }
+            if let average = energy.averageDailyKWh, energy.days.count > 1 {
+                MacFactTile(title: "Average day", value: OrbitEnergyFormat.energy(average), caption: "over \(energy.days.count) days")
+            }
+            if energy.gamingHours > 0 {
+                MacFactTile(title: "Gaming", value: OrbitEnergyFormat.hours(energy.gamingHours),
+                            caption: "\(energy.games.count) \(energy.games.count == 1 ? "game" : "games")")
+            }
+            if let price, let unit = price.pricePerKWh, let currency = price.currency {
+                MacFactTile(title: "Price per kWh", value: OrbitEnergyFormat.unitPrice(unit, currency: currency),
+                            caption: price.isOverride ? "Your own price" : "Published average")
+            }
+        }
+    }
+
+    // MARK: Where it went
+
+    private func games(_ energy: OrbitEnergyMonth) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OrbitSectionHeader("By game", topPadding: 0)
+            OrbitListGroup {
+                ForEach(energy.games.prefix(6)) { game in
+                    MacShareRow(title: game.name, detail: OrbitEnergyFormat.hours(game.hours), value: amount(game.kWh, game.cost, in: energy),
+                                share: energy.kWh > 0 ? game.kWh / energy.kWh : 0)
+                }
+                MacShareRow(title: "Everything else", detail: "Desktop, videos, idle", value: amount(energy.otherKWh, energy.otherCost, in: energy),
+                            share: energy.kWh > 0 ? energy.otherKWh / energy.kWh : 0, isRest: true)
+            }
+        }
+    }
+
+    private func parts(_ energy: OrbitEnergyMonth) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OrbitSectionHeader("By part", topPadding: 0)
+            if let breakdown = energy.breakdown {
+                let total = max(breakdown.total, 0.0001)
+                OrbitListGroup {
+                    MacShareRow(title: "Graphics", detail: "Measured", value: OrbitEnergyFormat.energy(breakdown.gpuKWh), share: breakdown.gpuKWh / total)
+                    MacShareRow(title: "Processor", detail: "Measured", value: OrbitEnergyFormat.energy(breakdown.cpuKWh), share: breakdown.cpuKWh / total)
+                    MacShareRow(title: "Rest of the PC", detail: "Estimated", value: OrbitEnergyFormat.energy(breakdown.baseKWh), share: breakdown.baseKWh / total, isRest: true)
+                    MacShareRow(title: "Power supply losses", detail: "Estimated", value: OrbitEnergyFormat.energy(breakdown.lossKWh), share: breakdown.lossKWh / total, isRest: true)
                 }
             }
         }
@@ -330,20 +449,20 @@ struct MacEnergyPriceSheet: View {
             HStack(spacing: 12) {
                 MacIconBadge(systemName: "bolt.fill", tint: .yellow, size: 36, filled: true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Electricity Price").font(.title2.weight(.bold))
-                    Text(vm.isDemoMode ? "Demo mode · sample PC" : pcName).font(.caption).foregroundStyle(.secondary)
+                    Text("Electricity Price").font(.orbitTitle)
+                    Text(vm.isDemoMode ? "Demo mode · sample PC" : pcName).font(.orbitFootnote).foregroundStyle(.secondary)
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
                 if let current = OrbitEnergyFormat.pricePerKWh(price) {
-                    Text("Now: \(current)").font(.callout.weight(.semibold))
+                    Text("Now: \(current)").font(.orbitSubheadStrong)
                 }
                 Text(OrbitEnergyFormat.sourceExplanation(price))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.orbitFootnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Your price per kWh").font(.headline)
+                Text("Your price per kWh").font(.orbitHeadline)
                 HStack(spacing: 10) {
                     TextField("Price", text: $text)
                         .textFieldStyle(.roundedBorder)
@@ -367,11 +486,11 @@ struct MacEnergyPriceSheet: View {
                 }
                 if let preview {
                     Text(preview.text)
-                        .font(.caption.weight(.semibold))
+                        .font(.orbitFootnote.weight(.semibold))
                         .foregroundStyle(preview.isProblem ? Color.orange : Color.secondary)
                 }
                 Text("Use the price on your electricity bill, with taxes and fees included. The new price counts from now on: days already recorded keep their price, unless you pick another currency, which shows the whole history at this price.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.orbitFootnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if price.isOverride, let detected = price.detectedPrice, let value = detected.pricePerKWh, let detectedCurrency = detected.currency {
@@ -384,12 +503,12 @@ struct MacEnergyPriceSheet: View {
                     .buttonStyle(MacHoverButtonStyle(tint: .green))
                     .disabled(isSaving)
                     Text("\(OrbitEnergyFormat.unitPrice(value, currency: detectedCurrency)) per kWh · \(detected.source ?? "Published average")")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.orbitFootnote).foregroundStyle(.secondary)
                 }
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.circle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.orbitFootnote).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -442,6 +561,7 @@ struct MacEnergyPriceSheet: View {
 struct MacMonthlySummarySheet: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @Environment(\.dismiss) private var dismiss
     let initial: OrbitMonthSummary?
     /// Shown as the Insights › Monthly summary page: no Done button, the page's own size.
@@ -455,16 +575,22 @@ struct MacMonthlySummarySheet: View {
     private var months: [OrbitMonthID] { OrbitMonthID.pickerMonths(available: summary?.available ?? [], including: summary?.monthID) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().opacity(0.4)
-            ScrollView {
-                content
-                    .padding(22)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+        Group {
+            if embedded {
+                MacPage {
+                    VStack(alignment: .leading, spacing: MacLayout.card) {
+                        if months.count > 1 || picture != nil { header }
+                        content
+                    }
+                }
+            } else {
+                VStack(spacing: 0) {
+                    header.padding(.horizontal, 22).padding(.vertical, 16)
+                    ScrollView { content.padding(.horizontal, 22).padding(.bottom, 22).frame(maxWidth: .infinity, alignment: .topLeading) }
+                }
+                .frame(minWidth: 780, idealWidth: 880, minHeight: 600, idealHeight: 720)
             }
         }
-        .frame(minWidth: embedded ? nil : 780, idealWidth: embedded ? nil : 880, minHeight: embedded ? nil : 600, idealHeight: embedded ? nil : 720)
         .background(MacAmbientBackground(isOnline: true))
         .task {
             guard !loadedInitial else { return }
@@ -487,19 +613,30 @@ struct MacMonthlySummarySheet: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Monthly summary").font(.orbitTitle)
-                Text(vm.isDemoMode ? "Demo mode · sample months" : vm.selectedPCName).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if isLoading { ProgressView().controlSize(.small) }
-            if months.count > 1 {
-                Picker("Month", selection: Binding(get: { summary?.monthID ?? months.first! }, set: { month in Task { await load(month) } })) {
-                    ForEach(months) { Text($0.title()).tag($0) }
+            if !embedded {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Monthly summary").font(.orbitTitle)
+                    Text(vm.isDemoMode ? "Demo mode · sample months" : vm.selectedPCName).font(.orbitFootnote).foregroundStyle(.secondary)
                 }
-                .pickerStyle(.menu)
-                .frame(width: 180)
+                Spacer()
+                if isLoading { ProgressView().controlSize(.small) }
+            }
+            if months.count > 1 {
+                Menu {
+                    Picker("Month", selection: Binding(get: { summary?.monthID ?? months.first! }, set: { month in Task { await load(month) } })) {
+                        ForEach(months) { Text($0.title()).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    MacMenuLabel((summary?.monthID ?? months.first!).title())
+                }
+                .macCapsuleMenu()
                 .disabled(isLoading)
+                .accessibilityLabel("Month")
+            }
+            if embedded {
+                if isLoading { ProgressView().controlSize(.small) }
+                Spacer(minLength: 8)
             }
             if let picture, let summary, summary.hasPlay {
                 ShareLink(item: picture, preview: SharePreview("\(summary.monthID?.title() ?? summary.month) in games", image: picture.preview)) {
@@ -514,8 +651,6 @@ struct MacMonthlySummarySheet: View {
                     .buttonStyle(MacHoverButtonStyle(tint: .white))
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
     }
 
     private func load(_ month: OrbitMonthID?) async {
@@ -553,7 +688,7 @@ struct MacMonthlySummarySheet: View {
                                 // The month picker is in the header only when there is another month to pick.
                                 : "Orbit PC Companion counts play time while a game runs." + (months.count > 1 ? " Pick another month above." : " Come back after a gaming session."),
                               tint: .orange)
-                    .macGlass(cornerRadius: 22, tint: .orange)
+                    .macGlass(tint: .orange)
             }
         } else if isLoading {
             ProgressView("Putting the month together…").frame(maxWidth: .infinity).padding(.vertical, 80)
@@ -561,75 +696,97 @@ struct MacMonthlySummarySheet: View {
     }
 
     private func filled(_ summary: OrbitMonthSummary) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: MacLayout.card) {
             hero(summary)
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: MacLayout.card) {
                 if let top = summary.topGame { topGameCard(top, summary: summary) }
                 recordsCard(summary)
             }
+            .fixedSize(horizontal: false, vertical: true)
             gamesTable(summary)
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: MacLayout.card) {
                 if summary.peakCPUTemp != nil || summary.peakGPUTemp != nil { temperaturesCard(summary) }
                 if let energy = summary.energy, energy.kWh > 0 { energyCard(energy, summary: summary) }
                 if let previous = summary.previous { versusCard(summary, previous: previous) }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func card<Content: View>(_ title: String, icon: String, tint: Color, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            MacSectionHeader(title, icon: icon, tint: tint)
+            Text(title)
+                .font(.orbitSubhead.weight(.medium))
+                .foregroundStyle(palette.text2)
+                .accessibilityAddTraits(.isHeader)
             content()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .macGlass(cornerRadius: 20, tint: tint)
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .macGlass()
     }
 
+    /// The month's play time large, the counts beside it, over the top game's colours.
     private func hero(_ summary: OrbitMonthSummary) -> some View {
-        HStack(alignment: .center, spacing: 22) {
+        HStack(alignment: .bottom, spacing: 32) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(summary.monthID?.title() ?? summary.month)
-                    .font(.orbitSubheadStrong).foregroundStyle(.secondary)
+                Text("Played in \(summary.monthID?.title() ?? summary.month)")
+                    .font(.orbitSubhead.weight(.medium))
+                    .foregroundStyle(palette.text2)
                 Text(OrbitEnergyFormat.duration(summary.playSeconds))
-                    .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color.primary)
+                    .orbitNumberFont(.hero)
+                    .foregroundStyle(palette.text1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .accessibilityLabel(OrbitEnergyFormat.spokenDuration(summary.playSeconds))
-                Text("of play").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             }
-            Spacer()
-            HStack(spacing: 10) {
-                heroStat("\(summary.daysPlayed)", "days played", icon: "calendar.badge.checkmark")
-                heroStat("\(summary.sessions)", summary.sessions == 1 ? "session" : "sessions", icon: "play.circle.fill")
-                heroStat("\(summary.games.count)", summary.games.count == 1 ? "game" : "games", icon: "gamecontroller.fill")
+            Spacer(minLength: 8)
+            heroStat("\(summary.daysPlayed)", summary.daysPlayed == 1 ? "day" : "days")
+            heroStat("\(summary.sessions)", summary.sessions == 1 ? "session" : "sessions")
+            heroStat("\(summary.games.count)", summary.games.count == 1 ? "game" : "games")
+        }
+        .padding(24)
+        .background {
+            let hue = MacDemoCoverArt.hue(for: summary.topGame?.name ?? summary.month)
+            ZStack {
+                palette.surface1
+                LinearGradient(colors: [Color(hue: hue, saturation: 0.55, brightness: 0.45).opacity(0.55), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
             }
         }
-        .padding(20)
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
     }
 
-    private func heroStat(_ value: String, _ label: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value).font(.system(.title2, design: .rounded).weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+    private func heroStat(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).orbitNumberFont(.stat).foregroundStyle(palette.text1).lineLimit(1)
+            Text(label).font(.orbitSubhead).foregroundStyle(palette.text2)
         }
-        .padding(12)
-        .frame(minWidth: 110, alignment: .leading)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A small number under its name.
+    private func fact(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.orbitFootnote).foregroundStyle(palette.text2)
+            Text(value).orbitNumberFont(.inline).foregroundStyle(palette.text1).lineLimit(1)
+        }
+        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 
     private func topGameCard(_ top: OrbitMonthSummary.Game, summary: OrbitMonthSummary) -> some View {
         card("Top game", icon: "crown.fill", tint: .orange) {
-            Text(top.name).font(.title2.weight(.heavy)).lineLimit(2)
-            Text("\(OrbitEnergyFormat.duration(top.playSeconds))\(summary.topGameShare.map { " · \(OrbitEnergyFormat.percent($0)) of your play time" } ?? "")")
-                .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                MacStatChip(label: "Days", value: "\(top.daysPlayed)", icon: "calendar")
-                if top.averageFPS != nil { MacStatChip(label: "Avg", value: OrbitEnergyFormat.fps(top.averageFPS), icon: "speedometer") }
-                if top.peakGPUTemp != nil { MacStatChip(label: "GPU peak", value: OrbitEnergyFormat.temperature(top.peakGPUTemp), icon: "thermometer.high", tint: .red) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(top.name).font(.orbitTitle).foregroundStyle(palette.text1).lineLimit(2)
+                Text("\(OrbitEnergyFormat.duration(top.playSeconds))\(summary.topGameShare.map { " · \(OrbitEnergyFormat.percent($0)) of your play time" } ?? "")")
+                    .font(.orbitSubhead).foregroundStyle(palette.text2)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 24) {
+                fact("Days", "\(top.daysPlayed)")
+                if top.averageFPS != nil { fact("Average", OrbitEnergyFormat.fps(top.averageFPS)) }
+                if top.peakGPUTemp != nil { fact("GPU peak", OrbitEnergyFormat.temperature(top.peakGPUTemp)) }
             }
         }
     }
@@ -638,20 +795,20 @@ struct MacMonthlySummarySheet: View {
         card("Records", icon: "trophy.fill", tint: .mint) {
             if let longest = summary.longestSession {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Longest session").font(.caption).foregroundStyle(.secondary)
-                    Text(OrbitEnergyFormat.duration(longest.seconds)).font(.title3.weight(.bold))
-                    Text("\(longest.name) · \(OrbitEnergyFormat.longDay(longest.date))").font(.caption).foregroundStyle(.secondary)
+                    Text("Longest session").font(.orbitFootnote).foregroundStyle(palette.text2)
+                    Text(OrbitEnergyFormat.duration(longest.seconds)).orbitNumberFont(.inline).foregroundStyle(palette.text1)
+                    Text("\(longest.name) · \(OrbitEnergyFormat.longDay(longest.date))").font(.orbitFootnote).foregroundStyle(.secondary)
                 }
             }
             if let busiest = summary.busiestDay {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Busiest day").font(.caption).foregroundStyle(.secondary)
-                    Text(OrbitEnergyFormat.longDay(busiest.day)).font(.title3.weight(.bold))
-                    Text("\(OrbitEnergyFormat.duration(busiest.playSeconds)) of play").font(.caption).foregroundStyle(.secondary)
+                    Text("Busiest day").font(.orbitFootnote).foregroundStyle(palette.text2)
+                    Text(OrbitEnergyFormat.longDay(busiest.day)).orbitNumberFont(.inline).foregroundStyle(palette.text1)
+                    Text("\(OrbitEnergyFormat.duration(busiest.playSeconds)) of play").font(.orbitFootnote).foregroundStyle(.secondary)
                 }
             }
             if summary.longestSession == nil && summary.busiestDay == nil {
-                Text("No session lasted a minute yet.").font(.caption).foregroundStyle(.secondary)
+                Text("No session lasted a minute yet.").font(.orbitFootnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -659,9 +816,10 @@ struct MacMonthlySummarySheet: View {
     private func gamesTable(_ summary: OrbitMonthSummary) -> some View {
         let hasCost = summary.energy?.currency != nil && summary.games.contains { $0.cost != nil }
         return card("Every game", icon: "list.number", tint: .pink) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
                 GridRow {
-                    Text("Game")
+                    // The name takes the free space, so the numbers end at the card's right edge.
+                    Text("Game").frame(maxWidth: .infinity, alignment: .leading)
                     Text("Play time").gridColumnAlignment(.trailing)
                     Text("Days").gridColumnAlignment(.trailing)
                     Text("Avg FPS").gridColumnAlignment(.trailing)
@@ -669,12 +827,12 @@ struct MacMonthlySummarySheet: View {
                     Text("Energy").gridColumnAlignment(.trailing)
                     if hasCost { Text("Cost").gridColumnAlignment(.trailing) }
                 }
-                .font(.caption.weight(.bold))
+                .font(.orbitFootnote.weight(.semibold))
                 .foregroundStyle(.secondary)
-                Divider().opacity(0.4)
+                Rectangle().fill(palette.separator).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                 ForEach(summary.games) { game in
                     GridRow {
-                        Text(game.name).fontWeight(.semibold).lineLimit(1)
+                        Text(game.name).fontWeight(.medium).foregroundStyle(palette.text1).lineLimit(1)
                         Text(OrbitEnergyFormat.duration(game.playSeconds))
                         Text("\(game.daysPlayed)")
                         Text(game.averageFPS.map { "\(Int($0.rounded()))" } ?? "—")
@@ -682,7 +840,8 @@ struct MacMonthlySummarySheet: View {
                         Text(OrbitEnergyFormat.energy(game.kWh))
                         if hasCost { Text(OrbitEnergyFormat.cost(game.cost, currency: summary.energy?.currency, kWh: game.kWh, pricePerKWh: summary.averagePricePerKWh)) }
                     }
-                    .font(.callout.monospacedDigit())
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(palette.text2)
                 }
             }
         }
@@ -690,13 +849,13 @@ struct MacMonthlySummarySheet: View {
 
     private func temperaturesCard(_ summary: OrbitMonthSummary) -> some View {
         card("Temperatures", icon: "thermometer.medium", tint: .red) {
-            HStack(spacing: 8) {
-                if summary.peakCPUTemp != nil { MacStatChip(label: "CPU peak", value: OrbitEnergyFormat.temperature(summary.peakCPUTemp), icon: "cpu", tint: .red) }
-                if summary.peakGPUTemp != nil { MacStatChip(label: "GPU peak", value: OrbitEnergyFormat.temperature(summary.peakGPUTemp), icon: "thermometer.high", tint: .red) }
+            HStack(spacing: 24) {
+                if summary.peakCPUTemp != nil { fact("CPU peak", OrbitEnergyFormat.temperature(summary.peakCPUTemp)) }
+                if summary.peakGPUTemp != nil { fact("GPU peak", OrbitEnergyFormat.temperature(summary.peakGPUTemp)) }
             }
             if let hottest = summary.hottestGame, let peak = hottest.peakGPUTemp {
                 Text("\(hottest.name) pushed the GPU the hardest, up to \(OrbitEnergyFormat.temperature(peak)).")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.orbitFootnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -704,14 +863,14 @@ struct MacMonthlySummarySheet: View {
 
     private func energyCard(_ energy: OrbitMonthSummary.Energy, summary: OrbitMonthSummary) -> some View {
         card("Energy (estimate)", icon: "bolt.fill", tint: .yellow) {
-            Text(OrbitEnergyFormat.energy(energy.kWh)).font(.title3.weight(.bold))
+            Text(OrbitEnergyFormat.energy(energy.kWh)).orbitNumberFont(.stat).foregroundStyle(palette.text1)
             if energy.cost != nil, energy.currency != nil {
                 Text("\(OrbitEnergyFormat.approximateCost(energy.cost, currency: energy.currency, kWh: energy.kWh, pricePerKWh: summary.averagePricePerKWh)) of electricity")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.orbitFootnote).foregroundStyle(.secondary)
             }
             if let gaming = energy.gamingKWh, energy.kWh > 0 {
                 Text("\(OrbitEnergyFormat.energy(gaming)) while gaming (\(OrbitEnergyFormat.percent(min(1, gaming / energy.kWh))))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.orbitFootnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -720,11 +879,11 @@ struct MacMonthlySummarySheet: View {
         let name = OrbitMonthID(previous.month)?.name() ?? "last month"
         return card("Versus \(name)", icon: "arrow.left.arrow.right", tint: .purple) {
             if let headline = summary.versusHeadline(previousName: name) {
-                Text(headline).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(headline).font(.orbitHeadline).fixedSize(horizontal: false, vertical: true)
             }
-            Text("\(OrbitEnergyFormat.duration(previous.playSeconds)) of play in \(name)").font(.caption).foregroundStyle(.secondary)
+            Text("\(OrbitEnergyFormat.duration(previous.playSeconds)) of play in \(name)").font(.orbitFootnote).foregroundStyle(.secondary)
             if let change = summary.energyChange {
-                Text("Energy: \(change.percentText())").font(.caption).foregroundStyle(.secondary)
+                Text("Energy: \(change.percentText())").font(.orbitFootnote).foregroundStyle(.secondary)
             }
         }
     }

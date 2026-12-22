@@ -41,7 +41,7 @@ struct MacSecondScreenCard: View {
                 MacIconBadge(systemName: "rectangle.on.rectangle", tint: leftOn ? .orange : .blue, size: 38, filled: session.isStreaming || leftOn)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text("Second Screen").font(.subheadline.weight(.semibold))
+                        Text("Second Screen").font(.body.weight(.medium))
                         MacLabsBadge()
                         if session.isStreaming {
                             MacStatusPill(text: "On", tint: .mint, pulsing: true)
@@ -52,7 +52,7 @@ struct MacSecondScreenCard: View {
                         }
                     }
                     Text("Use this Mac as an extra display for \(pcName): Windows gets a new monitor next to its own, shown here in full screen.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 Button(action: onOpen) { Label("Set Up…", systemImage: "rectangle.on.rectangle") }
@@ -62,17 +62,17 @@ struct MacSecondScreenCard: View {
             if stoppingHere {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Turning off the second screen on \(session.sessionPCName)…").font(.caption).foregroundStyle(.secondary)
+                    Text("Turning off the second screen on \(session.sessionPCName)…").font(.orbitFootnote).foregroundStyle(.secondary)
                 }
             } else if leftOn {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Still on for \(pcName)").font(.caption.weight(.semibold))
+                        Text("Still on for \(pcName)").font(.orbitFootnote.weight(.semibold))
                         Text("Until it's turned off, streams from \(pcName) show its extra virtual display, not the main monitor.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if let problem = session.problem, session.sessionPCID == nil || session.sessionPCID == pcID {
-                            Text("\(problem.title): \(problem.message)").font(.caption).foregroundStyle(.orange)
+                            Text("\(problem.title): \(problem.message)").font(.orbitFootnote).foregroundStyle(.orange)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
                     }
@@ -87,7 +87,7 @@ struct MacSecondScreenCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18, tint: leftOn ? .orange : .blue)
+        .macGlass(tint: leftOn ? .orange : .blue)
         .task(id: context.identity) { await session.checkIfLeftOn(context: context) }
     }
 }
@@ -201,7 +201,7 @@ struct MacSecondScreenSheet: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Second Screen").font(.title3.weight(.bold))
+            Text("Second Screen").font(.orbitSection)
             MacLabsBadge()
             Spacer()
             if session.isRefreshing { ProgressView().controlSize(.small) }
@@ -239,16 +239,16 @@ struct MacSecondScreenSheet: View {
             MacIconBadge(systemName: "rectangle.on.rectangle", tint: .blue, size: 46, filled: isActiveOnPC)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
-                    Text("This Mac as a display for \(pcName)").font(.headline).lineLimit(1)
+                    Text("This Mac as a display for \(pcName)").font(.orbitHeadline).lineLimit(1)
                     MacStatusPill(text: statusText.text, tint: statusText.tint, pulsing: session.isBusy || session.isStreaming)
                 }
                 Text("Windows sees a new monitor next to its own. Orbit streams it here in full screen, with the mouse and keyboard captured as in any stream.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(16)
-        .macGlass(cornerRadius: 18, tint: .blue, elevated: true)
+        .macGlass(tint: .blue, elevated: true)
     }
 
     @ViewBuilder
@@ -267,9 +267,9 @@ struct MacSecondScreenSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 MacIconBadge(systemName: "textformat.size", tint: .cyan, size: 30)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Text too small?").font(.subheadline.weight(.semibold))
+                    Text("Text too small?").font(.body.weight(.medium))
                     Text(OrbitSecondScreenScaleTip.message(device: "this Mac"))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 Button("Got It") { scaleTipDismissed = true }
@@ -277,7 +277,7 @@ struct MacSecondScreenSheet: View {
             }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .macGlass(cornerRadius: 16, tint: .cyan)
+            .macGlass(tint: .cyan)
             .accessibilityElement(children: .contain)
         }
     }
@@ -305,11 +305,11 @@ struct MacSecondScreenSheet: View {
         case .unknown, .checking:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Checking \(pcName)…").font(.callout).foregroundStyle(.secondary)
+                Text("Checking \(pcName)…").font(.orbitSubhead).foregroundStyle(.secondary)
             }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .macGlass(cornerRadius: 16)
+            .macGlass()
         case .demo:
             message("Demo mode", "This is a sample PC. Pair your own PC to use this Mac as its second screen.", icon: "info.circle", tint: .orange)
         case .available:
@@ -321,14 +321,14 @@ struct MacSecondScreenSheet: View {
         HStack(alignment: .top, spacing: 12) {
             MacIconBadge(systemName: icon, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(title).font(.body.weight(.medium))
+                Text(text).font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             Spacer(minLength: 0)
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 16, tint: tint)
+        .macGlass(tint: tint)
         .accessibilityElement(children: .combine)
     }
 
@@ -363,12 +363,12 @@ struct MacSecondScreenSheet: View {
                 }
             }
             if let loginMessage {
-                Text(loginMessage).font(.caption).foregroundStyle(loginFailed ? Color.orange : theme.accent).fixedSize(horizontal: false, vertical: true)
+                Text(loginMessage).font(.orbitFootnote).foregroundStyle(loginFailed ? Color.orange : theme.accent).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
+        .macGlass()
     }
 
     @ViewBuilder
@@ -431,22 +431,22 @@ struct MacSecondScreenSheet: View {
             .accessibilityLabel("This Mac sits to the \(position.rawValue) of \(pcName)'s main monitor")
 
             Text("Windows puts the virtual display to the \(position.rawValue) of its main monitor: move the PC's mouse past that edge to reach it. You can change the side while it's on.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Size: \(target.size.description) at \(refreshRate) Hz, the full-screen area of the display in front.")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.orbitFootnote.weight(.semibold)).foregroundStyle(.secondary)
             if session.isMoving {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Moving it…").font(.caption) }
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Moving it…").font(.orbitFootnote) }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18, tint: theme.accent)
+        .macGlass(tint: theme.accent)
     }
 
     private var monitorTile: some View {
         VStack(spacing: 4) {
             Image(systemName: "display").font(.system(size: 28))
-            Text(pcName).font(.caption2.weight(.semibold)).lineLimit(1)
+            Text(pcName).font(.orbitFootnote.weight(.semibold)).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
@@ -456,7 +456,7 @@ struct MacSecondScreenSheet: View {
     private var macTile: some View {
         VStack(spacing: 4) {
             Image(systemName: "laptopcomputer").font(.system(size: 28))
-            Text("This Mac").font(.caption2.weight(.semibold))
+            Text("This Mac").font(.orbitFootnote.weight(.semibold))
         }
         .foregroundStyle(theme.accent)
         .frame(maxWidth: .infinity)
@@ -483,9 +483,9 @@ struct MacSecondScreenSheet: View {
                 OrbitDisplayWorkRow(title: text, detail: "Sunshine restarts on the PC to put its display settings back.")
             default:
                 if isActiveOnPC && sessionIsHere {
-                    Text("The second screen is on").font(.headline)
+                    Text("The second screen is on").font(.orbitHeadline)
                     Text(session.isStreaming ? "It is streaming in the Stream window. Press ⌃⌥⇧Q there, or Turn Off here, to stop it." : "\(pcName) still has the virtual display. Show it here again, or turn it off so Sunshine \(status?.fill.enabled == true ? "goes back to Fill Screen" : "streams the main monitor").")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         if !session.isStreaming {
                             Button { start() } label: { Label("Show It Here", systemImage: "play.fill") }
@@ -504,13 +504,13 @@ struct MacSecondScreenSheet: View {
                         Spacer(minLength: 0)
                     }
                     Text(startBlocker ?? "Orbit turns on the virtual display, Sunshine restarts once, then the Stream window opens in full screen. End the stream to turn it off again.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18, tint: theme.accent)
+        .macGlass(tint: theme.accent)
     }
 
     private var howItWorks: some View {
@@ -538,13 +538,13 @@ struct MacSecondScreenSheet: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .macGlass(cornerRadius: 18)
+        .macGlass()
     }
 
     private func bullet(_ icon: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20).accessibilityHidden(true)
-            Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.orbitFootnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 

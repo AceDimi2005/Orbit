@@ -285,32 +285,43 @@ extension EnvironmentValues {
     }
 }
 
+// MARK: - Platform density
+
+/// The Mac app is used with a pointer at a desk, so it takes a denser cut of the same system: Mac text sizes, smaller
+/// radii and shorter controls that also answer to hover. Colours, motion and button kinds are the same everywhere.
+#if os(macOS)
+let orbitIsMac = true
+#else
+let orbitIsMac = false
+#endif
+
 // MARK: - Typography
 
-/// Text styles. Every one scales with Dynamic Type. No tracking and no uppercase labels anywhere.
+/// Text styles. Every one scales with Dynamic Type. No tracking and no uppercase labels anywhere. On the Mac, where
+/// `subheadline` is 11 pt and `footnote` 10 pt, secondary text moves one step up so it stays comfortable to read.
 extension Font {
     /// Tab titles, the PC name header (34 bold).
     static let orbitDisplay = Font.largeTitle.bold()
     /// Sheet titles: Power, Game detail (22 bold).
-    static let orbitTitle = Font.title2.bold()
+    static let orbitTitle = orbitIsMac ? Font.title2.weight(.semibold) : Font.title2.bold()
     /// Section headers on scrolling pages (20 bold).
-    static let orbitSection = Font.title3.bold()
+    static let orbitSection = orbitIsMac ? Font.title3.weight(.semibold) : Font.title3.bold()
     /// Card titles, primary and secondary button labels (17 semibold).
     static let orbitHeadline = Font.headline
     /// List row titles (17).
     static let orbitBody = Font.body
     /// Ring labels, chips (15).
-    static let orbitSubhead = Font.subheadline
+    static let orbitSubhead = orbitIsMac ? Font.callout : Font.subheadline
     /// Tile labels, compact button labels, text buttons (15 semibold).
-    static let orbitSubheadStrong = Font.subheadline.weight(.semibold)
+    static let orbitSubheadStrong = orbitIsMac ? Font.callout.weight(.semibold) : Font.subheadline.weight(.semibold)
     /// Metadata, ring captions, quick-button labels (13).
-    static let orbitFootnote = Font.footnote
+    static let orbitFootnote = orbitIsMac ? Font.subheadline : Font.footnote
     /// The smallest text in the iPhone, iPad and Mac apps (12).
     static let orbitCaption = Font.caption
     /// Widgets, the Live Activity and Apple Watch only (11).
     static let orbitCaption2 = Font.caption2
     /// "GB", "W", "%" after a number, baseline aligned, in `text2` (15 semibold).
-    static let orbitUnit = Font.subheadline.weight(.semibold)
+    static let orbitUnit = orbitIsMac ? Font.callout.weight(.medium) : Font.subheadline.weight(.semibold)
 }
 
 /// SF Pro Rounded with monospaced digits for every number, scaled with Dynamic Type.
@@ -328,11 +339,11 @@ enum OrbitNumberStyle: Sendable {
 
     var size: CGFloat {
         switch self {
-        case .hero: 44
-        case .ring: 26
-        case .stat: 28
-        case .row: 17
-        case .inline: 20
+        case .hero: orbitIsMac ? 40 : 44
+        case .ring: orbitIsMac ? 21 : 26
+        case .stat: orbitIsMac ? 24 : 28
+        case .row: orbitIsMac ? 13 : 17
+        case .inline: orbitIsMac ? 17 : 20
         }
     }
 
@@ -438,17 +449,17 @@ struct OrbitValueText: View {
 /// or becomes a capsule.
 enum OrbitRadius {
     /// Cards and list groups on scrolling pages.
-    static let card: CGFloat = 24
+    static let card: CGFloat = orbitIsMac ? 16 : 24
     /// Metric tiles.
-    static let tile: CGFloat = 20
+    static let tile: CGFloat = orbitIsMac ? 16 : 20
     /// Text fields, segmented tracks, the trackpad surface's inner corner.
-    static let control: CGFloat = 12
+    static let control: CGFloat = orbitIsMac ? 8 : 12
     /// Portrait game covers.
-    static let cover: CGFloat = 12
+    static let cover: CGFloat = orbitIsMac ? 10 : 12
     /// Landscape game art, stream card art.
-    static let coverWide: CGFloat = 16
+    static let coverWide: CGFloat = orbitIsMac ? 14 : 16
     /// The 30 pt glyph square in Settings rows.
-    static let glyph: CGFloat = 8
+    static let glyph: CGFloat = orbitIsMac ? 7 : 8
 }
 
 /// The 4 pt grid.
@@ -469,11 +480,11 @@ enum OrbitSpacing {
     /// Inside a card.
     static let cardPadding: CGFloat = 16
     /// List rows.
-    static let rowMinHeight: CGFloat = 52
-    static let rowVerticalPadding: CGFloat = 12
-    static let rowIconColumn: CGFloat = 28
-    /// The smallest tap target anywhere.
-    static let minTapTarget: CGFloat = 44
+    static let rowMinHeight: CGFloat = orbitIsMac ? 44 : 52
+    static let rowVerticalPadding: CGFloat = orbitIsMac ? 9 : 12
+    static let rowIconColumn: CGFloat = orbitIsMac ? 22 : 28
+    /// The smallest tap target anywhere (a pointer needs less than a finger).
+    static let minTapTarget: CGFloat = orbitIsMac ? 28 : 44
 
     /// Screen gutter: 20 at widths of 390 pt and more, 16 below (SE, mini).
     static func gutter(forWidth width: CGFloat) -> CGFloat { width >= 390 ? 20 : 16 }
@@ -558,6 +569,7 @@ extension View {
 // MARK: - Buttons
 
 /// Sizes for capsule buttons. Heights are minimums, so larger text grows the button instead of clipping it.
+/// The Mac's are 36, 30 and 26 pt.
 enum OrbitButtonSize: Sendable {
     /// 52 pt, `headline`.
     case large
@@ -568,26 +580,29 @@ enum OrbitButtonSize: Sendable {
 
     var minHeight: CGFloat {
         switch self {
-        case .large: 52
-        case .compact: 40
-        case .mini: 32
+        case .large: orbitIsMac ? 36 : 52
+        case .compact: orbitIsMac ? 30 : 40
+        case .mini: orbitIsMac ? 26 : 32
         }
     }
 
     var font: Font {
         switch self {
         case .large: .orbitHeadline
-        case .compact, .mini: .orbitSubheadStrong
+        case .compact: orbitIsMac ? .orbitHeadline : .orbitSubheadStrong
+        case .mini: .orbitSubheadStrong
         }
     }
 
     var horizontalPadding: CGFloat {
         switch self {
-        case .large: 22
-        case .compact: 16
-        case .mini: 12
+        case .large: orbitIsMac ? 20 : 22
+        case .compact: orbitIsMac ? 14 : 16
+        case .mini: orbitIsMac ? 11 : 12
         }
     }
+
+    var verticalPadding: CGFloat { orbitIsMac ? 4 : 8 }
 }
 
 private enum OrbitButtonKind {
@@ -606,6 +621,7 @@ private struct OrbitButtonBody: View {
     @Environment(\.orbitSurfaceLevel) private var surfaceLevel
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
 
     /// Disabled buttons stay legible (WCAG AA): a neutral capsule with `text2`, not a faded white one.
     private var disabledForeground: Color { kind == .text ? palette.text3 : palette.text2 }
@@ -614,7 +630,7 @@ private struct OrbitButtonBody: View {
         if !isEnabled, kind != .text { return surfaceLevel > 0 ? palette.surface3 : palette.surface2 }
         switch kind {
         case .primary: return palette.primaryFill
-        case .secondary: return surfaceLevel > 0 ? palette.surface3 : palette.surface2
+        case .secondary: return surfaceLevel > 0 || hovered ? palette.surface3 : palette.surface2
         case .destructive: return palette.danger
         case .text: return .clear
         }
@@ -642,9 +658,10 @@ private struct OrbitButtonBody: View {
                 configuration.label
                     .font(size.font)
                     .padding(.horizontal, size.horizontalPadding)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, size.verticalPadding)
                     .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: size.minHeight)
                     .background(fill, in: Capsule())
+                    .overlay { OrbitHoverWash(isOn: hovered && isEnabled, shape: Capsule(), onLightFill: kind == .primary) }
                     .contentShape(Capsule())
             }
         }
@@ -653,11 +670,41 @@ private struct OrbitButtonBody: View {
         .minimumScaleFactor(0.85)
         .allowsTightening(true)
         .scaleEffect(pressed && !reduceMotion ? OrbitMotion.pressScale : 1)
-        .opacity(isEnabled ? (pressed ? OrbitMotion.pressOpacity : 1) : 1)
+        .opacity(isEnabled ? (pressed ? OrbitMotion.pressOpacity : (hovered && kind == .text ? 0.8 : 1)) : 1)
         .animation(OrbitMotion.quick, value: pressed)
+        .orbitPointerHover($hovered)
         .sensoryFeedback(.impact(weight: .light), trigger: pressed) { _, isDown in
             haptic && isDown && OrbitHapticsPreference.isEnabled
         }
+    }
+}
+
+/// The Mac's hover feedback on a filled control: a faint light wash, or a faint shade on the white primary button.
+/// Nothing on touch platforms, where `orbitPointerHover` never reports a pointer.
+private struct OrbitHoverWash<S: Shape>: View {
+    var isOn: Bool
+    var shape: S
+    var onLightFill = false
+
+    var body: some View {
+        shape
+            .fill(onLightFill ? Color.black.opacity(0.08) : Color.white.opacity(0.06))
+            .opacity(isOn ? 1 : 0)
+            .animation(.easeOut(duration: 0.12), value: isOn)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Follows the pointer on the Mac; does nothing on the other platforms.
+    @ViewBuilder
+    func orbitPointerHover(_ hovered: Binding<Bool>) -> some View {
+        #if os(macOS)
+        onHover { hovered.wrappedValue = $0 }
+        #else
+        self
+        #endif
     }
 }
 
@@ -709,19 +756,27 @@ private struct OrbitIconButtonBody: View {
     @Environment(\.orbitSurfaceLevel) private var surfaceLevel
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    private var glyphSize: CGFloat {
+        if orbitIsMac { return max(12, (diameter * 0.42).rounded()) }
+        return diameter >= 56 ? 20 : 17
+    }
 
     var body: some View {
         let pressed = configuration.isPressed
         configuration.label
             .labelStyle(.iconOnly)
-            .font(.system(size: diameter >= 56 ? 20 : 17, weight: .semibold))
+            .font(.system(size: glyphSize, weight: .semibold))
             .foregroundStyle(isActive ? palette.onPrimary : palette.text1)
             .frame(width: diameter, height: diameter)
             .background(isActive ? palette.primaryFill : (surfaceLevel > 0 ? palette.surface3 : palette.surface2), in: Circle())
+            .overlay { OrbitHoverWash(isOn: hovered && isEnabled, shape: Circle(), onLightFill: isActive) }
             .contentShape(Circle())
             .scaleEffect(pressed && !reduceMotion ? OrbitMotion.pressScale : 1)
             .opacity(!isEnabled ? OrbitMotion.disabledOpacity : (pressed ? OrbitMotion.pressOpacity : 1))
             .animation(OrbitMotion.quick, value: pressed)
+            .orbitPointerHover($hovered)
     }
 }
 
@@ -1005,7 +1060,7 @@ struct OrbitListRow<Accessory: View>: View {
             accessory
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: orbitIsMac ? 11 : 13, weight: .semibold))
                     .foregroundStyle(palette.glyph)
                     .accessibilityHidden(true)
             }
@@ -1040,7 +1095,7 @@ struct OrbitListRow<Accessory: View>: View {
         switch glyphStyle {
         case .plain:
             Image(systemName: name)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: orbitIsMac ? 14 : 17, weight: .medium))
                 .foregroundStyle(palette.text2)
                 .frame(width: OrbitSpacing.rowIconColumn)
                 .accessibilityHidden(true)
@@ -1075,18 +1130,20 @@ private struct OrbitRowButtonBody: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.orbitPalette) private var palette
     @Environment(\.isEnabled) private var isEnabled
+    @State private var hovered = false
 
     var body: some View {
         configuration.label
-            .background(configuration.isPressed ? palette.surface3 : Color.clear)
+            .background(configuration.isPressed ? palette.surface3 : (hovered && isEnabled ? palette.surface2 : Color.clear))
             .opacity(isEnabled ? 1 : OrbitMotion.disabledOpacity)
             .animation(OrbitMotion.quick, value: configuration.isPressed)
+            .orbitPointerHover($hovered)
     }
 }
 
-/// A list separator inset to the title's leading edge (56 with a glyph column, 16 without).
+/// A list separator inset to the title's leading edge (56 with a glyph column, 50 on the Mac; 16 without).
 struct OrbitListDivider: View {
-    var leadingInset: CGFloat = 56
+    var leadingInset: CGFloat = 16 + OrbitSpacing.rowIconColumn + 12
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
@@ -1296,7 +1353,7 @@ struct OrbitEmptyState: View {
     var body: some View {
         VStack(spacing: 0) {
             Image(systemName: icon)
-                .font(.system(size: 44, weight: .light))
+                .font(.system(size: orbitIsMac ? 34 : 44, weight: .light))
                 .foregroundStyle(palette.text3)
                 .accessibilityHidden(true)
             Text(title)
@@ -1310,17 +1367,18 @@ struct OrbitEmptyState: View {
                 .foregroundStyle(palette.text2)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 300)
+                .frame(maxWidth: orbitIsMac ? 380 : 300)
                 .padding(.top, 6)
             if let actionTitle, let action {
                 Group {
                     if actionIsPrimary {
-                        Button(actionTitle, action: action).buttonStyle(OrbitPrimaryButtonStyle(fullWidth: false))
+                        Button(actionTitle, action: action)
+                            .buttonStyle(OrbitPrimaryButtonStyle(size: orbitIsMac ? .compact : .large, fullWidth: false))
                     } else {
                         Button(actionTitle, action: action).buttonStyle(OrbitSecondaryButtonStyle(size: .compact))
                     }
                 }
-                .padding(.top, 20)
+                .padding(.top, orbitIsMac ? 16 : 20)
             }
         }
         .padding(.vertical, 24)

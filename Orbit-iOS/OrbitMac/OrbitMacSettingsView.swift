@@ -16,28 +16,43 @@ struct MacSettingsView: View {
         TabView(selection: $vm.settingsTab) {
             MacSettingsGeneralTab()
                 .frame(width: 600, height: 560)
+                .macSettingsCanvas()
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(MacSettingsTab.general)
             MacSettingsPCsTab()
                 .frame(width: 760, height: 640)
+                .macSettingsCanvas()
                 .tabItem { Label("PCs", systemImage: "desktopcomputer") }
                 .tag(MacSettingsTab.pcs)
             MacSettingsStreamingTab()
                 .frame(width: 600, height: 640)
+                .macSettingsCanvas()
                 .tabItem { Label("Streaming", systemImage: "play.rectangle") }
                 .tag(MacSettingsTab.streaming)
             MacSettingsAppearanceTab()
                 .frame(width: 600, height: 560)
+                .macSettingsCanvas()
                 .tabItem { Label("Appearance", systemImage: "paintpalette") }
                 .tag(MacSettingsTab.appearance)
             MacSettingsNotificationsTab()
                 .frame(width: 600, height: 560)
+                .macSettingsCanvas()
                 .tabItem { Label("Notifications", systemImage: "bell") }
                 .tag(MacSettingsTab.notifications)
         }
         .tint(theme.accent)
         .onAppear { MacSettingsDefaults.register() }
     }
+}
+
+private extension View {
+    /// Settings on the app's own canvas instead of the system's grey.
+    func macSettingsCanvas() -> some View { modifier(MacSettingsCanvas()) }
+}
+
+private struct MacSettingsCanvas: ViewModifier {
+    @Environment(\.orbitPalette) private var palette
+    func body(content: Content) -> some View { content.scrollContentBackground(.hidden).background(palette.bg0) }
 }
 
 /// Registration-domain defaults so the view model's raw `UserDefaults` reads
@@ -113,7 +128,7 @@ private struct MacSettingsGeneralTab: View {
             if loginStatus == .requiresApproval {
                 HStack {
                     Text("Waiting for approval in System Settings › General › Login Items.")
-                        .font(.caption)
+                        .font(.orbitFootnote)
                         .foregroundStyle(.orange)
                     Spacer()
                     Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
@@ -233,6 +248,7 @@ private struct MacSettingsGeneralTab: View {
 /// and the PC Companion on the selected PC.
 private struct MacSettingsPCsTab: View {
     @EnvironmentObject var vm: OrbitMacViewModel
+    @Environment(\.orbitPalette) private var palette
     @State private var confirmInstall = false
 
     /// Live value only; the last reading lingers in `metrics` after the PC goes offline.
@@ -258,17 +274,31 @@ private struct MacSettingsPCsTab: View {
 
     /// The PC Companion on the selected PC: its version, the update channel and the update.
     private var companionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("PC Companion", subtitle: vm.currentPC.map { "On \($0.name)" })
-            VStack(alignment: .leading, spacing: 10) {
-                LabeledContent("Installed on PC", value: installedAgentVersion)
+        VStack(alignment: .leading, spacing: MacLayout.card) {
+            MacSectionHeader("PC Companion")
+            OrbitListGroup {
+                companionRow(vm.currentPC.map { "On \($0.name)" } ?? "On your PC", installedAgentVersion)
                 if let channel = companionUpdateChannel {
+                    OrbitListDivider(leadingInset: 16)
                     // Set on the PC (tray menu > Beta updates); on Apple devices TestFlight is the beta channel.
-                    LabeledContent("Updates on PC", value: OrbitCompanionVersion.isBetaChannel(channel) ? "Beta" : "Stable")
+                    companionRow("Updates", OrbitCompanionVersion.isBetaChannel(channel) ? "Beta" : "Stable")
                 }
-                LabeledContent("Latest release", value: OrbitCompanionVersion.display(vm.agentLatestVersion) ?? "—")
-                HStack(spacing: 10) {
-                    Button("Check for Update") { Task { await vm.checkAgentUpdate() } }
+                OrbitListDivider(leadingInset: 16)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Latest release").font(.body).foregroundStyle(palette.text1)
+                        if vm.agentUpdateAvailable {
+                            Text("Update available").font(.orbitFootnote).foregroundStyle(palette.accentText)
+                        } else if vm.agentLatestVersion != nil {
+                            Text("Up to date").font(.orbitFootnote).foregroundStyle(palette.text2)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if let latest = OrbitCompanionVersion.display(vm.agentLatestVersion) {
+                        Text(latest).font(.orbitSubhead.monospacedDigit()).foregroundStyle(palette.text2)
+                    }
+                    if vm.isCheckingUpdate { ProgressView().controlSize(.small) }
+                    Button("Check now") { Task { await vm.checkAgentUpdate() } }
                         .buttonStyle(MacHoverButtonStyle())
                         .keyboardShortcut("u", modifiers: .command)
                         .disabled(vm.isCheckingUpdate)
@@ -277,23 +307,27 @@ private struct MacSettingsPCsTab: View {
                             .buttonStyle(MacHoverButtonStyle())
                             .disabled(vm.isCheckingUpdate || !vm.metrics.isOnline || vm.isDemoMode)
                     }
-                    if vm.isCheckingUpdate { ProgressView().controlSize(.small) }
-                    Spacer()
-                    if vm.agentUpdateAvailable {
-                        MacStatusPill(text: "Update available", tint: .orange)
-                    } else if vm.agentLatestVersion != nil {
-                        MacStatusPill(text: "Up to date", tint: .mint)
-                    }
                 }
-                Text(vm.agentUpdateMessage.flatMap { $0.isEmpty ? nil : $0 }
-                     ?? "Nothing is downloaded until you confirm. For beta builds, turn on Beta updates in the Orbit menu in the Windows taskbar.")
-                    .font(.orbitFootnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
             }
-            .padding(16)
-            .macGlass(cornerRadius: 18)
+            Text(vm.agentUpdateMessage.flatMap { $0.isEmpty ? nil : $0 }
+                 ?? "Nothing is downloaded until you confirm. For beta versions, turn on Beta updates in the Orbit menu in the Windows taskbar.")
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func companionRow(_ title: String, _ value: String) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(.body).foregroundStyle(palette.text1).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(value).font(.orbitSubhead.monospacedDigit()).foregroundStyle(palette.text2)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
     }
 }
 
@@ -328,7 +362,7 @@ private struct MacSettingsStreamingTab: View {
             .frame(height: 190)
             if streamBackendRaw == MacStreamBackend.moonlight.rawValue {
                 Text("Resolution, bitrate and codec are set inside the Moonlight app.")
-                    .font(.callout)
+                    .font(.orbitSubhead)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -432,10 +466,8 @@ private struct MacSettingsAppearanceTab: View {
                 .buttonStyle(OrbitPrimaryButtonStyle(size: .compact, fullWidth: false))
                 .allowsHitTesting(false)
         }
-        .padding(16)
-        .background(sample.surface1, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(10)
-        .background(sample.bg0, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
         .environment(\.orbitPalette, sample)
         .accessibilityHidden(true)
     }
@@ -567,7 +599,7 @@ private struct MacSettingsAboutSections: View {
             linksSection
             Section {
                 Text(copyright)
-                    .font(.caption)
+                    .font(.orbitFootnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -587,13 +619,13 @@ private struct MacSettingsAboutSections: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Orbit")
-                        .font(.title3.weight(.bold))
+                        .font(.orbitSection)
                     Text("Version \(appVersion) (\(buildNumber))")
-                        .font(.callout)
+                        .font(.orbitSubhead)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     Text("Your Windows PC from this Mac: readings, games, remote control, files and power, over an encrypted link.")
-                        .font(.caption)
+                        .font(.orbitFootnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -8,8 +8,11 @@ import UniformTypeIdentifiers
 struct MacFilesView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
 
     @State private var selection = Set<MacFileEntry.ID>()
+    /// The columns get smaller widths and a short date when the card is too small for the comfortable ones.
+    @State private var narrowTable = false
     @State private var dropping = false
     @State private var showsNewFolder = false
     @State private var newFolderName = ""
@@ -26,7 +29,7 @@ struct MacFilesView: View {
         Group {
             if vm.currentPC == nil && !vm.isDemoMode {
                 stateCard(tint: theme.accent) { notPairedState }
-            } else if vm.isDemoMode {
+            } else if vm.isDemoMode && !macShowsSamples {
                 stateCard(tint: .orange) { demoState }
             } else if !vm.metrics.isOnline {
                 stateCard(tint: .orange) { offlineState }
@@ -102,17 +105,19 @@ struct MacFilesView: View {
         if pendingRecycle.count == 1 { return "Move “\(pendingRecycle[0].name)” to the Recycle Bin?" }
         return "Move \(pendingRecycle.count) items to the Recycle Bin?"
     }
+    /// "128 items · Name, A to Z", "40 of 128 items · Date Modified, Newest first".
     private var countLabel: String {
-        guard vm.filePath != nil else {
-            guard let roots = vm.fileRoots else { return "—" }
-            let count = roots.roots.count + roots.shortcuts.count
-            return "\(count) location\(count == 1 ? "" : "s")"
-        }
         let shown = vm.fileEntries.count
         let total = max(vm.fileTotal, shown)
-        var text = shown < total ? "\(shown) of \(total) items" : "\(shown) item\(shown == 1 ? "" : "s")"
-        if !selection.isEmpty { text += " · \(selection.count) selected" }
-        return text + " · " + vm.fileSort.caption
+        let count = shown < total ? "\(shown) of \(total) items" : "\(shown) item\(shown == 1 ? "" : "s")"
+        return count + " · \(vm.fileSort.key.title), \(vm.fileSort.directionTitle)"
+    }
+    /// "Report.pdf · 2.4 MB", "3 selected · 18 MB" (folders have no size of their own).
+    private var selectionLabel: String {
+        let items = selectedEntries
+        let size = items.compactMap(\.sizeBytes).reduce(0, +)
+        let name = items.count == 1 ? items[0].name : "\(items.count) selected"
+        return size > 0 ? "\(name) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))" : name
     }
 
     // MARK: - Empty / blocked states
@@ -121,7 +126,7 @@ struct MacFilesView: View {
         MacPage {
             content()
                 .frame(maxWidth: .infinity)
-                .macGlass(cornerRadius: 22, tint: tint, elevated: true)
+                .macGlass(tint: tint, elevated: true)
         }
     }
 
@@ -158,31 +163,40 @@ struct MacFilesView: View {
     // MARK: - Browser layout
 
     private var browser: some View {
-        HStack(alignment: .top, spacing: 14) {
-            rail.frame(width: 200)
+        HStack(alignment: .top, spacing: MacLayout.gutter) {
+            rail.frame(width: 196)
             mainArea.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
+        .padding(.horizontal, MacLayout.gutter)
+        .padding(.top, 12)
+        .padding(.bottom, MacLayout.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Places and favorites, drawn straight on the page like a source list.
     private var rail: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 20) {
                 placesSection
                 favoritesSection
             }
-            .padding(10)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .macGlass(cornerRadius: 18)
+    }
+
+    private func railTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.orbitFootnote.weight(.semibold))
+            .foregroundStyle(palette.text2)
+            .padding(.leading, 8)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var placesSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MacSectionHeader("Places", icon: "desktopcomputer").padding(.bottom, 4)
-            MacFilesRailRow(title: "Computer", symbol: "desktopcomputer", tint: theme.accent, isSelected: vm.filePath == nil) {
+        VStack(alignment: .leading, spacing: 2) {
+            railTitle("Places")
+            MacFilesRailRow(title: "Computer", symbol: "desktopcomputer", isSelected: vm.filePath == nil) {
                 vm.openLocation(nil)
             }
             if let roots = vm.fileRoots {
@@ -191,7 +205,7 @@ struct MacFilesView: View {
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Loading places…").font(.caption).foregroundStyle(.secondary)
+                    Text("Loading places…").font(.orbitFootnote).foregroundStyle(palette.text2)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
@@ -200,10 +214,7 @@ struct MacFilesView: View {
     }
 
     private func railRow(_ location: MacFileLocation) -> some View {
-        let usage = volumeUsage(for: location)
-        return MacFilesRailRow(title: location.name, symbol: location.symbol,
-                               tint: location.kind == "shortcut" ? theme.secondary : theme.accent,
-                               isSelected: vm.filePath == location.path, detail: usage?.label, fraction: usage?.fraction) {
+        MacFilesRailRow(title: location.name, symbol: location.symbol, isSelected: vm.filePath == location.path) {
             vm.openLocation(location.path)
         }
         .contextMenu {
@@ -212,19 +223,20 @@ struct MacFilesView: View {
             Divider()
             Button(vm.isFavorite(location.path) ? "Remove from Favorites" : "Add to Favorites") { vm.toggleFavorite(location.path) }
         }
-        .help(location.path)
+        .help(volumeUsage(for: location).map { "\(location.path) · \($0.label)" } ?? location.path)
     }
 
     private var favoritesSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            MacSectionHeader("Favorites", icon: "star.fill", tint: .yellow).padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 2) {
+            railTitle("Favorites")
             if vm.fileFavorites.isEmpty {
                 Text("Right-click a folder and choose Add to Favorites.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .font(.orbitFootnote).foregroundStyle(palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
             } else {
                 ForEach(vm.fileFavorites) { favorite in
-                    MacFilesRailRow(title: favorite.name, symbol: "folder.fill", tint: .yellow, isSelected: vm.filePath == favorite.path) {
+                    MacFilesRailRow(title: favorite.name, symbol: "star.fill", isSelected: vm.filePath == favorite.path) {
                         vm.openLocation(favorite.path)
                     }
                     .contextMenu {
@@ -240,122 +252,98 @@ struct MacFilesView: View {
     }
 
     private var mainArea: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: MacLayout.card) {
             navigationRow
-            actionRow
             notices
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
-            footer
+            if let transfer = vm.transfer { transferBar(transfer) }
         }
     }
 
-    // MARK: - Header rows
+    // MARK: - Navigation row
 
+    /// Back, forward, up and the path on the left; search, order, New Folder and Upload on the right, only in a folder.
+    /// When both don't fit side by side the tools take a line of their own.
     private var navigationRow: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                iconAction("chevron.left", help: "Back (⌘[)") { vm.goBack() }
-                    .keyboardShortcut("[", modifiers: .command)
-                    .disabled(!vm.canGoBack)
-                iconAction("chevron.right", help: "Forward (⌘])") { vm.goForward() }
-                    .keyboardShortcut("]", modifiers: .command)
-                    .disabled(!vm.canGoForward)
-                iconAction("arrow.up", help: "Enclosing folder (⌘↑)") { vm.goToParent() }
-                    .keyboardShortcut(.upArrow, modifiers: .command)
-                    .disabled(vm.filePath == nil)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                navigationButtons
+                breadcrumb
+                Spacer(minLength: 16)
+                folderTools
             }
-            breadcrumbBar
-            if vm.isLoadingFiles { ProgressView().controlSize(.small) }
-            iconAction("arrow.clockwise", help: "Refresh (⇧⌘R)") { Task { await vm.refreshFiles() } }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    navigationButtons
+                    breadcrumbBar
+                }
+                if vm.filePath != nil { HStack(spacing: 8) { folderTools } }
+            }
+        }
+    }
+
+    private var navigationButtons: some View {
+        HStack(spacing: 6) {
+            iconAction("chevron.left", help: "Back (⌘[)") { vm.goBack() }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!vm.canGoBack)
+            iconAction("chevron.right", help: "Forward (⌘])") { vm.goForward() }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(!vm.canGoForward)
+            iconAction("arrow.up", help: "Enclosing folder (⌘↑)") { vm.goToParent() }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                .disabled(vm.filePath == nil)
+        }
+    }
+
+    @ViewBuilder
+    private var folderTools: some View {
+        if vm.isLoadingFiles { ProgressView().controlSize(.small) }
+        if vm.filePath != nil {
+            MacSearchField(prompt: "Search", text: $vm.fileSearch) { submitSearch() }
+                .frame(minWidth: 150, idealWidth: 180, maxWidth: 240)
+            MacFilesSortMenu()
+            iconAction("folder.badge.plus", help: "New folder (⇧⌘N)") { newFolderName = ""; showsNewFolder = true }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(!canModify)
+        }
+        iconAction("arrow.clockwise", help: "Refresh (⇧⌘R)") { Task { await vm.refreshFiles() } }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+        if vm.filePath != nil {
+            Button { chooseUploads() } label: { Text("Upload…") }
+                .buttonStyle(MacHoverButtonStyle())
+                .disabled(!canModify)
+                .help("Upload files or folders to this folder")
         }
     }
 
     private var breadcrumbBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                crumbButton(title: "Computer", symbol: "desktopcomputer", isCurrent: vm.filePath == nil) { vm.openLocation(nil) }
-                ForEach(crumbs) { crumb in
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.3))
-                    crumbButton(title: crumb.title, symbol: nil, isCurrent: crumb.id == crumbs.count - 1) { vm.openLocation(crumb.path) }
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+        ViewThatFits(in: .horizontal) {
+            breadcrumb
+            // A long path scrolls and keeps its last folder in view.
+            ScrollView(.horizontal, showsIndicators: false) { breadcrumb }.defaultScrollAnchor(.trailing)
         }
-        .frame(maxWidth: .infinity, minHeight: 30)
-        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
         .contextMenu {
             if let path = vm.filePath { Button("Copy Path") { copyToPasteboard(path) } }
         }
     }
 
-    private func crumbButton(title: String, symbol: String?, isCurrent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
-                Text(title).lineLimit(1)
-            }
-            .font(.system(.callout, weight: isCurrent ? .bold : .medium))
-            .foregroundStyle(isCurrent ? Color.white : Color.white.opacity(0.65))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help(title)
-    }
-
-    private var actionRow: some View {
-        HStack(spacing: 8) {
-            searchField
-            sortPicker
-            Spacer(minLength: 0)
-            iconAction("folder.badge.plus", help: "New Folder (⇧⌘N)") { newFolderName = ""; showsNewFolder = true }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(!canModify)
-            iconAction("square.and.arrow.up", help: "Upload files or folders to this folder…") { chooseUploads() }
-                .disabled(!canModify)
-            iconAction("square.and.arrow.down", help: "Download selection…") { chooseDownloadFolder(for: selectedEntries) }
-                .disabled(selectedEntries.isEmpty || vm.transfer != nil)
-            iconAction("arrow.up.forward.app", help: "Open (⌘O)") { openEntries(selectedEntries) }
-                .keyboardShortcut("o", modifiers: .command)
-                .disabled(selectedEntries.isEmpty)
-            iconAction("trash", help: "Move to Recycle Bin (⌫)") { pendingRecycle = selectedEntries }
-                .disabled(selectedEntries.isEmpty || !canModify)
-        }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-            TextField("Search this folder", text: $vm.fileSearch)
-                .textFieldStyle(.plain)
-                .onSubmit { submitSearch() }
-            if !vm.fileSearch.isEmpty {
-                Button { vm.fileSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Clear search")
-                    .accessibilityLabel("Clear search")
+    private var breadcrumb: some View {
+        HStack(spacing: 1) {
+            crumbButton(title: "Computer", isCurrent: vm.filePath == nil) { vm.openLocation(nil) }
+            ForEach(crumbs) { crumb in
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(palette.glyph)
+                crumbButton(title: crumb.title, isCurrent: crumb.id == crumbs.count - 1) { vm.openLocation(crumb.path) }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
-        .frame(minWidth: 150, maxWidth: 280)
-        .disabled(vm.filePath == nil)
+        .fixedSize()
     }
 
-    private var sortPicker: some View {
-        MacFilesSortMenu()
-            .disabled(vm.filePath == nil)
+    private func crumbButton(title: String, isCurrent: Bool, action: @escaping () -> Void) -> some View {
+        MacFilesCrumbButton(title: title, isCurrent: isCurrent, action: action)
     }
 
     private func iconAction(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -396,94 +384,86 @@ struct MacFilesView: View {
         }
     }
 
-    private var tileColumns: [GridItem] { [GridItem(.adaptive(minimum: 200, maximum: 300), spacing: 10)] }
-
     @ViewBuilder
     private var locationsOverview: some View {
         if let roots = vm.fileRoots {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    locationsHero(roots)
+                VStack(alignment: .leading, spacing: MacLayout.section) {
                     if !roots.roots.isEmpty {
-                        MacSectionHeader("Drives", icon: "internaldrive.fill")
-                        LazyVGrid(columns: tileColumns, spacing: 10) {
-                            ForEach(roots.roots) { location in
-                                MacFilesLocationTile(location: location, usage: volumeUsage(for: location), tint: theme.accent) { vm.openLocation(location.path) }
+                        VStack(alignment: .leading, spacing: MacLayout.card) {
+                            MacSectionHeader("Drives")
+                            MacBalancedGrid(minTileWidth: 230) {
+                                ForEach(roots.roots) { location in
+                                    MacFilesLocationTile(location: location, usage: volumeUsage(for: location)) { vm.openLocation(location.path) }
+                                }
                             }
                         }
                     }
                     if !roots.shortcuts.isEmpty {
-                        MacSectionHeader("Folders", icon: "folder.fill")
-                        LazyVGrid(columns: tileColumns, spacing: 10) {
-                            ForEach(roots.shortcuts) { location in
-                                MacFilesLocationTile(location: location, usage: nil, tint: theme.secondary) { vm.openLocation(location.path) }
+                        VStack(alignment: .leading, spacing: MacLayout.card) {
+                            MacSectionHeader("Folders")
+                            MacBalancedGrid(minTileWidth: 230) {
+                                ForEach(roots.shortcuts) { location in
+                                    MacFilesLocationTile(location: location, usage: nil) { vm.openLocation(location.path) }
+                                }
                             }
                         }
                     }
                     if roots.roots.isEmpty && roots.shortcuts.isEmpty {
                         MacEmptyState(icon: "externaldrive.badge.questionmark", title: "No locations",
-                                      message: "The Orbit Agent did not report any drives or folders for this PC.", tint: theme.accent)
+                                      message: "The PC Companion did not report any drives or folders for this PC.", tint: theme.accent)
+                            .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(16)
+                .padding(.top, 4)
             }
-            .macGlass(cornerRadius: 18)
         } else if let error = vm.filesError {
             MacEmptyState(icon: "folder.badge.gearshape", title: "File access unavailable",
-                          message: "\(error) If this keeps happening, turn on file access in the Orbit Agent settings on Windows.",
+                          message: "\(error) If this keeps happening, turn on file access in the PC Companion's settings on Windows.",
                           tint: .orange, actionTitle: "Try Again") { Task { await vm.refreshFiles() } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .macGlass(cornerRadius: 18, tint: .orange)
+                .orbitCard()
         } else {
             VStack(spacing: 10) {
                 ProgressView()
-                Text("Reading locations on \(vm.selectedPCName)…").font(.caption).foregroundStyle(.secondary)
+                Text("Reading locations on \(vm.selectedPCName)…").font(.orbitFootnote).foregroundStyle(palette.text2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .macGlass(cornerRadius: 18)
+            .orbitCard()
         }
-    }
-
-    private func locationsHero(_ roots: MacFileRoots) -> some View {
-        HStack(spacing: 14) {
-            MacIconBadge(systemName: "folder.fill", tint: theme.accent, size: 44, filled: true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Files on \(vm.selectedPCName)")
-                    .font(.system(.title3, weight: .bold))
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    MacStatChip(label: "Drives", value: "\(roots.roots.count)", icon: "internaldrive.fill")
-                    MacStatChip(label: "Folders", value: "\(roots.shortcuts.count)", icon: "folder.fill")
-                    MacStatChip(label: "Favorites", value: "\(vm.fileFavorites.count)", icon: "star.fill", tint: .yellow)
-                    if vm.currentPC?.isSecure == true {
-                        MacStatusPill(text: "Encrypted", tint: .mint, icon: "lock.fill")
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .macGlass(cornerRadius: 16, tint: theme.accent, elevated: true)
     }
 
     private var fileTable: some View {
+        VStack(spacing: 0) {
+            table.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 740 } action: { narrowTable = $0 }
+            Rectangle().fill(palette.separator).frame(height: 1)
+            selectionBar
+        }
+        .orbitCard()
+        .clipShape(RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous))
+        .overlay { if dropping { dropOverlay } }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in handleDrop(providers) }
+    }
+
+    private var table: some View {
         ZStack {
             Table(vm.fileEntries, selection: $selection, sortOrder: $tableSortOrder) {
                 TableColumn("Name", value: \.name) { entry in nameCell(entry) }
-                    .width(min: 180, ideal: 320)
+                    .width(min: 140, ideal: narrowTable ? 150 : 280)
                 TableColumn("Date Modified", value: \.sortDate) { entry in
-                    Text(Self.modifiedLabel(entry)).foregroundStyle(.secondary).monospacedDigit()
+                    Text(Self.modifiedLabel(entry, short: narrowTable)).foregroundStyle(.secondary).monospacedDigit()
                 }
-                .width(min: 130, ideal: 150)
+                .width(min: 80, ideal: narrowTable ? 84 : 150)
                 TableColumn("Size", value: \.sortSize) { entry in
                     Text(entry.sizeLabel).foregroundStyle(.secondary).monospacedDigit()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 70, ideal: 90)
+                .width(min: 56, ideal: narrowTable ? 60 : 90)
                 TableColumn("Kind", value: \.sortKind) { entry in
                     Text(MacFilesKind.label(for: entry)).foregroundStyle(.secondary)
                 }
-                .width(min: 90, ideal: 130)
+                .width(min: 60, ideal: narrowTable ? 66 : 120)
             }
             .onAppear { tableSortOrder = MacFilesSortMenu.comparators(for: vm.fileSort) }
             .onChange(of: vm.fileSort) { _, sorting in
@@ -498,6 +478,7 @@ struct MacFilesView: View {
                 if key != sorting.key { sorting.select(key) } else { sorting.ascending = first.order == .forward }
                 vm.setFileSort(sorting)
             }
+            .id(narrowTable)
             .tableStyle(.inset)
             .scrollContentBackground(.hidden)
             .alternatingRowBackgrounds(.disabled)
@@ -510,22 +491,51 @@ struct MacFilesView: View {
                 if !selectedEntries.isEmpty, canModify { pendingRecycle = selectedEntries }
             }
             tableOverlay
-            if dropping { dropOverlay }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .macGlass(cornerRadius: 18)
-        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in handleDrop(providers) }
+    }
+
+    /// The bottom of the table: how many items there are, or what's selected with what you can do to it.
+    private var selectionBar: some View {
+        HStack(spacing: 8) {
+            if selectedEntries.isEmpty {
+                Text(countLabel).font(.orbitSubhead.monospacedDigit()).foregroundStyle(palette.text2).lineLimit(1)
+                Spacer(minLength: 8)
+                if hasMore {
+                    Button("Show more") { Task { await vm.loadMoreFiles() } }
+                        .buttonStyle(MacHoverButtonStyle())
+                        .disabled(vm.isLoadingFiles)
+                }
+            } else {
+                Text(selectionLabel)
+                    .font(.orbitSubhead.weight(.medium).monospacedDigit())
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button("Open") { openEntries(selectedEntries) }
+                    .buttonStyle(MacHoverButtonStyle())
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help("Open (⌘O)")
+                Button("Download…") { chooseDownloadFolder(for: selectedEntries) }
+                    .buttonStyle(MacHoverButtonStyle())
+                    .disabled(vm.transfer != nil)
+                iconAction("trash", help: "Move to Recycle Bin (⌫)") { pendingRecycle = selectedEntries }
+                    .disabled(!canModify)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 46)
     }
 
     private func nameCell(_ entry: MacFileEntry) -> some View {
         HStack(spacing: 8) {
             Image(systemName: entry.symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(entry.tint)
-                .frame(width: 18)
-            Text(entry.name).lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(entry.isDirectory ? palette.accent : palette.text2)
+                .frame(width: 20, height: 20)
+            Text(entry.name).foregroundStyle(palette.text1).lineLimit(1).truncationMode(.middle)
             if entry.isDirectory && vm.isFavorite(entry.path) {
-                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.yellow)
+                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(palette.text2).accessibilityLabel("Favorite")
             }
         }
         .help(entry.path)
@@ -536,7 +546,7 @@ struct MacFilesView: View {
         if vm.isLoadingFiles && vm.fileEntries.isEmpty {
             VStack(spacing: 10) {
                 ProgressView()
-                Text("Reading \(currentFolderName)…").font(.caption).foregroundStyle(.secondary)
+                Text("Reading \(currentFolderName)…").font(.orbitFootnote).foregroundStyle(.secondary)
             }
             .allowsHitTesting(false)
         } else if vm.fileEntries.isEmpty {
@@ -553,8 +563,8 @@ struct MacFilesView: View {
 
     private var dropOverlay: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.accent.opacity(0.08))
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous).fill(theme.accent.opacity(0.08))
+            RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous)
                 .strokeBorder(theme.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
             VStack(spacing: 8) {
                 Image(systemName: "arrow.down.doc.fill")
@@ -567,47 +577,31 @@ struct MacFilesView: View {
         .allowsHitTesting(false)
     }
 
-    // MARK: - Footer
-
-    private var footer: some View {
-        VStack(spacing: 8) {
-            if let transfer = vm.transfer { transferBar(transfer) }
-            HStack(spacing: 10) {
-                Text(countLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                if vm.isLoadingFiles && !vm.fileEntries.isEmpty { ProgressView().controlSize(.mini) }
-                Spacer()
-                if vm.filePath != nil, hasMore {
-                    Button { Task { await vm.loadMoreFiles() } } label: { Label("Show more", systemImage: "chevron.down") }
-                        .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-                        .disabled(vm.isLoadingFiles)
-                }
-            }
-        }
-    }
+    // MARK: - Transfer
 
     private func transferBar(_ transfer: MacTransferState) -> some View {
-        HStack(spacing: 12) {
-            MacIconBadge(systemName: "arrow.up.arrow.down.circle.fill", tint: theme.accent, size: 30)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(transfer.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Spacer()
-                    Text(Self.transferDetail(transfer)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(transfer.title).font(.orbitSubheadStrong).foregroundStyle(palette.text1).lineLimit(1)
+                    Text(transfer.phase).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(Self.transferDetail(transfer)).font(.orbitSubhead.monospacedDigit()).foregroundStyle(palette.text2)
                 }
                 if transfer.indeterminate {
-                    ProgressView().progressViewStyle(.linear).controlSize(.small)
+                    ProgressView().progressViewStyle(.linear).controlSize(.small).tint(palette.accent)
                 } else {
-                    ProgressView(value: transfer.progress).controlSize(.small).tint(theme.accent)
+                    MacBar(progress: transfer.progress, height: 4, showsHeat: false)
                 }
-                Text(transfer.phase).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             Button { vm.cancelTransfer() } label: { Image(systemName: "xmark") }
                 .buttonStyle(MacIconButtonStyle(size: 26))
                 .help("Cancel transfer")
                 .accessibilityLabel("Cancel transfer")
         }
-        .padding(12)
-        .macGlass(cornerRadius: 14, tint: theme.accent)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .orbitCard()
     }
 
     private static func transferDetail(_ transfer: MacTransferState) -> String {
@@ -617,8 +611,10 @@ struct MacFilesView: View {
         return text
     }
 
-    private static func modifiedLabel(_ entry: MacFileEntry) -> String {
-        entry.modifiedDate.map { $0.formatted(.dateTime.day().month().year().hour().minute()) } ?? "—"
+    private static func modifiedLabel(_ entry: MacFileEntry, short: Bool) -> String {
+        guard let date = entry.modifiedDate else { return "—" }
+        let day = Date.FormatStyle.dateTime.day().month().year()
+        return date.formatted(short ? day : day.hour().minute())
     }
 
     // MARK: - Context menu
@@ -902,11 +898,10 @@ private struct MacFilesSortMenu: View {
                 var next = vm.fileSort; next.foldersFirst = value; vm.setFileSort(next)
             }))
         } label: {
-            Label("\(sorting.key.title), \(sorting.directionTitle)", systemImage: "arrow.up.arrow.down")
+            Image(systemName: "arrow.up.arrow.down")
         }
-        .menuStyle(.button)
-        .fixedSize()
-        .help(sorting.caption)
+        .macIconMenu()
+        .help("Sort · \(sorting.caption)")
         .accessibilityLabel("Sort")
         .accessibilityValue(sorting.caption)
     }
@@ -931,60 +926,70 @@ private struct MacFilesSortMenu: View {
     }
 }
 
-// MARK: - Rail row
+// MARK: - Breadcrumb and rail rows
+
+/// One folder of the path; the last one is where you are.
+private struct MacFilesCrumbButton: View {
+    var title: String
+    var isCurrent: Bool
+    var action: () -> Void
+    @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(isCurrent ? .semibold : .regular))
+                .foregroundStyle(isCurrent || hovered ? palette.text1 : palette.text2)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(hovered && !isCurrent ? palette.surface2 : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(title)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
 
 private struct MacFilesRailRow: View {
     var title: String
     var symbol: String
-    var tint: Color
     var isSelected: Bool
     var detail: String? = nil
-    var fraction: Double? = nil
     var action: () -> Void
     @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .frame(width: 18)
+            HStack(spacing: 9) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isSelected ? palette.accent : palette.text2)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(.system(.callout, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.82))
+                        .font(.body.weight(isSelected ? .medium : .regular))
+                        .foregroundStyle(palette.text1)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Spacer(minLength: 0)
-                }
-                if let fraction {
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.08))
-                            Capsule().fill(tint.opacity(0.8))
-                                .frame(width: max(2, geometry.size.width * CGFloat(min(1, max(0, fraction)))))
-                        }
+                    if let detail {
+                        Text(detail).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1).truncationMode(.middle)
                     }
-                    .frame(height: 3)
-                    .padding(.leading, 26)
                 }
-                if let detail {
-                    Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 26)
-                }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isSelected ? tint.opacity(0.18) : Color.white.opacity(hovered ? 0.07 : 0))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .background(isSelected ? palette.surface3 : (hovered ? palette.surface2 : Color.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovered)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
@@ -992,53 +997,45 @@ private struct MacFilesRailRow: View {
 
 // MARK: - Location tile
 
+/// A drive with how full it is, or one of the user's folders.
 private struct MacFilesLocationTile: View {
     let location: MacFileLocation
     let usage: MacFilesVolumeUsage?
-    let tint: Color
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    MacIconBadge(systemName: location.symbol, tint: tint, size: 34)
+                HStack(spacing: 12) {
+                    Image(systemName: location.symbol)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(palette.accent)
+                        .frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(location.name)
-                            .font(.system(.subheadline, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(location.path)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        Text(location.name).font(.body.weight(.medium)).foregroundStyle(palette.text1).lineLimit(1)
+                        Text(usage?.label ?? location.path)
+                            .font(.orbitFootnote.monospacedDigit())
+                            .foregroundStyle(palette.text2)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                     Spacer(minLength: 0)
                 }
-                if let usage {
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.07))
-                            Capsule().fill(tint)
-                                .frame(width: max(4, geometry.size.width * CGFloat(usage.fraction)))
-                        }
-                    }
-                    .frame(height: 4)
-                    Text(usage.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
+                if let usage { MacBar(progress: usage.fraction) }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(hovered ? palette.surface2 : palette.surface1, in: RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .macGlass(cornerRadius: 14, tint: tint, hovered: hovered)
+        .buttonStyle(OrbitPlainPressStyle())
+        .animation(.easeOut(duration: 0.12), value: hovered)
         .onHover { hovered = $0 }
-        .macHoverLift()
         .help(location.path)
-        .accessibilityLabel(location.name)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1074,22 +1071,22 @@ private struct MacFilesMoveSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Move \(entries.count) item\(entries.count == 1 ? "" : "s")").font(.title3.weight(.bold))
+            Text("Move \(entries.count) item\(entries.count == 1 ? "" : "s")").font(.orbitSection)
             Text("Destination folder on \(vm.selectedPCName). Items are moved on the PC; nothing is copied to this Mac.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.orbitFootnote).foregroundStyle(.secondary)
             TextField("C:\\Users\\…", text: $destination)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.body, design: .monospaced))
-            MacSectionHeader("Quick picks", icon: "bolt.fill")
+            Text("Suggestions").font(.orbitSubheadStrong)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(quickPicks) { pick in
-                        MacFilesRailRow(title: pick.name, symbol: pick.symbol, tint: theme.accent, isSelected: pick.path == trimmed, detail: pick.path) {
+                        MacFilesRailRow(title: pick.name, symbol: pick.symbol, isSelected: pick.path == trimmed, detail: pick.path) {
                             destination = pick.path
                         }
                     }
                     if quickPicks.isEmpty {
-                        Text("Type a folder path above.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
+                        Text("Type a folder path above.").font(.orbitFootnote).foregroundStyle(.secondary).padding(.vertical, 8)
                     }
                 }
             }

@@ -158,7 +158,7 @@ struct MacAmbientBackground: View {
 /// A solid content card: `surface1`, continuous corners, no border, no shadow. Controls inside use `surface3`.
 /// `tint` and `elevated` are accepted for older call sites and not drawn; `hovered` lifts it to `surface2`.
 struct MacGlassCard: ViewModifier {
-    var cornerRadius: CGFloat = 18
+    var cornerRadius: CGFloat = OrbitRadius.card
     var tint: Color = .white
     var elevated: Bool = false
     var hovered: Bool = false
@@ -173,7 +173,7 @@ struct MacGlassCard: ViewModifier {
 }
 
 extension View {
-    func macGlass(cornerRadius: CGFloat = 18, tint: Color = .white, elevated: Bool = false, hovered: Bool = false) -> some View {
+    func macGlass(cornerRadius: CGFloat = OrbitRadius.card, tint: Color = .white, elevated: Bool = false, hovered: Bool = false) -> some View {
         modifier(MacGlassCard(cornerRadius: cornerRadius, tint: tint, elevated: elevated, hovered: hovered))
     }
 
@@ -378,7 +378,7 @@ struct MacSparklineShape: Shape {
     }
 }
 
-/// A 1.5 pt line in the accent: no fill, no gradient, no glow (`showsFill` is accepted and not drawn).
+/// A 1.5 pt line in the accent. `showsFill` adds the soft area under it that metric tiles bleed to their edges.
 struct MacSparkline: View {
     var values: [Double]
     var tint: Color
@@ -387,9 +387,15 @@ struct MacSparkline: View {
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        MacSparklineShape(values: values)
-            .stroke(palette.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-            .accessibilityHidden(true)
+        ZStack {
+            if showsFill {
+                MacSparklineShape(values: values, closed: true)
+                    .fill(LinearGradient(colors: [palette.accent.opacity(0.20), palette.accent.opacity(0)], startPoint: .top, endPoint: .bottom))
+            }
+            MacSparklineShape(values: values)
+                .stroke(palette.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -417,8 +423,8 @@ struct MacHoverButtonStyle: ButtonStyle {
 
         private var fill: Color {
             if prominent { return palette.primaryFill }
-            if hovered && isEnabled { return surfaceLevel > 0 ? palette.surface2 : palette.surface3 }
-            return surfaceLevel > 0 ? palette.surface3 : palette.surface2
+            if surfaceLevel > 0 { return palette.surface3.mix(with: .white, amount: hovered && isEnabled ? 0.07 : 0) }
+            return hovered && isEnabled ? palette.surface3 : palette.surface2
         }
 
         private var label: Color {
@@ -428,14 +434,15 @@ struct MacHoverButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.body.weight(.semibold))
+                .font(.body.weight(prominent ? .semibold : .medium))
                 .foregroundStyle(label)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .frame(minHeight: 30)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 4)
+                .frame(minHeight: 28)
                 .background(fill, in: Capsule())
+                .overlay { Capsule().fill(Color.black.opacity(prominent && hovered && isEnabled ? 0.08 : 0)).allowsHitTesting(false) }
                 .contentShape(Capsule())
                 .scaleEffect(configuration.isPressed ? OrbitMotion.pressScale : 1)
                 .opacity(!isEnabled ? OrbitMotion.disabledOpacity : (configuration.isPressed ? OrbitMotion.pressOpacity : 1))
@@ -449,7 +456,7 @@ struct MacHoverButtonStyle: ButtonStyle {
 /// A round glyph button: neutral circle, `text1` glyph (`danger` for a destructive role). `tint` is not drawn.
 struct MacIconButtonStyle: ButtonStyle {
     var tint: Color = .white
-    var size: CGFloat = 30
+    var size: CGFloat = 28
 
     func makeBody(configuration: Configuration) -> some View {
         MacIconButtonBody(configuration: configuration, size: size)
@@ -463,13 +470,18 @@ struct MacIconButtonStyle: ButtonStyle {
         @Environment(\.orbitPalette) private var palette
         @Environment(\.orbitSurfaceLevel) private var surfaceLevel
 
+        private var fill: Color {
+            if surfaceLevel > 0 { return palette.surface3.mix(with: .white, amount: hovered && isEnabled ? 0.07 : 0) }
+            return hovered && isEnabled ? palette.surface3 : palette.surface2
+        }
+
         var body: some View {
             configuration.label
                 .labelStyle(.iconOnly)
                 .font(.system(size: max(11, size * 0.44), weight: .semibold))
                 .foregroundStyle(configuration.role == .destructive ? palette.danger : palette.text1)
                 .frame(width: size, height: size)
-                .background(hovered && isEnabled ? palette.surface3 : (surfaceLevel > 0 ? palette.surface3 : palette.surface2), in: Circle())
+                .background(fill, in: Circle())
                 .contentShape(Circle())
                 .scaleEffect(configuration.isPressed ? OrbitMotion.pressScale : 1)
                 .opacity(!isEnabled ? OrbitMotion.disabledOpacity : (configuration.isPressed ? OrbitMotion.pressOpacity : 1))
@@ -494,8 +506,8 @@ struct MacActionTile: View {
 
     private var fill: Color {
         if isActive { return palette.primaryFill }
-        if hovered && isEnabled { return palette.surface3 }
-        return surfaceLevel > 0 ? palette.surface3 : palette.surface2
+        if surfaceLevel > 0 { return palette.surface3.mix(with: .white, amount: hovered && isEnabled ? 0.07 : 0) }
+        return hovered && isEnabled ? palette.surface3 : palette.surface2
     }
 
     var body: some View {
@@ -513,10 +525,11 @@ struct MacActionTile: View {
                     .minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, minHeight: minHeight)
-            .padding(.horizontal, 6)
-            .background(fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity)
+            .padding(.horizontal, 3)
+            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(OrbitPlainPressStyle())
         .animation(.easeOut(duration: 0.12), value: hovered)
@@ -526,11 +539,112 @@ struct MacActionTile: View {
     }
 }
 
+extension View {
+    /// Draws a `Menu` as one of the round glyph buttons, instead of the borderless menu's bare accent glyph.
+    func macIconMenu(size: CGFloat = 28) -> some View {
+        menuStyle(.button)
+            .buttonStyle(MacIconButtonStyle(size: size))
+            .menuIndicator(.hidden)
+            .fixedSize()
+    }
+}
+
+extension View {
+    /// Draws a `Menu` as a neutral capsule; give it a `MacMenuLabel`.
+    func macCapsuleMenu() -> some View {
+        menuStyle(.button)
+            .buttonStyle(MacHoverButtonStyle())
+            .menuIndicator(.hidden)
+            .fixedSize()
+    }
+}
+
+/// The label of a capsule menu: an optional glyph, the current choice and a small chevron.
+struct MacMenuLabel: View {
+    var title: String
+    var icon: String? = nil
+    @Environment(\.orbitPalette) private var palette
+
+    init(_ title: String, icon: String? = nil) {
+        self.title = title
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
+            Text(title)
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(palette.text2)
+        }
+    }
+}
+
+/// The search capsule of pages with a list. ⌘F puts the cursor in it, Esc clears it.
+struct MacSearchField: View {
+    var prompt: String
+    @Binding var text: String
+    var onSubmit: () -> Void = {}
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Button { focused = true } label: {
+                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.text2)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("f", modifiers: .command)
+            .help("Search (⌘F)")
+            .accessibilityLabel("Search")
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .foregroundStyle(palette.text1)
+                .focused($focused)
+                .onSubmit(onSubmit)
+                .onExitCommand { text = ""; focused = false }
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.text2)
+                }
+                .buttonStyle(.plain)
+                .help("Clear")
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(height: 28)
+        .background(hovered || focused ? palette.surface3 : palette.surface2, in: Capsule())
+        .overlay { Capsule().strokeBorder(palette.accent.opacity(focused ? 0.6 : 0), lineWidth: 1) }
+        .animation(.easeOut(duration: 0.12), value: focused)
+        .onHover { hovered = $0 }
+    }
+}
+
+/// A keyboard shortcut drawn as a key cap: "⌘⇧D".
+struct MacKeyCap: View {
+    var keys: String
+    @Environment(\.orbitPalette) private var palette
+
+    init(_ keys: String) { self.keys = keys }
+
+    var body: some View {
+        Text(keys)
+            .font(.orbitFootnote.weight(.medium))
+            .foregroundStyle(palette.text2)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(palette.surface3, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .fixedSize()
+    }
+}
+
 // MARK: - Cards
 
-/// A metric tile (§3.2): the name, the value with its unit, one line of detail and exactly one picture — a 4 pt bar
-/// when the reading has a fraction, else a sparkline. The value turns `warning`/`danger` when the reading is hot.
-/// `icon`, `accent` and `showsRing` are accepted for older call sites and not drawn.
+/// A metric tile: the name, the value with its unit, one line of detail and exactly one picture at the bottom — a
+/// 4 pt bar when the reading has a fraction, else its last minutes as a line that runs edge to edge. The value turns
+/// `warning`/`danger` when the reading is hot. `icon`, `accent` and `showsRing` are accepted and not drawn.
 struct MacMetricCard: View {
     let title: String
     let subtitle: String
@@ -550,48 +664,174 @@ struct MacMetricCard: View {
 
     var body: some View {
         let split = OrbitValueText.split(valueText)
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.orbitSubheadStrong)
-                .foregroundStyle(palette.text2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            OrbitValueText(split.value, unit: split.unit, style: .stat, color: palette.valueColor(progress))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let caption {
-                Text(caption)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.orbitSubhead.weight(.medium))
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                OrbitValueText(split.value, unit: split.unit, style: .stat, color: palette.valueColor(progress))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(caption ?? " ")
                     .font(.orbitFootnote)
                     .foregroundStyle(palette.text2)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .contentTransition(.numericText())
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            Spacer(minLength: 10)
             if let progress, progress.isFinite {
                 MacBar(progress: progress)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
             } else if history.count >= 3 {
-                MacSparkline(values: history, tint: palette.accent)
-                    .frame(height: 28)
+                MacSparkline(values: history, tint: palette.accent, showsFill: true)
+                    .frame(height: 40)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
-        .background(palette.surface1, in: RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 128, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.surface1)
+        .clipShape(RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
         .help(subtitle)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A 4 pt capsule bar: the accent (or the heat colour) on its 18 % track.
+/// A small fact: its name, the value and one line under it, no picture.
+struct MacFactTile: View {
+    var title: String
+    var value: String
+    var unit: String? = nil
+    var caption: String? = nil
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.orbitSubhead.weight(.medium))
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+            OrbitValueText(value, unit: unit, style: .inline)
+            if let caption {
+                Text(caption)
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(caption)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .orbitCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One line of a list that shares out a total: the name, how much, and a thin bar with its share.
+struct MacShareRow: View {
+    var title: String
+    var detail: String
+    var value: String
+    var share: Double
+    /// The leftover row ("everything else") stays neutral.
+    var isRest = false
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title).font(.body.weight(.medium)).foregroundStyle(palette.text1).lineLimit(1)
+                Text(detail).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(value).font(.orbitSubhead.monospacedDigit()).foregroundStyle(palette.text1).lineLimit(1).fixedSize()
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.surface3)
+                    Capsule().fill(isRest ? palette.text3 : palette.accent)
+                        .frame(width: max(4, geometry.size.width * min(1, max(0, share.isFinite ? share : 0))))
+                }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Tiles in rows that always reach both edges: as many per row as fit at `minTileWidth`, spread so no row is left
+/// with a lone tile (7 tiles become 4 + 3, not 6 + 1). Every tile is as tall as the tallest one.
+struct MacBalancedGrid: Layout {
+    var minTileWidth: CGFloat = 168
+    var spacing: CGFloat = 12
+
+    /// How many tiles each row gets.
+    private func rows(count: Int, width: CGFloat) -> [Int] {
+        guard count > 0 else { return [] }
+        let columns = max(1, Int((width + spacing) / (minTileWidth + spacing)))
+        let rowCount = Int((Double(count) / Double(columns)).rounded(.up))
+        let base = count / rowCount, extra = count % rowCount
+        return (0..<rowCount).map { base + ($0 < extra ? 1 : 0) }
+    }
+
+    private func tileWidth(_ columns: Int, in width: CGFloat) -> CGFloat {
+        max(1, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
+    private func tileHeight(_ subviews: Subviews, rows: [Int], width: CGFloat) -> CGFloat {
+        var index = 0, height: CGFloat = 0
+        for columns in rows {
+            let tile = ProposedViewSize(width: tileWidth(columns, in: width), height: nil)
+            for _ in 0..<columns {
+                height = max(height, subviews[index].sizeThatFits(tile).height)
+                index += 1
+            }
+        }
+        return height
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? minTileWidth * CGFloat(max(1, subviews.count))
+        let rows = rows(count: subviews.count, width: width)
+        guard !rows.isEmpty else { return CGSize(width: width, height: 0) }
+        let height = tileHeight(subviews, rows: rows, width: width)
+        return CGSize(width: width, height: height * CGFloat(rows.count) + spacing * CGFloat(rows.count - 1))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = rows(count: subviews.count, width: bounds.width)
+        let height = tileHeight(subviews, rows: rows, width: bounds.width)
+        var index = 0, y = bounds.minY
+        for columns in rows {
+            let width = tileWidth(columns, in: bounds.width)
+            for column in 0..<columns {
+                subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (width + spacing), y: y),
+                                      proposal: ProposedViewSize(width: width, height: height))
+                index += 1
+            }
+            y += height + spacing
+        }
+    }
+}
+
+/// A 4 pt capsule bar: the accent (or the heat colour) on its 18 % track. Progress towards a goal is never "hot".
 struct MacBar: View {
     var progress: Double
     var height: CGFloat = 4
+    var showsHeat = true
     @Environment(\.orbitPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let clamped = min(1, max(0, progress.isFinite ? progress : 0))
-        let tint = palette.loadTint(clamped)
+        let tint = showsHeat ? palette.loadTint(clamped) : palette.accent
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(tint.opacity(0.18))
@@ -634,7 +874,7 @@ struct MacNotice: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface1, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(palette.surface1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -652,36 +892,42 @@ struct MacEmptyState: View {
     }
 }
 
-/// Standard content column used by every section: constrained width, padding.
+/// The page grid every Mac page shares.
+enum MacLayout {
+    /// The widest a page's content gets.
+    static let contentWidth: CGFloat = 1120
+    /// Left and right of the content; the toolbar's title starts on the same line.
+    static let gutter: CGFloat = 20
+    /// Between the sections of a page.
+    static let section: CGFloat = 28
+    /// Between cards that belong together.
+    static let card: CGFloat = 12
+}
+
+/// The content column of every page: the same width, gutters and top edge everywhere, so switching pages never moves
+/// the left edge. The window's toolbar carries the title, the PC and its status; pages start with content.
 struct MacPage<Content: View>: View {
-    var maxWidth: CGFloat = 1180
+    var maxWidth: CGFloat = MacLayout.contentWidth
     @ViewBuilder var content: Content
 
     var body: some View {
         ScrollView(showsIndicators: true) {
             content
                 .frame(maxWidth: maxWidth, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .padding(.horizontal, MacLayout.gutter)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
         }
     }
 }
 
-/// The one quiet demo line (§4.3): "● Demo · sample data" and a text button to connect a real PC.
-struct MacDemoLine: View {
-    var message = "Demo · sample data"
-    var actionTitle = "Connect your PC"
-    var action: () -> Void
-    @Environment(\.orbitPalette) private var palette
-
-    var body: some View {
-        HStack(spacing: 12) {
-            OrbitStatusPill(.demo, text: message)
-            Spacer(minLength: 8)
-            Button(actionTitle, action: action)
-                .buttonStyle(OrbitTextButtonStyle())
-        }
+extension Color {
+    /// This colour with `amount` (0…1) of `other` mixed in (for hover states; macOS 14 has no `Color.mix`).
+    func mix(with other: Color, amount: Double) -> Color {
+        guard amount > 0, let base = NSColor(self).usingColorSpace(.sRGB), let top = NSColor(other).usingColorSpace(.sRGB),
+              let mixed = base.blended(withFraction: amount, of: top) else { return self }
+        return Color(nsColor: mixed)
     }
 }
 
