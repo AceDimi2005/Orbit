@@ -68,7 +68,7 @@ struct ClassicSettingsView: View {
                                 detail: profile.secondaryHost.isEmpty ? "Not set" : (vm.usingSecondaryAddress ? "\(profile.secondaryHost) · in use" : profile.secondaryHost)
                             )
                         }
-                        .accessibilityHint("Your PC's Tailscale or other remote address, used when the main address doesn't answer")
+                        .accessibilityHint("Your PC's Tailscale or other remote address, used away from home or when the main address doesn't answer")
                     }
                 }
                 .classicRow(tint: theme.classicAccent)

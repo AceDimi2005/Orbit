@@ -68,7 +68,7 @@ struct OrbitIntentClient: Sendable {
         }
     }
 
-    /// The request reached nobody at that address; `error` is what to show if no other address answers either.
+    /// The PC did not answer at that address; `error` is what to show if no other address answers either.
     private struct OrbitIntentHostUnanswered: Error { let error: Error }
 
     private func data(_ method: String, _ path: String, query: [URLQueryItem], body: Data?, host: String) async throws -> Data {
@@ -112,7 +112,7 @@ struct OrbitIntentClient: Sendable {
             reply = try await session.data(for: request)
         } catch {
             let mapped = transportError(error, pinFailed: delegate.pinFailed)
-            if !delegate.pinFailed, OrbitWidgetConnection.reachedNobody(error) { throw OrbitIntentHostUnanswered(error: mapped) }
+            if OrbitWidgetConnection.reachedNobody(error) { throw OrbitIntentHostUnanswered(error: mapped) }
             throw mapped
         }
         guard let http = reply.1 as? HTTPURLResponse else { throw OrbitIntentError.unexpectedReply(pcName) }

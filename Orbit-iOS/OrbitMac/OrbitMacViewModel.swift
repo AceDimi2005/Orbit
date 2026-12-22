@@ -237,13 +237,13 @@ final class OrbitMacViewModel: ObservableObject {
 
     // MARK: Secondary address
     /// Requests go to the current PC's secondary address (for example Tailscale) because its LAN address does
-    /// not answer. Shown as "Remote"; Wake-on-LAN never follows it.
+    /// not answer, or only by a detour. Shown as "Remote"; Wake-on-LAN never follows it.
     @Published private(set) var usingSecondaryAddress = false
     /// Tailscale addresses the agent reported for the current PC; the first becomes its secondary address by itself.
     @Published private(set) var reportedTailscaleAddresses: [String] = []
     private var addressRoute = OrbitAddressRoute()
     private var addressRoutePCID = ""
-    private var lanProbeRunning = false
+    private var addressProbeRunning = false
     private let pathMonitor = NWPathMonitor()
 
     private static let savedPCsKey = "mac.savedPCs.v1"
@@ -385,23 +385,26 @@ final class OrbitMacViewModel: ObservableObject {
             let lastSecondary = UserDefaults.standard.string(forKey: Self.secondaryPathKey(addressRoutePCID)) ?? ""
             addressRoute = OrbitAddressRoute(primary: primary, secondary: secondary, usesSecondary: !secondary.isEmpty && lastSecondary == secondary)
         }
+        if addressRoute.hasSecondary { addressRoute.follow(OrbitNetworkPath(to: primary)) }
         if usingSecondaryAddress != addressRoute.usesSecondary { usingSecondaryAddress = addressRoute.usesSecondary }
     }
 
     /// `/api/status` from the current PC over the route in use. An address that does not answer hands over to the
-    /// other one, which is then kept; while on the secondary address the LAN address is retried in the background (every
-    /// 30 s and after network changes) and wins as soon as it answers.
+    /// other one, which is then kept; meanwhile the preferred one (the LAN address, see `OrbitAddressRoute`) is retried in
+    /// the background and wins as soon as it answers.
     private func fetchStatus(for pc: MacSavedPC, version: Int) async throws -> MacPCMetrics {
         syncAddressRoute()
-        guard addressRoute.hasSecondary, addressRoutePCID == pc.id else { return try await client(for: pc).get("/api/status") }
-        retryLANAddressIfDue(for: pc, version: version)
-        let current = addressRoute.current
+        guard addressRoutePCID == pc.id else { return try await client(for: pc).get("/api/status") }
+        retryPreferredAddressIfDue(for: pc, version: version)
+        guard let second = addressRoute.second else { return try await client(for: pc).get("/api/status") }
+        let first = addressRoute.first, current = addressRoute.current
         do {
-            return try await status(of: pc, at: current, timeout: addressRoute.currentTimeout)
+            let fetched = try await status(of: pc, at: first, timeout: addressRoute.timeout(for: first))
+            if first != current, version == generation { useAddress(first) }
+            return fetched
         } catch where OrbitAddressRoute.mayAnswerElsewhere(error) {
-            guard let other = addressRoute.alternate, other != current, version == generation,
-                  let fetched = try? await status(of: pc, at: other, timeout: 6), version == generation else { throw error }
-            useAddress(other)
+            guard version == generation, let fetched = try? await status(of: pc, at: second, timeout: 6), version == generation else { throw error }
+            useAddress(second)
             return fetched
         }
     }
@@ -411,15 +414,15 @@ final class OrbitMacViewModel: ObservableObject {
         return try JSONDecoder().decode(MacPCMetrics.self, from: await api.data("/api/status", timeout: timeout))
     }
 
-    private func retryLANAddressIfDue(for pc: MacSavedPC, version: Int) {
-        guard !lanProbeRunning, addressRoute.shouldRetryPrimary() else { return }
-        lanProbeRunning = true
-        let lan = addressRoute.primary
+    private func retryPreferredAddressIfDue(for pc: MacSavedPC, version: Int) {
+        guard !addressProbeRunning, let preferred = addressRoute.addressToRetry() else { return }
+        addressProbeRunning = true
+        let timeout = addressRoute.timeout(for: preferred)
         Task { [weak self] in
-            let answered = (try? await self?.status(of: pc, at: lan, timeout: 3)) != nil
+            let answered = (try? await self?.status(of: pc, at: preferred, timeout: timeout)) != nil
             guard let self, self.generation == version else { return }
-            self.lanProbeRunning = false
-            if answered, self.addressRoute.usesSecondary, self.addressRoute.primary == lan { self.useAddress(lan) }
+            self.addressProbeRunning = false
+            if answered, self.addressRoute.preferred == preferred { self.useAddress(preferred) }
         }
     }
 
@@ -477,7 +480,7 @@ final class OrbitMacViewModel: ObservableObject {
         agentUpdateAvailable = false; agentLatestVersion = nil; agentUpdateChannel = nil; agentUpdateMessage = nil
         deck.reset()
         wasOnline = false
-        reportedTailscaleAddresses = []; lanProbeRunning = false
+        reportedTailscaleAddresses = []; addressProbeRunning = false
         syncAddressRoute()
     }
 

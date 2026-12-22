@@ -2,7 +2,8 @@
 
 Also covers the optional per-PC "Secondary IP" (`secondaryAddress`: a Tailscale IPv4 or MagicDNS name):
 payloads from older apps decode without it, it is synced and trimmed, clearing it on a newer edit sticks,
-and `OrbitAddressRoute` keeps requests on the LAN address whenever that answers.
+and `OrbitAddressRoute` keeps requests on the LAN address whenever that answers, except when that is only
+a detour through a Tailscale subnet router (`OrbitNetworkPath`).
 
 No iCloud account, network or device is touched.
 """

@@ -150,6 +150,37 @@ final class StreamSettingsTests: XCTestCase {
         XCTAssertEqual(decoded.frameRate, 120)
     }
 
+    /// Full-size packets do not fit through a VPN: the stream would connect and stay black.
+    func testAStreamThroughAVPNAlwaysUsesSmallPackets() {
+        for choice in Settings.PacketSize.allCases {
+            var settings = Settings()
+            settings.packetSize = choice
+            for address in ["192.168.1.20", "100.128.0.1", "pc.example.com"] {
+                XCTAssertEqual(settings.packetSize(for: address), choice, address)
+            }
+            for address in ["100.64.0.1", "100.127.255.254", "pc.tail1234.ts.net", "[fd7a:115c:a1e0::1]"] {
+                XCTAssertEqual(settings.packetSize(for: address), .remote, address)
+            }
+            XCTAssertEqual(settings.packetSize(for: "192.168.1.196", narrowPath: true), .remote, "a home address reached through a tunnel")
+        }
+    }
+
+    @MainActor
+    func testAStreamThatLostItsVideoOnTheWayDoesNotBlameTheCodec() {
+        let settings = Settings()
+        for address in ["192.168.1.20", "10.0.0.2", "172.20.1.1", "169.254.3.4", "PC2.local"] {
+            XCTAssertFalse(settings.isRemote(address: address, narrowPath: false), address)
+            XCTAssertTrue(settings.isRemote(address: address, narrowPath: true), address)
+        }
+        for address in ["100.123.3.26", "pc.tail1234.ts.net", "203.0.113.7", "172.32.0.1"] {
+            XCTAssertTrue(settings.isRemote(address: address, narrowPath: false), address)
+        }
+        XCTAssertTrue(MoonlightStreamSession.terminationMessage(-101)?.contains("H.264") == true)
+        XCTAssertTrue(MoonlightStreamSession.terminationMessage(-101, remote: true)?.contains("lower the bitrate") == true)
+        XCTAssertEqual(MoonlightStreamSession.terminationMessage(-100, remote: true), MoonlightStreamSession.terminationMessage(-100))
+        XCTAssertNil(MoonlightStreamSession.terminationMessage(0, remote: true))
+    }
+
     // MARK: Bitrate
 
     func testTheManualBitrateStopsAt150MbpsUnlessUnlocked() {

@@ -218,13 +218,12 @@ enum OrbitDeckIntentRunner {
             let fetched: (deck: OrbitDeck, changed: Bool)
             do {
                 fetched = try await OrbitDeckHTTP.fetchDeck(on: target, pcID: connection.id)
-            } catch let error as OrbitDeckRequestError where error.statusCode == nil && error.message == OrbitDeckRequestError.unreachable
-                        && connection.hosts.count > 1 {
-                // Nothing answered on the PC's address: read the deck, and then run the button, on its Secondary IP.
+            } catch let error as OrbitDeckRequestError where error.statusCode == nil && !Task.isCancelled && connection.hosts.count > 1 {
+                // The PC didn't answer on its address: read the deck, and then run the button, on its Secondary IP.
                 let secondary = OrbitDeckHTTP.Target(host: connection.hosts[1], port: connection.port, fingerprint: connection.certificateSHA256, token: token)
                 do {
                     fetched = try await OrbitDeckHTTP.fetchDeck(on: secondary, pcID: connection.id)
-                } catch let other as OrbitDeckRequestError where other.statusCode == nil && other.message == OrbitDeckRequestError.unreachable {
+                } catch let other as OrbitDeckRequestError where other.statusCode == nil {
                     throw error
                 }
                 target = secondary

@@ -123,7 +123,7 @@ struct PCDetailSettingsView: View {
                 Button(String(localized: "Use \(suggestion) (Tailscale)")) { draft.secondaryAddress = suggestion }
             }
             if isSelected, vm.usingSecondaryAddress {
-                note(String(localized: "In use now: the address above isn't answering."))
+                note(String(localized: "In use now instead of the address above."))
             }
             if !secondaryValid {
                 note(String(localized: "Enter only a host name or an IPv4 address, without http:// or a port."), isError: true)
@@ -154,7 +154,7 @@ struct PCDetailSettingsView: View {
         } header: {
             OrbitSettingsHeader(String(localized: "Connection"))
         } footer: {
-            Text("Find my PC fills these in. The Secondary IP is the PC's Tailscale or other remote address: Orbit uses it for everything, streaming included, while the address doesn't answer, and fills in the Tailscale one by itself when the PC has it. The fingerprint is shown in the PC Companion window; a different certificate is refused before anything is sent.")
+            Text("Find my PC fills these in. The Secondary IP is the PC's Tailscale or other remote address: Orbit uses it for everything, streaming included, when you're away from home or the address doesn't answer, and fills in the Tailscale one by itself when the PC has it. The fingerprint is shown in the PC Companion window; a different certificate is refused before anything is sent.")
         }
         .orbitRow()
     }

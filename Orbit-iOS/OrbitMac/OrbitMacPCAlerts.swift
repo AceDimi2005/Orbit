@@ -93,7 +93,7 @@ final class MacPCAlertPoller {
     private func client(for pc: MacSavedPC) -> OrbitAPIClient? {
         let token = MacTokenStore.token(for: pc.id)
         guard !token.isEmpty else { return nil }
-        return try? OrbitAPIClient(host: pc.address, port: pc.securePort, token: token, fingerprint: pc.certificateFingerprint)
+        return try? OrbitAPIClient(host: viewModel?.connectionHost(for: pc) ?? pc.address, port: pc.securePort, token: token, fingerprint: pc.certificateFingerprint)
     }
 
     private func supportsEvents(_ pc: MacSavedPC, client: OrbitAPIClient) async throws -> Bool {

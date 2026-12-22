@@ -349,18 +349,6 @@ final class DualSenseTests: XCTestCase {
         XCTAssertEqual(old.controllerSpeaker, .device)
     }
 
-    func testHomeStepsAsideForAStreamOverTailscale() {
-        var settings = MoonlightStreamSettings()
-        settings.packetSize = .home
-        XCTAssertEqual(settings.packetSize(for: "192.168.1.20"), .home)
-        XCTAssertEqual(settings.packetSize(for: "100.128.0.1"), .home)
-        for address in ["100.64.0.1", "100.127.255.254", "pc.tail1234.ts.net", "[fd7a:115c:a1e0::1]"] {
-            XCTAssertEqual(settings.packetSize(for: address), .auto, address)
-        }
-        settings.packetSize = .remote
-        XCTAssertEqual(settings.packetSize(for: "100.64.0.1"), .remote)
-    }
-
     // MARK: Before the connection
 
     @MainActor

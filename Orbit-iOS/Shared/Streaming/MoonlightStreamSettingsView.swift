@@ -10,7 +10,7 @@ import SwiftUI
 enum MoonlightStreamSettingsCopy {
     static let unlockBitrate = "Unlock allows up to 500 Mbps. Use it only on Ethernet or Wi-Fi 6/7 close to the router: more than your network carries makes the picture stutter."
     static let onThePC = "Matching lets Sunshine switch the PC's display to the stream's resolution. Quitting closes the game when you end the stream, instead of leaving it running to resume later."
-    static let network = "Away uses smaller packets, for streams over the internet or a VPN. Automatic decides from the PC's address."
+    static let network = "Away uses smaller packets, for streams over the internet or a VPN. Automatic picks the right one."
     static let resetTitle = "Reset stream settings?"
     static let resetMessage = "Every stream setting goes back to Orbit's recommended value."
 

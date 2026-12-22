@@ -301,9 +301,11 @@ struct SendToPCService: Sendable {
         ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
     }
 
-    /// Nothing answered at the address (timeout, refused, unreachable): the PC's Secondary IP may work.
+    /// The PC didn't answer at the address (timeout, refused, unreachable, another device with its own certificate): its
+    /// Secondary IP may work.
     static func reachedNobody(_ error: Error) -> Bool {
         if error is SendToPCTimeout { return true }
+        if let refused = error as? OrbitError { return refused.statusCode == nil }
         guard let url = error as? URLError else { return false }
         switch url.code {
         case .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost, .notConnectedToInternet:
