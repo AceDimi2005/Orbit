@@ -369,6 +369,39 @@ enum OrbitWakeTargets {
     }
 }
 
+/// When the Tailscale address a PC reports becomes its Secondary IP by itself, so streaming and everything else
+/// still find the PC when its normal address doesn't answer, without anybody typing an address first.
+///
+/// A Secondary IP the user entered is never replaced, with one exception: a Tailscale IPv4 the PC no longer has
+/// follows the PC to its new one. Clearing the field on a device is remembered there (`setDeclined`).
+enum OrbitTailscaleAddress {
+    /// 100.64.0.0/10, the range Tailscale gives its devices.
+    static func isTailscale(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard parts.count == 4, let first = parts[0], let second = parts[1], parts[2] != nil, parts[3] != nil else { return false }
+        return first == 100 && (64...127).contains(second)
+    }
+
+    /// The Secondary IP to save for a PC that reported `reported`, or nil to leave the profile as it is.
+    static func secondaryToSave(current: String?, primary: String, reported: [String], declined: Bool = false) -> String? {
+        let current = (current ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let address = reported.first(where: { !OrbitAddressRoute.cleanedSecondary($0, primary: primary).isEmpty }) else { return nil }
+        if current.isEmpty { return declined ? nil : address }
+        return isTailscale(current) && !reported.contains(current) ? address : nil
+    }
+
+    private static func declinedKey(_ pcID: String) -> String { "orbit.tailscaleDeclined.\(pcID)" }
+
+    static func isDeclined(_ pcID: String, defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: declinedKey(pcID)) }
+
+    /// Call when the user saves a PC's Secondary IP: clearing one keeps Orbit from filling it in again on this device.
+    static func userSaved(_ secondary: String?, previous: String?, for pcID: String, defaults: UserDefaults = .standard) {
+        let isEmpty = (secondary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let wasEmpty = (previous ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if !isEmpty { defaults.removeObject(forKey: declinedKey(pcID)) } else if !wasEmpty { defaults.set(true, forKey: declinedKey(pcID)) }
+    }
+}
+
 /// Which of a PC's two addresses requests go to: its LAN address whenever that answers, else its
 /// optional secondary address (for example the PC's Tailscale IPv4 or MagicDNS name). While the
 /// secondary address is in use the LAN address is tried again every `primaryRetryInterval` seconds and after
@@ -376,6 +409,9 @@ enum OrbitWakeTargets {
 /// the same on either address. Wake-on-LAN never uses this: magic packets only go to the local network.
 struct OrbitAddressRoute: Equatable, Sendable {
     static let primaryRetryInterval: TimeInterval = 30
+    /// How long the LAN address may take when there is another one to try. It answers within milliseconds at home;
+    /// away from home, waiting any longer only delays the other address.
+    static let primaryTimeout: TimeInterval = 3.5
 
     private(set) var primary: String
     private(set) var secondary: String
@@ -407,6 +443,8 @@ struct OrbitAddressRoute: Equatable, Sendable {
     var hasSecondary: Bool { !secondary.isEmpty }
     /// Where requests go now.
     var current: String { usesSecondary ? secondary : primary }
+    /// How long to wait for `current` before trying the other address.
+    var currentTimeout: TimeInterval { usesSecondary ? 6 : Self.primaryTimeout }
     /// The other address, tried when `current` does not answer; nil without a secondary address.
     var alternate: String? { hasSecondary ? (usesSecondary ? primary : secondary) : nil }
 

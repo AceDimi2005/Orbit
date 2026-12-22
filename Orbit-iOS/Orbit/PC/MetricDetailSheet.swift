@@ -16,12 +16,19 @@ enum PCMetricDetail: Identifiable, Hashable {
         }
     }
 
-    var title: String {
+    func title(in layout: DashboardConfiguration) -> String {
         switch self {
         case .ring(.cpu): "Processor"
         case .ring(.gpu): "Graphics"
-        case .ring(let metric): metric.longTitle
-        case .tile(let tile): tile.title
+        case .ring(let metric): layout.longTitle(metric)
+        case .tile(let tile): layout.title(tile)
+        }
+    }
+
+    var sensorID: String? {
+        switch self {
+        case .ring(let metric): metric.sensorID
+        case .tile(let tile): tile.sensorID
         }
     }
 }
@@ -78,7 +85,7 @@ struct MetricDetailSheet: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle(detail.title)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -96,11 +103,24 @@ struct MetricDetailSheet: View {
 
     // MARK: Hero
 
+    private var title: String { detail.title(in: vm.dashboardConfiguration) }
+
+    /// The HWiNFO sensor this sheet is about, if it is one.
+    private var pin: PCSensorPin? { vm.dashboardConfiguration.pin(detail.sensorID) }
+    private var sensorReading: OrbitSensorReading? { pin.flatMap { vm.sensorReadings[$0.id] } }
+
+    /// The colour the user gave this ring, if any.
+    private var ringColor: Color? {
+        guard case .ring(let metric) = detail, let index = vm.dashboardConfiguration.ringMetrics.firstIndex(of: metric),
+              vm.dashboardConfiguration.ringColors.indices.contains(index) else { return nil }
+        return vm.dashboardConfiguration.ringColors[index].flatMap(Color.init(orbitHex:))
+    }
+
     @ViewBuilder
     private var hero: some View {
         VStack(spacing: OrbitSpacing.s) {
             if let progress = ringProgress {
-                OrbitRing(progress: progress, tint: isNeutral ? palette.accent : palette.loadTint(progress), lineWidth: 14)
+                OrbitRing(progress: progress, tint: isNeutral ? ringColor ?? palette.accent : palette.loadTint(progress, base: ringColor), lineWidth: 14)
                     .frame(width: 168, height: 168)
                     .overlay {
                         PCReadingValueText(heroParts, style: .hero, color: isNeutral ? nil : palette.valueColor(progress))
@@ -133,12 +153,14 @@ struct MetricDetailSheet: View {
 
     /// Watts, frames, clock and fans fill in the accent and never turn orange or red.
     private var isNeutral: Bool {
+        if let pin { return pin.isNeutral }
         if case .ring(let metric) = detail { return metric.isNeutral }
         return false
     }
 
     private var ringProgress: Double? {
         guard metrics.telemetryAvailable != false else { return nil }
+        if let pin { return pin.fraction(sensorReading?.value, highest: vm.fullScale(of: pin)) }
         switch detail {
         case .ring(let metric): return PCRingReading.fraction(metric, metrics: metrics, peaks: vm.readingPeaks)
         case .tile(.storage): return PCRingReading.fraction(.storage, metrics: metrics, peaks: vm.readingPeaks)
@@ -149,6 +171,10 @@ struct MetricDetailSheet: View {
     }
 
     private var heroParts: [PCValuePart] {
+        if let pin {
+            guard metrics.telemetryAvailable != false, let value = sensorReading?.value else { return [] }
+            return [PCSensorFormat.part(value, pin: pin)]
+        }
         switch detail {
         case .ring(let metric):
             guard metrics.telemetryAvailable != false, let value = PCRingReading.value(metric, metrics: metrics) else { return [] }
@@ -170,6 +196,7 @@ struct MetricDetailSheet: View {
     }
 
     private var heroCaption: String? {
+        if pin != nil { return sensorReading == nil ? vm.sensorNote : "Read by HWiNFO" }
         switch detail {
         case .ring(.fps):
             // The game is already the heading.
@@ -201,6 +228,7 @@ struct MetricDetailSheet: View {
             guard let game = metrics.activeGame, !game.isEmpty else { return "No game running" }
             return game
         case .tile(.uptime): return "Since Windows started"
+        case .ring(.sensor), .tile(.sensor): return pin?.sensor ?? "HWiNFO"
         }
     }
 
@@ -209,6 +237,11 @@ struct MetricDetailSheet: View {
     private var series: [Series] {
         let h = vm.history
         func last(_ values: [Double]) -> [Double] { Array(values.suffix(Self.window)) }
+        if let pin {
+            let scale = PCSensorFormat.chartScale(pin, highest: vm.fullScale(of: pin))
+            return [Series(name: pin.title, values: last(vm.sensorHistory[pin.id] ?? []).map { $0 / scale.divisor }, isPrimary: true)]
+                .filter { $0.values.count >= 2 }
+        }
         switch detail {
         case .ring(.cpu): return [Series(name: "CPU", values: last(h.cpuUsage), isPrimary: true)].filter { $0.values.count >= 2 }
         case .ring(.gpu): return [Series(name: "GPU", values: last(h.gpuUsage), isPrimary: true)].filter { $0.values.count >= 2 }
@@ -235,11 +268,12 @@ struct MetricDetailSheet: View {
         case .tile(.diskActivity): return [Series(name: "Read", values: last(h.diskRead), isPrimary: true)].filter { $0.values.count >= 2 }
         case .tile(.cpuClock): return [Series(name: "Clock", values: last(h.cpuClock).map { $0 / 1000 }, isPrimary: true)].filter { $0.values.count >= 2 }
         case .ring(.storage), .tile(.storage), .tile(.fans), .tile(.coolant), .tile(.uptime),
-             .ring(.coolantTemperature), .ring(.cpuFan), .ring(.gpuFan): return []
+             .ring(.coolantTemperature), .ring(.cpuFan), .ring(.gpuFan), .ring(.sensor), .tile(.sensor): return []
         }
     }
 
     private var unit: String {
+        if let pin { return PCSensorFormat.chartScale(pin, highest: vm.fullScale(of: pin)).unit }
         switch detail {
         case .ring(.cpu), .ring(.gpu), .tile(.load): return "%"
         case .ring(.memory), .ring(.vram), .tile(.vram), .tile(.memory): return "GB"
@@ -322,7 +356,7 @@ struct MetricDetailSheet: View {
             }
             .frame(height: dynamicTypeSize.isAccessibilitySize ? 220 : 160)
             .animation(.linear(duration: 0.3), value: series.map(\.values))
-            .accessibilityLabel("\(detail.title) over the last minute")
+            .accessibilityLabel("\(title) over the last minute")
         }
         .padding(OrbitSpacing.cardPadding)
         .orbitCard()
@@ -382,6 +416,13 @@ struct MetricDetailSheet: View {
             list = [("Read", m.diskReadMBps.map { "\(PCFormat.megabytes($0)) MB/s" }), ("Write", m.diskWriteMBps.map { "\(PCFormat.megabytes($0)) MB/s" })]
         case .tile(.coolant), .ring(.coolantTemperature):
             list = [("Coolant", temp(m.liquidTemp)), ("CPU", temp(m.cpuTemp))]
+        case .ring(.sensor), .tile(.sensor):
+            guard let pin else { return [] }
+            func shown(_ value: Double?) -> String? {
+                value.map { let part = PCSensorFormat.part($0, pin: pin); return PCSensorFormat.text(part) }
+            }
+            list = [("Now", shown(sensorReading?.value)), ("Lowest", shown(sensorReading?.min)), ("Average", shown(sensorReading?.avg)),
+                    ("Highest", shown(sensorReading?.max)), ("HWiNFO name", pin.name == nil ? nil : pin.label)]
         case .tile(.uptime):
             list = [("Uptime", m.uptimeSeconds > 0 ? PCFormat.uptimeShort(m.uptimeSeconds) : nil),
                     ("Last reading", vm.lastUpdated?.formatted(date: .omitted, time: .standard))]

@@ -247,12 +247,13 @@ struct OrbitPalette: Equatable, Sendable {
         return result
     }
 
-    /// The fill for a load reading: the accent, `warning` from 85 %, `danger` from 95 %. `nil` stays the accent.
-    func loadTint(_ fraction: Double?) -> Color {
-        guard let fraction, fraction.isFinite else { return accent }
+    /// The fill for a load reading: the accent (or the colour the user gave it), `warning` from 85 %, `danger`
+    /// from 95 %. `nil` stays the accent.
+    func loadTint(_ fraction: Double?, base: Color? = nil) -> Color {
+        guard let fraction, fraction.isFinite else { return base ?? accent }
         if fraction >= 0.95 { return danger }
         if fraction >= 0.85 { return warning }
-        return accent
+        return base ?? accent
     }
 
     /// The colour of a value's text: `text1`, or the heat colour when the reading is hot.
@@ -836,6 +837,8 @@ struct OrbitRingItem: Identifiable {
     var progress: Double?
     /// nil: the accent, turning `warning` at 85 % and `danger` at 95 %. A fixed tint never heats up.
     var tint: Color? = nil
+    /// The user's colour for this ring, in place of the accent. Unlike `tint` it still heats up.
+    var baseTint: Color? = nil
 }
 
 /// A ring with its value in the centre (`numRing` + unit), the label in `subhead.semibold` and the caption in
@@ -847,7 +850,7 @@ struct OrbitRingStat: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            OrbitRing(progress: item.progress, tint: item.tint ?? palette.loadTint(item.progress))
+            OrbitRing(progress: item.progress, tint: item.tint ?? palette.loadTint(item.progress, base: item.baseTint))
                 .aspectRatio(1, contentMode: .fit)
                 .frame(maxWidth: maxDiameter, maxHeight: maxDiameter)
                 .overlay {
@@ -893,7 +896,7 @@ struct OrbitRingCluster: View {
                     if index > 0 { OrbitListDivider(leadingInset: 56) }
                     selectable(item) {
                         HStack(spacing: 12) {
-                            OrbitRing(progress: item.progress, tint: item.tint ?? palette.loadTint(item.progress), lineWidth: 4)
+                            OrbitRing(progress: item.progress, tint: item.tint ?? palette.loadTint(item.progress, base: item.baseTint), lineWidth: 4)
                                 .frame(width: 28, height: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.label)

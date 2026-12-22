@@ -49,6 +49,7 @@
 		A2000000000000000000013C /* ReadingsEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014C /* ReadingsEditorView.swift */; };
 		A2000000000000000000013B /* MetricDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014B /* MetricDetailSheet.swift */; };
 		A2000000000000000000013A /* ReadingsGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000014A /* ReadingsGrid.swift */; };
+		A9000000000000000000D802 /* SensorReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D801 /* SensorReadings.swift */; };
 		A20000000000000000000139 /* StreamLaunchCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000149 /* StreamLaunchCard.swift */; };
 		A20000000000000000000138 /* RingCluster.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000148 /* RingCluster.swift */; };
 		A20000000000000000000137 /* PCHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000147 /* PCHeader.swift */; };
@@ -430,6 +431,7 @@
 		B2000000000000000000014C /* ReadingsEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingsEditorView.swift; sourceTree = "<group>"; };
 		B2000000000000000000014B /* MetricDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDetailSheet.swift; sourceTree = "<group>"; };
 		B2000000000000000000014A /* ReadingsGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingsGrid.swift; sourceTree = "<group>"; };
+		B2000000000000000000D801 /* SensorReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorReadings.swift; sourceTree = "<group>"; };
 		B20000000000000000000149 /* StreamLaunchCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamLaunchCard.swift; sourceTree = "<group>"; };
 		B20000000000000000000148 /* RingCluster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingCluster.swift; sourceTree = "<group>"; };
 		B20000000000000000000147 /* PCHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCHeader.swift; sourceTree = "<group>"; };
@@ -771,6 +773,7 @@
 				B20000000000000000000148 /* RingCluster.swift */,
 				B20000000000000000000149 /* StreamLaunchCard.swift */,
 				B2000000000000000000014A /* ReadingsGrid.swift */,
+				B2000000000000000000D801 /* SensorReadings.swift */,
 				B2000000000000000000014B /* MetricDetailSheet.swift */,
 				B2000000000000000000014C /* ReadingsEditorView.swift */,
 				B20000000000000000000161 /* PCPages.swift */,
@@ -1388,6 +1391,7 @@
 				A2000000000000000000013C /* ReadingsEditorView.swift in Sources */,
 				A2000000000000000000013B /* MetricDetailSheet.swift in Sources */,
 				A2000000000000000000013A /* ReadingsGrid.swift in Sources */,
+				A9000000000000000000D802 /* SensorReadings.swift in Sources */,
 				A20000000000000000000139 /* StreamLaunchCard.swift in Sources */,
 				A20000000000000000000138 /* RingCluster.swift in Sources */,
 				A20000000000000000000137 /* PCHeader.swift in Sources */,

@@ -128,6 +128,15 @@ struct PCTileReading {
             return PCTileReading(parts: [part], heat: heat, visual: visual)
         }
         switch tile {
+        case .sensor(let id):
+            guard let pin = vm.dashboardConfiguration.pin(id) else { return PCTileReading(parts: [], heat: nil, visual: .caption("Not reported")) }
+            let reading = vm.sensorReadings[id]
+            guard live, let value = reading?.value else {
+                return PCTileReading(parts: [], heat: nil, visual: .caption(vm.sensorNote ?? "Not reported"))
+            }
+            let series = vm.sensorHistory[id] ?? []
+            return PCTileReading(parts: [PCSensorFormat.part(value, pin: pin)], heat: pin.isNeutral ? nil : pin.fraction(value, highest: nil),
+                                 visual: series.count >= 3 ? .sparkline(series) : .caption(PCSensorFormat.shortSource(pin.sensor)))
         case .load:
             guard live else { return PCTileReading(parts: [], heat: nil, visual: .caption("Not reported")) }
             var parts = [PCValuePart(value: PCFormat.whole(m.cpuUsage), unit: "%")], labels = ["CPU"]
@@ -230,7 +239,7 @@ struct PCTileReading {
 /// A metric tile: the label and a chevron, the value (warm or hot values change colour, nothing else), and
 /// one picture under it: a 4 pt bar, a 28 pt sparkline or a caption.
 struct PCReadingTileView: View {
-    let tile: PCReadingTile
+    let title: String
     let reading: PCTileReading
     var dimmed = false
     @Environment(\.orbitPalette) private var palette
@@ -238,7 +247,7 @@ struct PCReadingTileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(tile.title)
+                Text(title)
                     .font(.orbitSubheadStrong)
                     .foregroundStyle(palette.text2)
                     .lineLimit(2)
@@ -261,7 +270,7 @@ struct PCReadingTileView: View {
         .frame(maxWidth: .infinity, minHeight: 112, maxHeight: .infinity, alignment: .topLeading)
         .orbitCard(radius: OrbitRadius.tile)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tile.title)
+        .accessibilityLabel(title)
         .accessibilityValue(spokenValue)
         .accessibilityAddTraits(.isButton)
     }
@@ -332,7 +341,7 @@ struct PCReadingsGrid: View {
 
     private func tileButton(_ tile: PCReadingTile) -> some View {
         Button { onSelect(tile) } label: {
-            PCReadingTileView(tile: tile, reading: PCTileReading.make(tile, vm: vm), dimmed: dimmed)
+            PCReadingTileView(title: vm.dashboardConfiguration.title(tile), reading: PCTileReading.make(tile, vm: vm), dimmed: dimmed)
         }
         .buttonStyle(OrbitPlainPressStyle())
     }

@@ -5,6 +5,8 @@ import SwiftUI
 // 4.7.0 and later (features `sensors` and `hwinfo`): GET /api/sensors, GET and PUT /api/sensors/source. HWiNFO is an
 // optional source the PC reads through HWiNFO's shared memory; an older PC Companion answers 404, which the screens
 // show as "update the PC Companion". Both routes need the encrypted connection.
+// The sensors a layout pins to the PC tab come through the small `GET /api/sensors/readings?ids=` (4.8.0, feature
+// `sensorReadings`); an older PC Companion sends its full list instead.
 
 // MARK: - Models
 
@@ -80,6 +82,7 @@ struct OrbitSensorReading: Decodable, Identifiable, Hashable, Sendable {
     var type: String
     var unit: String
     var value: Double?
+    /// Lowest, highest and average since HWiNFO started (or was reset).
     var min: Double?
     var max: Double?
     var avg: Double?
@@ -124,11 +127,18 @@ struct OrbitSensorsSnapshot: Decodable, Sendable {
     var groups: [OrbitSensorGroup]
 }
 
+/// `GET /api/sensors/readings?ids=…`: only the sensors asked for.
+struct OrbitSensorReadingsReply: Decodable, Sendable {
+    /// HWiNFO is sharing its sensors right now.
+    var available: Bool
+    var readings: [OrbitSensorReading]
+}
+
 private struct OrbitSensorSourceBody: Encodable { let source: String }
 
 extension OrbitSensorsSnapshot {
     private static func reading(_ id: String, _ label: String, _ type: String, _ unit: String, _ value: Double) -> OrbitSensorReading {
-        OrbitSensorReading(id: id, label: label, type: type, unit: unit, value: value, min: nil, max: nil, avg: nil)
+        OrbitSensorReading(id: id, label: label, type: type, unit: unit, value: value, min: value * 0.72, max: value * 1.12, avg: value * 0.94)
     }
 
     /// Demo mode's sample sensors: clearly sample values, never read from a PC.
@@ -164,11 +174,20 @@ extension OrbitSensorsSnapshot {
 enum OrbitSensorsAPI {
     static let sensorsPath = "/api/sensors"
     static let sourcePath = "/api/sensors/source"
+    static let readingsPath = "/api/sensors/readings"
 
     /// nil: the PC Companion predates sensor sources (404).
     static func sensors(_ client: OrbitAPIClient) async throws -> OrbitSensorsSnapshot? {
         do {
             let reply: OrbitSensorsSnapshot = try await client.get(sensorsPath)
+            return reply
+        } catch let error as OrbitError where error.statusCode == 404 { return nil }
+    }
+
+    /// Only these sensors. nil: the PC Companion has no such route (before 4.8.0).
+    static func readings(_ client: OrbitAPIClient, ids: [String]) async throws -> OrbitSensorReadingsReply? {
+        do {
+            let reply: OrbitSensorReadingsReply = try await client.get(readingsPath, query: [URLQueryItem(name: "ids", value: ids.joined(separator: ","))])
             return reply
         } catch let error as OrbitError where error.statusCode == 404 { return nil }
     }
@@ -392,14 +411,20 @@ struct SensorSourceSection: View {
 
 // MARK: - All sensors
 
-/// Every sensor HWiNFO shares, grouped as HWiNFO groups them, with live values.
+/// Every sensor HWiNFO shares, grouped as HWiNFO groups them, with live values. Tapping one adds it to the PC tab.
 struct AllSensorsView: View {
     @ObservedObject var vm: OrbitViewModel
+    /// The layout a tap changes: the readings editor's draft, else the one in use.
+    var layout: Binding<DashboardConfiguration>? = nil
     @StateObject private var model = OrbitSensorsController()
     @Environment(\.scenePhase) private var scenePhase
     @State private var search = ""
 
     private var canUsePC: Bool { !vm.isDemoMode && vm.metrics.isOnline }
+
+    private var target: Binding<DashboardConfiguration> {
+        layout ?? Binding(get: { vm.dashboardConfiguration }, set: { vm.dashboardConfiguration = $0 })
+    }
 
     private var visibleGroups: [OrbitSensorGroup] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -453,12 +478,16 @@ struct AllSensorsView: View {
                 .orbitRow()
             }
 
+            if !visibleGroups.isEmpty {
+                Section { PCSubpageMessage(text: "Tap a sensor to show it on the PC tab, as a tile or in one of the three rings.") }
+                    .orbitRow()
+            }
+
             ForEach(visibleGroups) { group in
                 Section {
                     ForEach(group.readings) { reading in
-                        OrbitListRow(reading.label, value: reading.formatted, numericValue: true, showsChevron: false)
+                        SensorPinRow(reading: reading, group: group, layout: target)
                             .listRowInsets(EdgeInsets())
-                            .accessibilityElement(children: .combine)
                     }
                 } header: {
                     PCSubpageHeader(group.name)

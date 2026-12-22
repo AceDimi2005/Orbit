@@ -463,6 +463,14 @@ final class OrbitViewModel: ObservableObject {
     /// The highest watts, frame rate, clock and CPU fan speed this PC has reported: the full mark of the rings
     /// for readings without a natural 100 %. Per PC, on this device only.
     @Published private(set) var readingPeaks = PCReadingPeaks()
+    /// The latest values of the HWiNFO sensors on the PC tab, by sensor ID.
+    @Published private(set) var sensorReadings: [String: OrbitSensorReading] = [:]
+    /// Their last `MetricHistory.capacity` values, for sparklines and the detail chart.
+    @Published private(set) var sensorHistory: [String: [Double]] = [:]
+    /// Why sensors on the PC tab have no value ("HWiNFO isn't sharing"); nil while they do.
+    @Published private(set) var sensorNote: String?
+    /// The PC Companion has no small readings route: its full sensor list is read instead.
+    private var usesFullSensorList = false
     @Published var widgetToken: String?
     @Published var isLoadingWidgetToken = false
     @Published var widgetSetupError: String?
@@ -501,7 +509,7 @@ final class OrbitViewModel: ObservableObject {
     /// Requests go to the selected PC's secondary address (for example its Tailscale address) because its
     /// LAN address does not answer. Shown as "Remote"; Wake-on-LAN never follows it.
     @Published private(set) var usingSecondaryAddress = false
-    /// Tailscale addresses the agent reported for the selected PC, offered in its profile as the secondary address.
+    /// Tailscale addresses the agent reported for the selected PC; the first becomes its secondary address (`adoptTailscaleAddress`).
     @Published private(set) var reportedTailscaleAddresses: [String] = []
     /// LAN address or secondary address for the selected PC; `connectionHost()` reads it, `fetchStatus` moves it.
     private var addressRoute = OrbitAddressRoute()
@@ -644,6 +652,7 @@ final class OrbitViewModel: ObservableObject {
         appIcons.reset()
         volumeCommands.cancel()
         lastVolumeChangeTime = .distantPast; isDraggingVolume = false
+        sensorReadings = [:]; sensorHistory = [:]; sensorNote = nil; usesFullSensorList = false
         metrics = PCMetrics(); history = MetricHistory(); specs = nil; games = []; sunshineInfo = nil; lastUpdated = nil; pingMs = 0
         widgetToken = nil; widgetSetupError = nil
         processes = []; processesError = nil; processActionStatus = nil; lastProcessesUpdated = nil; processGpuStatus = nil
@@ -699,7 +708,7 @@ final class OrbitViewModel: ObservableObject {
         retryLANAddressIfDue(version: version)
         let current = addressRoute.current
         do {
-            return try await statusData(from: current, timeout: 6)
+            return try await statusData(from: current, timeout: addressRoute.currentTimeout)
         } catch where OrbitAddressRoute.mayAnswerElsewhere(error) {
             guard let other = addressRoute.alternate, other != current, generation == version,
                   let data = try? await statusData(from: other, timeout: 6), generation == version else { throw error }
@@ -880,6 +889,7 @@ final class OrbitViewModel: ObservableObject {
             await updateLiveActivity()
             publishWidgetSnapshot(decoded)
             OrbitWatchBridge.shared.pushStateToWatch()
+            await refreshPinnedSensors(version: version)
             guard generation == version, !Task.isCancelled else { return }
             // The real PC answers after being offline or not yet connected: a good moment for the rating prompt.
             if !wasOnline && decoded.isOnline { OrbitReviewPrompter.shared.noteGoodMoment(.connected) }
@@ -928,10 +938,73 @@ final class OrbitViewModel: ObservableObject {
         metrics.networkDownloadMBps = metrics.networkDownloadMBps.map { max(0.1, drift($0, by: 2.5, in: 0.1...60)) }
         metrics.diskReadMBps = metrics.diskReadMBps.map { max(0.1, drift($0, by: 6, in: 0.1...200)) }
         metrics.uptimeSeconds += 2
+        applyDemoSensors()
         history.append(metrics)
         recordReadingPeaks(metrics)
         lastUpdated = Date()
     }
+    /// Reads the HWiNFO sensors the PC tab shows (nothing at all without any). A failure only empties those tiles:
+    /// the PC itself just answered.
+    private func refreshPinnedSensors(version: Int) async {
+        let ids = dashboardConfiguration.shownSensorIDs
+        guard !ids.isEmpty else {
+            if !sensorReadings.isEmpty || sensorNote != nil { sensorReadings = [:]; sensorHistory = [:]; sensorNote = nil }
+            return
+        }
+        do {
+            let client = try companionClient()
+            var reply: OrbitSensorReadingsReply?
+            if !usesFullSensorList { reply = try await OrbitSensorsAPI.readings(client, ids: ids) }
+            guard generation == version, !Task.isCancelled else { return }
+            if reply == nil {
+                usesFullSensorList = true
+                let all = try await OrbitSensorsAPI.sensors(client)
+                guard generation == version, !Task.isCancelled else { return }
+                reply = all.map { OrbitSensorReadingsReply(available: $0.source.hwinfo.available, readings: $0.groups.flatMap(\.readings)) }
+            }
+            guard let reply else {
+                sensorReadings = [:]; sensorHistory = [:]; sensorNote = "Update the PC Companion"
+                return
+            }
+            show(sensors: reply.readings, ids: ids)
+            sensorNote = reply.available ? nil : "HWiNFO isn't sharing"
+        } catch {
+            guard generation == version, !Task.isCancelled else { return }
+            sensorReadings = [:]
+            sensorNote = "Not reported"
+        }
+    }
+
+    private func show(sensors: [OrbitSensorReading], ids: [String]) {
+        let wanted = Set(ids)
+        sensorReadings = Dictionary(sensors.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var history = sensorHistory.filter { wanted.contains($0.key) }, peaks = readingPeaks, raised = false
+        for id in ids {
+            // A gap starts the line again, as in `MetricHistory`: no made-up samples.
+            guard let value = sensorReadings[id]?.value, value.isFinite else { history[id] = nil; continue }
+            history[id] = Array(((history[id] ?? []) + [value]).suffix(MetricHistory.capacity))
+            if dashboardConfiguration.pin(id)?.hasOwnScale == false, peaks.record(sensor: id, value) { raised = true }
+        }
+        sensorHistory = history
+        if raised { saveReadingPeaks(peaks) }
+    }
+
+    /// What a full ring of this sensor stands for: the highest value seen here or since HWiNFO started.
+    func fullScale(of pin: PCSensorPin) -> Double? {
+        [readingPeaks.highest(sensor: pin.id), sensorReadings[pin.id]?.max].compactMap { $0 }.filter(\.isFinite).max()
+    }
+
+    private func applyDemoSensors() {
+        let ids = dashboardConfiguration.shownSensorIDs
+        guard !ids.isEmpty else { return }
+        let sample = OrbitSensorsSnapshot.demo.groups.flatMap(\.readings).filter { ids.contains($0.id) }
+        show(sensors: sample.map { reading in
+            var moved = reading
+            moved.value = reading.value.map { $0 * Double.random(in: 0.97...1.03) }
+            return moved
+        }, ids: ids)
+    }
+
     func fetchNetworkConfigFromPC() async {
         guard !isDemoMode else { return }
         let version = generation
@@ -939,6 +1012,7 @@ final class OrbitViewModel: ObservableObject {
             let info = try JSONDecoder().decode(PCNetworkConfigResponse.self, from: await request("/api/network-info"))
             guard generation == version else { return }
             reportedTailscaleAddresses = (info.tailscaleAddresses ?? []).filter { OrbitAddressRoute.isBareHost($0) }
+            adoptTailscaleAddress()
             // Through the secondary address the agent describes the adapter that request arrived on (Tailscale),
             // not the LAN adapter Wake-on-LAN needs: keep the saved LAN address, MAC, mask and broadcast.
             if !usingSecondaryAddress {
@@ -960,6 +1034,20 @@ final class OrbitViewModel: ObservableObject {
                 UserDefaults.standard.set(previouslyEnteredNames, forKey: overrideKey)
             }
         } catch { if version == generation { statusLog = "Network details unavailable: \(error.localizedDescription)" } }
+    }
+    /// The PC's Tailscale address becomes its Secondary IP when it has none, so a stream started away from home
+    /// finds the PC there. Saved like any edit, so it syncs to the Mac and Apple TV.
+    private func adoptTailscaleAddress() {
+        guard hasSecureConnection, let index = savedPCs.firstIndex(where: { $0.id == selectedPCID }),
+              let address = OrbitTailscaleAddress.secondaryToSave(current: savedPCs[index].secondaryAddress, primary: savedPCs[index].address,
+                                                                  reported: reportedTailscaleAddresses,
+                                                                  declined: OrbitTailscaleAddress.isDeclined(selectedPCID)) else { return }
+        savedPCs[index].secondaryAddress = address
+        savedPCs[index].updatedAt = Date().timeIntervalSince1970
+        PCProfileStore.save(savedPCs)
+        // `persistSelectedPC` also hands the address to the widgets; the Watch gets it with the next state push.
+        persistSelectedPC()
+        syncAddressRoute()
     }
     /// Profiles paired before 4.2 stored the Bonjour `.local` name as the address. Once the
     /// agent reports the IPv4 address the phone connected through, switch the profile to it
@@ -1069,6 +1157,9 @@ final class OrbitViewModel: ObservableObject {
         guard reading.isOnline, reading.telemetryAvailable != false else { return }
         var peaks = readingPeaks
         guard peaks.record(PCRingReading.peakReadings(reading)) else { return }
+        saveReadingPeaks(peaks)
+    }
+    private func saveReadingPeaks(_ peaks: PCReadingPeaks) {
         readingPeaks = peaks
         if let data = try? JSONEncoder().encode(peaks) { UserDefaults.standard.set(data, forKey: readingPeaksKey) }
     }

@@ -22,7 +22,7 @@ enum OrbitTips {
 struct PCOverviewTip: Tip {
     var id: String { "orbit.tip.pc.\(OrbitTips.generation)" }
     var title: Text { Text("Your PC at a glance") }
-    var message: Text? { Text("The rings show CPU, GPU and memory: tap one for its history. Sleep, Restart and Shut down are under Power.") }
+    var message: Text? { Text("The rings show CPU, GPU and memory: tap one for its history, or touch and hold to choose others and their colours. Sleep, Restart and Shut down are under Power.") }
     var image: Image? { Image(systemName: "gauge.with.dots.needle.67percent") }
 }
 

@@ -239,7 +239,7 @@ final class OrbitMacViewModel: ObservableObject {
     /// Requests go to the current PC's secondary address (for example Tailscale) because its LAN address does
     /// not answer. Shown as "Remote"; Wake-on-LAN never follows it.
     @Published private(set) var usingSecondaryAddress = false
-    /// Tailscale addresses the agent reported for the current PC, offered as its secondary address.
+    /// Tailscale addresses the agent reported for the current PC; the first becomes its secondary address by itself.
     @Published private(set) var reportedTailscaleAddresses: [String] = []
     private var addressRoute = OrbitAddressRoute()
     private var addressRoutePCID = ""
@@ -389,7 +389,7 @@ final class OrbitMacViewModel: ObservableObject {
         retryLANAddressIfDue(for: pc, version: version)
         let current = addressRoute.current
         do {
-            return try await status(of: pc, at: current, timeout: 6)
+            return try await status(of: pc, at: current, timeout: addressRoute.currentTimeout)
         } catch where OrbitAddressRoute.mayAnswerElsewhere(error) {
             guard let other = addressRoute.alternate, other != current, version == generation,
                   let fetched = try? await status(of: pc, at: other, timeout: 6), version == generation else { throw error }
@@ -642,6 +642,16 @@ final class OrbitMacViewModel: ObservableObject {
             let info: MacNetworkConfig = try await client(for: pc).get("/api/network-info")
             guard version == generation, let index = savedPCs.firstIndex(where: { $0.id == pc.id }) else { return }
             reportedTailscaleAddresses = (info.tailscaleAddresses ?? []).filter { OrbitAddressRoute.isBareHost($0) }
+            // The PC's Tailscale address becomes its Secondary IP when it has none, so a stream started away from
+            // home finds the PC there. It syncs to the other devices like any edit.
+            if pc.isSecure, let address = OrbitTailscaleAddress.secondaryToSave(
+                current: savedPCs[index].secondaryAddress, primary: savedPCs[index].address,
+                reported: reportedTailscaleAddresses, declined: OrbitTailscaleAddress.isDeclined(pc.id)) {
+                savedPCs[index].secondaryAddress = address
+                savedPCs[index].updatedAt = Date().timeIntervalSince1970
+                persistSavedPCs()
+                syncAddressRoute()
+            }
             // Through the secondary address the agent describes that adapter (Tailscale), not the LAN one
             // Wake-on-LAN needs: keep the saved LAN address, MAC, mask and broadcast.
             guard !usingSecondaryAddress else { return }

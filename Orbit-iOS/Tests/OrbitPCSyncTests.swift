@@ -161,6 +161,35 @@ enum OrbitPCSyncTests {
         for bad in ["https://100.64.1.2", "100.64.1.2:8766", "100.64.1.2/api", "pc name", "fe80::1", ""] {
             check(OrbitAddressRoute.cleanedSecondary(bad, primary: "10.0.0.2").isEmpty, "\(bad) is not a bare host")
         }
+        check(OrbitAddressRoute(primary: "10.0.0.2", secondary: "100.64.1.2").currentTimeout < 5
+              && OrbitAddressRoute(primary: "10.0.0.2", secondary: "100.64.1.2", usesSecondary: true).currentTimeout >= 6,
+              "the LAN address is given up sooner than the remote one")
+
+        // 9. The Tailscale address the PC reports becomes its secondary address by itself.
+        typealias Tailscale = OrbitTailscaleAddress
+        for (host, expected) in [("100.64.0.1", true), ("100.127.255.254", true), ("100.63.0.1", false), ("100.128.0.1", false),
+                                 ("192.168.1.2", false), ("100.101.102", false), ("100.101.102.300", false), ("pc.tail1.ts.net", false), ("", false)] {
+            check(Tailscale.isTailscale(host) == expected, "\(host) in the Tailscale range: \(expected)")
+        }
+        check(Tailscale.secondaryToSave(current: nil, primary: "192.168.1.80", reported: ["100.101.102.103"]) == "100.101.102.103", "filled in when empty")
+        check(Tailscale.secondaryToSave(current: " ", primary: "192.168.1.80", reported: ["100.101.102.103"]) == "100.101.102.103", "blank counts as empty")
+        check(Tailscale.secondaryToSave(current: nil, primary: "192.168.1.80", reported: []) == nil, "nothing without Tailscale")
+        check(Tailscale.secondaryToSave(current: nil, primary: "100.101.102.103", reported: ["100.101.102.103"]) == nil, "never the PC's own address")
+        check(Tailscale.secondaryToSave(current: nil, primary: "192.168.1.80", reported: ["100.101.102.103"], declined: true) == nil, "not after the user cleared it")
+        check(Tailscale.secondaryToSave(current: "gaming-pc.tail1234.ts.net", primary: "192.168.1.80", reported: ["100.101.102.103"]) == nil, "an entered name stays")
+        check(Tailscale.secondaryToSave(current: "10.8.0.2", primary: "192.168.1.80", reported: ["100.101.102.103"]) == nil, "another VPN's address stays")
+        check(Tailscale.secondaryToSave(current: "100.101.102.103", primary: "192.168.1.80", reported: ["100.101.102.103"]) == nil, "already right")
+        check(Tailscale.secondaryToSave(current: "100.90.1.1", primary: "192.168.1.80", reported: ["100.101.102.103"]) == "100.101.102.103", "follows a changed Tailscale address")
+        let suite = "orbit-tailscale-test", scratch = UserDefaults(suiteName: suite)!
+        scratch.removePersistentDomain(forName: suite)
+        Tailscale.userSaved(nil, previous: nil, for: "pc", defaults: scratch)
+        check(!Tailscale.isDeclined("pc", defaults: scratch), "saving an untouched empty field declines nothing")
+        Tailscale.userSaved("", previous: "100.101.102.103", for: "pc", defaults: scratch)
+        check(Tailscale.isDeclined("pc", defaults: scratch) && !Tailscale.isDeclined("other", defaults: scratch), "clearing it is remembered for that PC")
+        Tailscale.userSaved("10.8.0.2", previous: nil, for: "pc", defaults: scratch)
+        check(!Tailscale.isDeclined("pc", defaults: scratch), "entering one again forgets that")
+        scratch.removePersistentDomain(forName: suite)
+
         check(OrbitAddressRoute.mayAnswerElsewhere(URLError(.timedOut)) && OrbitAddressRoute.mayAnswerElsewhere(URLError(.cannotConnectToHost))
               && OrbitAddressRoute.mayAnswerElsewhere(URLError(.secureConnectionFailed)), "no answer: try the other address")
         check(!OrbitAddressRoute.mayAnswerElsewhere(URLError(.cancelled)) && !OrbitAddressRoute.mayAnswerElsewhere(CancellationError()),

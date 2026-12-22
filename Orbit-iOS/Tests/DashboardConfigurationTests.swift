@@ -76,6 +76,48 @@ struct DashboardConfigurationTests {
                      "Lower readings and sensor glitches leave the peak")
         let peaksBack = try JSONDecoder().decode(PCReadingPeaks.self, from: try JSONEncoder().encode(peaks))
         precondition(peaksBack == peaks, "Peaks round trip")
-        print("PASS: dashboard presets, order/visibility/layout round trip, unknown metric migration, empty selection, legacy defaults, PC tab rings and tiles with migration, new ring readings and tiles, reading peaks")
+
+        // Sensors from HWiNFO as rings and tiles, and one colour per ring.
+        for metric in PCRingMetric.allCases { precondition(PCRingMetric(rawValue: metric.rawValue) == metric && !metric.rawValue.isEmpty) }
+        for tile in PCReadingTile.allCases { precondition(PCReadingTile(rawValue: tile.rawValue) == tile && !tile.rawValue.isEmpty) }
+        precondition(PCRingMetric(rawValue: "sensor:") == nil && PCRingMetric(rawValue: "future") == nil && PCRingMetric(rawValue: "sensor:f0:0:1") == .sensor("f0:0:1"))
+        let plain = String(decoding: try JSONEncoder().encode(DashboardConfiguration.balanced), as: UTF8.self)
+        precondition(PCRingColor.cleaned("#5ce08a") == "5CE08A" && PCRingColor.cleaned("5CE08") == nil && PCRingColor.cleaned("") == nil)
+        precondition(!plain.contains("ringColors") && !plain.contains("pinnedSensors"), "Nothing new in an untouched layout")
+        let hotSpot = PCSensorPin(id: "50000001:0:1f", label: "GPU Hot Spot Temperature", sensor: "GPU [#0]", type: "temperature", unit: "°C")
+        let vcore = PCSensorPin(id: "70000000:0:2e", label: "Vcore", sensor: "Board", type: "voltage", unit: "V")
+        var named = hotSpot
+        named.name = "My own temperature"
+        let gpuPower = PCSensorPin(id: "p", label: "GPU Power", sensor: "GPU [#0]", type: "power", unit: "W")
+        precondition([hotSpot, vcore, named, gpuPower].map(\.ringTitle) == ["GPU Hot Spot", "Vcore", "My own temperature", "GPU Power"], "A ring drops only a word its unit repeats")
+        var sensors = DashboardConfiguration.balanced
+        sensors.ringColors = PCRingColor.distinct
+        sensors.setRing(1, to: hotSpot)
+        sensors.addTile(vcore)
+        sensors.addTile(hotSpot)
+        precondition(sensors.orderedVisibleTiles == [.temperatures, .powerDraw, .storage, .network, .sensor(vcore.id), .sensor(hotSpot.id)], "New sensor tiles end the grid")
+        precondition(sensors.shownSensorIDs == [hotSpot.id, vcore.id], "Each shown sensor is asked for once")
+        sensors.rename(sensor: hotSpot.id, to: "  Hot spot ")
+        precondition(sensors.title(PCRingMetric.sensor(hotSpot.id)) == "Hot spot" && sensors.title(PCReadingTile.sensor(vcore.id)) == "Vcore" && sensors.title(PCRingMetric.fps) == "FPS")
+        let sensorsBack = try JSONDecoder().decode(DashboardConfiguration.self, from: try JSONEncoder().encode(sensors))
+        precondition(sensorsBack == sensors && sensorsBack.ringColors == PCRingColor.distinct && sensorsBack.pinnedSensors.count == 2, "Sensors and colours round trip")
+        sensors.setRing(0, to: .sensor(hotSpot.id))
+        precondition(sensors.ringMetrics == [.sensor(hotSpot.id), .cpu, .memory] && sensors.ringColors == [PCRingColor.purple.rawValue, PCRingColor.cyan.rawValue, PCRingColor.green.rawValue],
+                     "A ring takes its colour along when two swap")
+        sensors.removeTile(.sensor(hotSpot.id))
+        precondition(sensors.pinnedSensors.count == 2, "The ring still needs the sensor")
+        sensors.removeTile(.sensor(vcore.id))
+        precondition(sensors.pinnedSensors.map(\.id) == [hotSpot.id] && !sensors.tileOrder.contains(.sensor(vcore.id)))
+        let gamingWithSensors = sensorsBack.applying(preset: .gaming)
+        precondition(gamingWithSensors.showsSameReadings(as: .gaming) && gamingWithSensors.ringColors == PCRingColor.distinct
+                     && gamingWithSensors.tileOrder.suffix(2).allSatisfy { $0.sensorID != nil } && gamingWithSensors.pinnedSensors.count == 2, "A preset keeps colours and sensors")
+        let orphan = try JSONDecoder().decode(DashboardConfiguration.self, from: Data(#"{"ringMetrics":["sensor:1:0:1","fps"],"visibleTiles":["sensor:1:0:1","fans"],"ringColors":["ff0000","nope"]}"#.utf8))
+        precondition(orphan.ringMetrics == [.fps, .cpu, .gpu] && orphan.visibleTiles == [.fans] && orphan.ringColors == ["FF0000", nil, nil], "A sensor without its details is dropped")
+        precondition(hotSpot.fraction(85, highest: nil) == 0.85 && vcore.fraction(1.2, highest: nil) == nil && vcore.fraction(1.2, highest: 2.4) == 0.5
+                     && vcore.fraction(nil, highest: 2) == nil && hotSpot.fraction(-5, highest: nil) == 0 && !hotSpot.isNeutral && vcore.isNeutral)
+        var sensorPeaks = PCReadingPeaks()
+        precondition(sensorPeaks.record(sensor: vcore.id, 1.2) && !sensorPeaks.record(sensor: vcore.id, 1.1) && !sensorPeaks.record(sensor: vcore.id, .infinity)
+                     && sensorPeaks.highest(sensor: vcore.id) == 1.2 && sensorPeaks.highest(sensor: hotSpot.id) == nil)
+        print("PASS: dashboard presets, order/visibility/layout round trip, unknown metric migration, empty selection, legacy defaults, PC tab rings and tiles with migration, new ring readings and tiles, reading peaks, HWiNFO sensors, ring colours")
     }
 }

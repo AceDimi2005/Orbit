@@ -339,7 +339,7 @@ final class OrbitTVViewModel: ObservableObject {
 
     // Secondary IP (for example Tailscale): requests go there while the PC's LAN address does not answer.
     @Published private(set) var usingSecondaryAddress: Bool = false
-    /// Tailscale addresses the agent reported for the current PC, offered as its Secondary IP.
+    /// Tailscale addresses the agent reported for the current PC; the first becomes its Secondary IP by itself.
     @Published private(set) var reportedTailscaleAddresses: [String] = []
     private var addressRoute = OrbitAddressRoute()
     private var addressRoutePCID = ""
@@ -540,7 +540,7 @@ final class OrbitTVViewModel: ObservableObject {
         retryLANAddressIfDue(for: pc)
         let current = addressRoute.current
         do {
-            return try await status(of: pc, at: current, timeout: 6)
+            return try await status(of: pc, at: current, timeout: addressRoute.currentTimeout)
         } catch where OrbitAddressRoute.mayAnswerElsewhere(error) {
             guard let other = addressRoute.alternate, other != current,
                   let fetched = try? await status(of: pc, at: other, timeout: 6) else { throw error }
@@ -566,13 +566,22 @@ final class OrbitTVViewModel: ObservableObject {
         }
     }
 
-    /// Reads the Tailscale addresses the agent reports (`/api/network-info`), offered in the Secondary IP editor.
+    /// Reads the Tailscale addresses the agent reports (`/api/network-info`), the Secondary IP of a PC that has none.
     /// Only that list is used: the rest describes the adapter the request came in on, and Wake-on-LAN details
     /// are synced from the iPhone or Mac.
     private func refreshTailscaleAddresses(for pc: TVSavedPC) async {
         struct NetworkInfo: Decodable { let tailscaleAddresses: [String]? }
         guard let info: NetworkInfo = try? await client(for: pc).get("/api/network-info"), currentPC?.id == pc.id else { return }
         reportedTailscaleAddresses = (info.tailscaleAddresses ?? []).filter { OrbitAddressRoute.isBareHost($0) }
+        // It becomes the Secondary IP of a PC that has none, so streaming finds the PC away from home too.
+        guard let index = savedPCs.firstIndex(where: { $0.id == pc.id }), OrbitAPIClient.validFingerprint(savedPCs[index].certificateFingerprint),
+              let address = OrbitTailscaleAddress.secondaryToSave(current: savedPCs[index].secondaryAddress, primary: savedPCs[index].address,
+                                                                  reported: reportedTailscaleAddresses,
+                                                                  declined: OrbitTailscaleAddress.isDeclined(pc.id)) else { return }
+        savedPCs[index].secondaryAddress = address
+        savedPCs[index].updatedAt = Date().timeIntervalSince1970
+        persistSavedPCs()
+        syncAddressRoute()
     }
 
     /// Saves a PC's Secondary IP ("" clears it); like any edit it syncs to the iPhone and Mac through iCloud.
@@ -581,6 +590,7 @@ final class OrbitTVViewModel: ObservableObject {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let secondary = trimmed.isEmpty ? nil : trimmed
         guard savedPCs[index].secondaryAddress != secondary else { return }
+        OrbitTailscaleAddress.userSaved(secondary, previous: savedPCs[index].secondaryAddress, for: pcID)
         savedPCs[index].secondaryAddress = secondary
         savedPCs[index].updatedAt = Date().timeIntervalSince1970
         persistSavedPCs()

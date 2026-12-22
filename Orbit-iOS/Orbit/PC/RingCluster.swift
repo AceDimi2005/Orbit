@@ -15,8 +15,7 @@ struct PCRingCluster: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OrbitSpacing.l) {
-            OrbitRingCluster(items: vm.dashboardConfiguration.ringMetrics.map { PCRingReading.item($0, vm: vm, palette: palette) },
-                             maxDiameter: ringDiameter) { item in
+            OrbitRingCluster(items: PCRingReading.items(vm.dashboardConfiguration, vm: vm, palette: palette), maxDiameter: ringDiameter) { item in
                 if let metric = PCRingMetric(rawValue: item.id) { onSelect(metric) }
             }
             .contextMenu {
@@ -27,9 +26,23 @@ struct PCRingCluster: View {
                             OrbitHaptics.selection()
                             withAnimation(OrbitMotion.state) { vm.dashboardConfiguration.setRing(index, to: metric) }
                         }
-                    ))
+                    ), sensors: vm.dashboardConfiguration.pinnedSensors)
+                    .pickerStyle(.menu)
                 }
                 Divider()
+                Menu {
+                    ForEach(vm.dashboardConfiguration.ringColors.indices, id: \.self) { index in
+                        PCRingColorMenu(title: PCRingMetricPicker.slotName(index), hex: Binding(
+                            get: { vm.dashboardConfiguration.ringColors[index] },
+                            set: { hex in
+                                OrbitHaptics.selection()
+                                withAnimation(OrbitMotion.state) { vm.dashboardConfiguration.ringColors[index] = hex }
+                            }
+                        ))
+                    }
+                } label: {
+                    Label("Colours", systemImage: "paintpalette")
+                }
                 Button { onEdit() } label: { Label("Edit readings", systemImage: "slider.horizontal.3") }
             }
             Text(PCVerdict.text(vm: vm))
@@ -44,13 +57,28 @@ struct PCRingCluster: View {
     }
 }
 
-/// The reading picker for one ring, grouped by kind (Usage, Temperature, Power, Performance, Fans): a menu row in
-/// the readings editor and a submenu in the rings' context menu.
+/// The reading picker for one ring, grouped by kind (Usage, Temperature, Power, Performance, Fans, and the sensors
+/// picked from HWiNFO): a menu row in the readings editor and a submenu in the rings' context menu.
 struct PCRingMetricPicker: View {
     let title: String
     @Binding var selection: PCRingMetric
+    var sensors: [PCSensorPin] = []
 
     private static let slotNames = ["Left ring", "Middle ring", "Right ring"]
+
+    static func categories(_ sensors: [PCSensorPin]) -> [PCRingMetric.Category] {
+        PCRingMetric.Category.allCases.filter { $0 != .sensors || !sensors.isEmpty }
+    }
+
+    @ViewBuilder
+    static func options(_ category: PCRingMetric.Category, sensors: [PCSensorPin]) -> some View {
+        ForEach(category.metrics) { metric in
+            Text(metric.longTitle).tag(metric)
+        }
+        if category == .sensors {
+            ForEach(sensors) { pin in Text(verbatim: pin.title).tag(PCRingMetric.sensor(pin.id)) }
+        }
+    }
 
     static func slotName(_ index: Int) -> String {
         slotNames.indices.contains(index) ? slotNames[index] : "Ring \(index + 1)"
@@ -58,31 +86,77 @@ struct PCRingMetricPicker: View {
 
     var body: some View {
         Picker(selection: $selection) {
-            ForEach(PCRingMetric.Category.allCases) { category in
-                Section(category.title) {
-                    ForEach(category.metrics) { metric in
-                        Text(metric.longTitle).tag(metric)
-                    }
-                }
+            ForEach(Self.categories(sensors)) { category in
+                Section(category.title) { Self.options(category, sensors: sensors) }
             }
         } label: {
             Text(title)
         }
-        .pickerStyle(.menu)
+    }
+}
+
+/// The same choice as a row of the editor. All of it opens the menu: a plain menu picker only answers on its value,
+/// and a tap beside it landed on the colours underneath.
+struct PCRingMetricRow: View {
+    let title: String
+    let value: String
+    @Binding var selection: PCRingMetric
+    var sensors: [PCSensorPin] = []
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Menu {
+            // One picker per group: a single inline one drops the groups' names.
+            ForEach(PCRingMetricPicker.categories(sensors)) { category in
+                Picker(category.title, selection: $selection) { PCRingMetricPicker.options(category, sensors: sensors) }
+                    .pickerStyle(.inline)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: title).foregroundStyle(palette.text1)
+                Spacer(minLength: 8)
+                Text(verbatim: value).foregroundStyle(palette.text2).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.text2)
+            }
+            .font(.orbitBody)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }
 
 /// What a ring shows for one metric.
 enum PCRingReading {
+    /// The three rings of a layout (the one in use, or a draft in the editor) with their colours.
     @MainActor
-    static func item(_ metric: PCRingMetric, vm: OrbitViewModel, palette: OrbitPalette) -> OrbitRingItem {
+    static func items(_ layout: DashboardConfiguration, vm: OrbitViewModel, palette: OrbitPalette) -> [OrbitRingItem] {
+        layout.ringMetrics.enumerated().map { index, metric in
+            let hex = layout.ringColors.indices.contains(index) ? layout.ringColors[index] : nil
+            return item(metric, layout: layout, color: hex.flatMap(Color.init(orbitHex:)), vm: vm, palette: palette)
+        }
+    }
+
+    @MainActor
+    private static func item(_ metric: PCRingMetric, layout: DashboardConfiguration, color: Color?, vm: OrbitViewModel,
+                             palette: OrbitPalette) -> OrbitRingItem {
         let m = vm.metrics
         let live = m.telemetryAvailable != false
+        if let pin = layout.pin(metric.sensorID) {
+            let reading = vm.sensorReadings[pin.id], value = live ? reading?.value : nil
+            let shown = value.map { PCSensorFormat.part($0, pin: pin, compact: true) }
+            return OrbitRingItem(id: metric.rawValue, value: shown?.value ?? "—", unit: shown?.unit, label: pin.ringTitle,
+                                 caption: live ? PCSensorFormat.caption(reading, pin: pin) : nil,
+                                 progress: pin.fraction(value, highest: vm.fullScale(of: pin)),
+                                 tint: pin.isNeutral ? color ?? palette.accent : nil, baseTint: color)
+        }
         let shown = live ? value(metric, metrics: m) : nil
         return OrbitRingItem(id: metric.rawValue, value: shown?.value ?? "—", unit: shown?.unit, label: metric.title,
                              caption: live ? caption(metric, vm: vm) : nil,
                              progress: live ? fraction(metric, metrics: m, peaks: vm.readingPeaks) : nil,
-                             tint: metric.isNeutral ? palette.accent : nil)
+                             tint: metric.isNeutral ? color ?? palette.accent : nil, baseTint: color)
     }
 
     /// The reading in its own unit (%, °C, W, fps, MHz, rpm), nil when the PC doesn't report it.
@@ -103,6 +177,7 @@ enum PCRingReading {
         case .cpuClock: return m.cpuClockMHz
         case .cpuFan: return m.cpuFanRPM
         case .gpuFan: return m.gpuFanPercent
+        case .sensor: return nil  // Not in the status answer: `OrbitViewModel.sensorReadings` has it.
         }
     }
 
@@ -115,6 +190,7 @@ enum PCRingReading {
         case .fps: return PCValuePart(value: PCFormat.whole(raw), unit: "fps")
         case .cpuClock: return PCValuePart(value: PCFormat.number(raw / 1000, digits: 2), unit: "GHz")
         case .cpuFan: return PCValuePart(value: PCFormat.whole(raw), unit: "rpm")
+        case .sensor: return PCValuePart(value: PCFormat.number(raw))
         }
     }
 
@@ -160,6 +236,7 @@ enum PCRingReading {
             guard let game = m.activeGame, !game.isEmpty else { return m.fps == nil ? "No game" : nil }
             return game
         case .gpuFan: return degrees(m.gpuTemp)
+        case .sensor: return nil
         }
     }
 
@@ -181,6 +258,7 @@ enum PCRingReading {
         case .cpuPower, .gpuPower, .totalPower, .fps, .cpuClock, .cpuFan:
             guard let value = reading(metric, metrics: m), let full = peaks.fullScale(for: metric), full > 0 else { return nil }
             return min(1, max(0, value / full))
+        case .sensor: return nil
         }
     }
 

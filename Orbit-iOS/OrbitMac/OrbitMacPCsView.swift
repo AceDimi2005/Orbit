@@ -536,7 +536,7 @@ private struct MacPcsSavedCard: View {
                         .help("The PC reported this Tailscale address")
                 }
                 Text(secondaryValid
-                     ? "Your PC's Tailscale or other remote address (or its MagicDNS name). Orbit uses it for everything, streaming included, when \(pc.address.isEmpty ? "the main address" : pc.address) doesn't answer, and goes back to the main address as soon as it answers. Wake-on-LAN always uses the local network."
+                     ? "Your PC's Tailscale or other remote address (or its MagicDNS name). Orbit uses it for everything, streaming included, when \(pc.address.isEmpty ? "the main address" : pc.address) doesn't answer, and goes back to the main address as soon as it answers. Orbit fills in the Tailscale address by itself when the PC has one. Wake-on-LAN always uses the local network."
                      : "Enter only a host name or an IPv4 address, without https:// or a port.")
                     .font(.caption)
                     .foregroundStyle(secondaryValid ? Color.secondary : Color.orange)
@@ -572,6 +572,7 @@ private struct MacPcsSavedCard: View {
 
     private func saveSecondary() {
         guard var updated = vm.savedPCs.first(where: { $0.id == pc.id }) else { return }
+        OrbitTailscaleAddress.userSaved(secondaryTrimmed, previous: updated.secondaryAddress, for: pc.id)
         updated.secondaryAddress = secondaryTrimmed.isEmpty ? nil : secondaryTrimmed
         vm.savePC(updated, token: nil, select: false)
         secondaryDraft = updated.secondaryAddress ?? ""

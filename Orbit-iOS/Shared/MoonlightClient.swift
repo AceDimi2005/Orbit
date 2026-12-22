@@ -798,8 +798,8 @@ enum MoonlightClient {
         String(format: "%04d", Int.random(in: 0...9999))
     }
 
-    static func serverInfo(_ transport: MoonlightTransport, secure: Bool) async throws -> MoonlightServerInfo {
-        MoonlightServerInfo.parse(try await transport.xml(secure: secure, path: "/serverinfo", timeout: 6))
+    static func serverInfo(_ transport: MoonlightTransport, secure: Bool, timeout: TimeInterval = 6) async throws -> MoonlightServerInfo {
+        MoonlightServerInfo.parse(try await transport.xml(secure: secure, path: "/serverinfo", timeout: timeout))
     }
 
     static func appList(_ transport: MoonlightTransport) async throws -> [MoonlightApp] {
@@ -1046,10 +1046,12 @@ final class MoonlightHostCoordinator: ObservableObject {
                                uniqueID: String = MoonlightHostStore.uniqueID()) async throws
         -> (transport: MoonlightTransport, info: MoonlightServerInfo, address: String) {
         var firstError: Error?
-        for candidate in candidateAddresses {
+        let candidates = candidateAddresses
+        for (index, candidate) in candidates.enumerated() {
             do {
                 let transport = try makeTransport(identity: identity, uniqueID: uniqueID, host: candidate)
-                let info = try await MoonlightClient.serverInfo(transport, secure: secure)
+                // With another address left to try (the PC's Tailscale one), a silent LAN address is given up sooner.
+                let info = try await MoonlightClient.serverInfo(transport, secure: secure, timeout: index + 1 < candidates.count ? 3.5 : 8)
                 if version == generation, activeAddress != candidate { activeAddress = candidate }
                 return (transport, info, candidate)
             } catch {

@@ -428,7 +428,7 @@ struct TVSecondaryIPEditor: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.system(.headline, design: .monospaced))
-            Text("Your PC's Tailscale or other remote address. Orbit uses it when the main address doesn't answer, for everything including streaming. Wake-on-LAN always uses the local network.")
+            Text("Your PC's Tailscale or other remote address. Orbit uses it when the main address doesn't answer, for everything including streaming, and fills in the Tailscale address by itself when the PC has one. Wake-on-LAN always uses the local network.")
                 .font(.callout)
                 .foregroundStyle(palette.text2)
                 .fixedSize(horizontal: false, vertical: true)

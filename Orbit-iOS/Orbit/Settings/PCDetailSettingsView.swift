@@ -154,7 +154,7 @@ struct PCDetailSettingsView: View {
         } header: {
             OrbitSettingsHeader(String(localized: "Connection"))
         } footer: {
-            Text("Find my PC fills these in. The Secondary IP is the PC's Tailscale or other remote address: Orbit uses it for everything, streaming included, while the address doesn't answer. The fingerprint is shown in the PC Companion window; a different certificate is refused before anything is sent.")
+            Text("Find my PC fills these in. The Secondary IP is the PC's Tailscale or other remote address: Orbit uses it for everything, streaming included, while the address doesn't answer, and fills in the Tailscale one by itself when the PC has it. The fingerprint is shown in the PC Companion window; a different certificate is refused before anything is sent.")
         }
         .orbitRow()
     }
@@ -385,6 +385,7 @@ struct PCDetailSettingsView: View {
             }
             return
         }
+        if let pcID { OrbitTailscaleAddress.userSaved(draft.secondaryAddress, previous: original.secondaryAddress, for: pcID) }
         // The PC in use reconnects with the new details; another saved PC just keeps them.
         guard vm.savePC(draft, token: token, select: isSelected) else { return }
         OrbitHaptics.success()
