@@ -51,6 +51,7 @@ import orbit_push
 import orbit_tasks
 import orbit_summary
 import orbit_webcam
+import orbit_dualsense
 from orbit_capabilities import capabilities_payload, register_feature, set_agent_version
 from orbit_deck import create_deck_router
 from orbit_events import EventLog, create_events_router
@@ -80,7 +81,7 @@ try:
 except (ImportError, OSError):
     HAS_PYCAW = False
 
-AGENT_VERSION = "4.8.0b1"
+AGENT_VERSION = "4.8.0b2"
 set_agent_version(AGENT_VERSION)
 LOGGER = logging.getLogger("orbit")
 API_TOKEN = ""
@@ -396,6 +397,7 @@ async def lifespan(application):
             LOGGER.exception("Automatic discovery unavailable; manual pairing is still available")
     yield
     STOP_EVENT.set()
+    await asyncio.to_thread(orbit_dualsense.HOST.close)
     if PAIRING_MANAGER is not None:
         PAIRING_MANAGER.close()
     if ADVERTISEMENT is not None:
@@ -1229,9 +1231,13 @@ def sunshine_base_port():
 
 
 def sunshine_credentials():
-    """Web UI login saved through `POST /api/sunshine/credentials`; None until the user saves one.
+    """Web UI login saved through `POST /api/sunshine/credentials`; None until the user saves one, and before sign-in.
 
     Saved with Windows DPAPI (orbit_dpapi); a plain file from an older agent is protected on first read."""
+    # The boot-time task shares the profile but not the user's sign-in, so it cannot decrypt the login. Even a
+    # status poll must neither try that nor convert an older file in that session.
+    if BOOT_MODE:
+        return None
     data, migrated = orbit_dpapi.read_json_secret(SUNSHINE_CREDENTIALS_PATH)
     if migrated:
         LOGGER.info("Protected the saved Sunshine login with Windows DPAPI")
@@ -1273,10 +1279,16 @@ class SunshineLogin(BaseModel):
     password: str
 
 
+def _verify_sunshine_login_access(authorization):
+    verify_token(authorization)
+    if BOOT_MODE:
+        raise HTTPException(status_code=409, detail="Sign in to Windows on the PC first to use or change the Sunshine login.")
+
+
 @app.post("/api/sunshine/credentials", dependencies=[Depends(require_https)])
 def save_sunshine_credentials(login: SunshineLogin, authorization: str = Header(None)):
     """Stores the Sunshine web UI login next to the agent token so `/api/sunshine/pin` can use it."""
-    verify_token(authorization)
+    _verify_sunshine_login_access(authorization)
     username = login.username.strip()
     if not username or not login.password or len(username) > 128 or len(login.password) > 512:
         raise HTTPException(status_code=422, detail="Enter the Sunshine web UI username and password.")
@@ -1289,7 +1301,7 @@ def save_sunshine_credentials(login: SunshineLogin, authorization: str = Header(
 
 @app.delete("/api/sunshine/credentials", dependencies=[Depends(require_https)])
 def delete_sunshine_credentials(authorization: str = Header(None)):
-    verify_token(authorization)
+    _verify_sunshine_login_access(authorization)
     try:
         SUNSHINE_CREDENTIALS_PATH.unlink()
     except FileNotFoundError:
@@ -1422,7 +1434,7 @@ def submit_sunshine_pin(request: Request, pin: str = Query(..., min_length=4, ma
     `name` is the device name the client sent with its pairing request; with the caller's
     address it picks that request when Sunshine lists several.
     """
-    verify_token(authorization)
+    _verify_sunshine_login_access(authorization)
     credentials = sunshine_credentials()
     if credentials is None:
         raise HTTPException(status_code=428, detail="Save the Sunshine web UI login on the PC first.")
@@ -1585,6 +1597,12 @@ register_feature("presentation")
 app.include_router(orbit_webcam.create_webcam_router(verify_token, require_https, require_windows, authorized,
                                                      boot_mode=lambda: BOOT_MODE))
 register_feature("webcam")
+
+# The phone's DualSense as a wired one, for adaptive triggers and haptics: GET /api/dualsense,
+# POST /api/dualsense/install and /uninstall, WS /ws/dualsense (orbit_dualsense.py).
+app.include_router(orbit_dualsense.create_dualsense_router(verify_token, require_https, require_windows, authorized,
+                                                           boot_mode=lambda: BOOT_MODE))
+register_feature("dualsense")
 
 
 @app.post("/api/internal/handover")
@@ -1757,7 +1775,6 @@ if __name__ == "__main__":
         orbit_alerts.note_handover()  # that instance already announced this boot (pc.online)
 
     CERTIFICATE_FINGERPRINT = fingerprint
-    sunshine_credentials()  # protects a plain Sunshine login left by an older agent (DPAPI)
     PAIRING_MANAGER = PairingManager(fingerprint, pairing_payload)
     ADVERTISEMENT = OrbitAdvertisement(SECURE_PORT, fingerprint, AGENT_VERSION)
     network = get_local_network_details()
@@ -1778,6 +1795,7 @@ if __name__ == "__main__":
     if BOOT_MODE:
         print("Boot-time instance: no tray icon; hands over to the signed-in companion when it starts.")
     else:
+        sunshine_credentials()  # protects a plain Sunshine login left by an older agent (DPAPI), only after sign-in
         tray = OrbitTrayIcon(
             status_provider=tray_status_snapshot,
             on_stop=STOP_EVENT.set,

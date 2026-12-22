@@ -506,6 +506,14 @@ final class OrbitTVViewModel: ObservableObject {
         )
     }
 
+    /// Lets streams reach PC Companion for the DualSense (`MoonlightStreamController.companionClient`).
+    func connectStreamsToCompanion() {
+        MoonlightStreamController.shared.companionClient = { [weak self] pcID in
+            guard let self, !self.isDemoMode, let pc = self.savedPCs.first(where: { $0.id == pcID }) else { return nil }
+            return try? self.client(for: pc)
+        }
+    }
+
     // MARK: - Secondary address
 
     /// Where requests to `pc` go: its LAN address, or (for the current PC) its secondary address while the LAN address does not answer.

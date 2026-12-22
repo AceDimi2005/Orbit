@@ -66,6 +66,12 @@ final class MoonlightControllerBridge {
     /// its slot first, so the physical controller becomes the first gamepad on the PC.
     private var virtualYieldsToPhysical = false
     private var virtualState = MoonlightGamepadState()
+    /// PC Companion's software DualSense for this stream, set before `start`. The first DualSense uses it instead of
+    /// Sunshine, which is then never told about that controller: games would see it twice.
+    var dualSenseLink: MoonlightDualSenseLink?
+    private var relay: (slot: Int, driver: MoonlightDualSenseRelay)?
+    /// Called on the main queue.
+    var onDualSenseStatusChanged: ((MoonlightDualSenseStatus) -> Void)?
     /// Physical gamepads forwarded right now (Siri Remotes not counted). Called on the main queue.
     var onPhysicalControllersChanged: ((Int) -> Void)?
     /// The on-screen controller let go of its slot for a physical controller.
@@ -121,7 +127,7 @@ final class MoonlightControllerBridge {
     @MainActor private static weak var owner: MoonlightControllerBridge?
 
     private var activeMask: Int16 {
-        let physical = controllers.keys.reduce(Int16(0)) { $0 | Int16(1 << $1) }
+        let physical = controllers.keys.reduce(Int16(0)) { $1 == relay?.slot ? $0 : $0 | Int16(1 << $1) }
         return virtualSlot.map { physical | Int16(1 << $0) } ?? physical
     }
 
@@ -177,6 +183,8 @@ final class MoonlightControllerBridge {
         }
         batteryTimer?.invalidate()
         batteryTimer = nil
+        stopRelay()
+        dualSenseLink = nil
         #if os(macOS)
         stopUSBOutputs()
         #endif
@@ -248,6 +256,7 @@ final class MoonlightControllerBridge {
     func connectionEstablished() {
         guard active, !connected else { return }
         connected = true
+        startRelay()
         pads.keys.sorted().forEach(announce)
         announceVirtual()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.sendBatteries() }
@@ -256,8 +265,80 @@ final class MoonlightControllerBridge {
         #endif
     }
 
+    // MARK: The DualSense that PC Companion plugs in
+
+    /// Gives the first DualSense to PC Companion, when this stream has a link and nothing uses it yet.
+    private func startRelay() {
+        guard connected, relay == nil, let link = dualSenseLink, options.playStationFeatures,
+              let slot = pads.keys.sorted().first(where: { pads[$0]?.gamepad is GCDualSenseGamepad }) else { return }
+        startRelay(slot: slot, link: link)
+    }
+
+    /// Internal for tests, which have no DualSense.
+    func startRelay(slot: Int, link: MoonlightDualSenseLink, timing: MoonlightDualSenseRelay.Timing = .init()) {
+        guard let pad = pads[slot] else { return }
+        let audio = self.audio, haptics = pad.haptics
+        audio.attach(slot: slot, owner: MoonlightControllerAudio.newOwner()) { left, right in haptics?.waveform(left: left, right: right) }
+        let driver = MoonlightDualSenseRelay(
+            link: link, haptics: options.wantsHapticSamples, speaker: options.wantsSpeakerSamples, timing: timing,
+            input: { MoonlightDualSenseInput(pad: pad.gamepad, motion: pad.controller.motion, battery: pad.controller.battery) },
+            sound: { message in
+                switch message {
+                case .haptics(let samples): audio.playHaptics(samples, slot: slot)
+                case .speaker(let samples, let restarts): audio.playSpeaker(samples, restart: restarts, slot: slot)
+                case .state: break
+                }
+            },
+            apply: { [weak self] in self?.apply($0, slot: slot) },
+            changed: { [weak self] in self?.relayChanged($0, slot: slot) })
+        relay = (slot, driver)
+        if let motion = pad.controller.motion, motion.sensorsRequireManualActivation { motion.sensorsActive = true }
+        driver.start()
+    }
+
+    private func relayChanged(_ status: MoonlightDualSenseStatus, slot: Int) {
+        if case .fallback = status, relay?.slot == slot {
+            // From here on this is an ordinary controller for Sunshine. Not tried again during this stream: games
+            // dislike controllers that come and go.
+            relay = nil
+            dualSenseLink = nil
+            endRelay(slot: slot)
+            announce(slot)
+            #if os(macOS)
+            updateUSBOutputs()
+            #endif
+        }
+        onDualSenseStatusChanged?(status)
+    }
+
+    private func stopRelay() {
+        guard let relay else { return }
+        self.relay = nil
+        relay.driver.stop()
+        endRelay(slot: relay.slot)
+        onDualSenseStatusChanged?(.unused)
+    }
+
+    private func endRelay(slot: Int) {
+        audio.detach(slot: slot)
+        if let motion = pads[slot]?.controller.motion, motion.sensorsRequireManualActivation { motion.sensorsActive = false }
+    }
+
+    private func apply(_ state: MoonlightDualSenseMessage.State, slot: Int) {
+        guard let pad = pads[slot] else { return }
+        if options.vibration { pad.haptics?.rumble(low: state.rumbleLow, high: state.rumbleHigh) }
+        if options.adaptiveTriggers, let dualSense = pad.gamepad as? GCDualSenseGamepad {
+            state.leftTrigger.apply(to: dualSense.leftTrigger)
+            state.rightTrigger.apply(to: dualSense.rightTrigger)
+        }
+        if let light = state.light, pad.has(LI_CCAP_RGB_LED) {
+            pad.controller.light?.color = GCColor(red: Float(light[0]) / 255, green: Float(light[1]) / 255, blue: Float(light[2]) / 255)
+        }
+        audio.setSpeakerVolume(state.speakerVolume, slot: slot)
+    }
+
     private func announce(_ slot: Int) {
-        guard connected, let pad = pads[slot] else { return }
+        guard connected, slot != relay?.slot, let pad = pads[slot] else { return }
         announced += 1
         let owner = MoonlightControllerAudio.newOwner()
         if pad.has(Int32(ORBIT_CCAP_CONTROLLER_HAPTICS)) || pad.has(Int32(ORBIT_CCAP_CONTROLLER_SPEAKER)) {
@@ -275,7 +356,7 @@ final class MoonlightControllerBridge {
     private func sendBatteries() { pads.keys.forEach(sendBattery) }
 
     private func sendBattery(_ slot: Int) {
-        guard connected, let pad = pads[slot], pad.has(LI_CCAP_BATTERY_STATE), let battery = pad.controller.battery else { return }
+        guard connected, slot != relay?.slot, let pad = pads[slot], pad.has(LI_CCAP_BATTERY_STATE), let battery = pad.controller.battery else { return }
         let reading = MoonlightControllerSensors.battery(battery)
         guard pad.battery == nil || pad.battery! != reading else { return }
         pad.battery = reading
@@ -401,6 +482,7 @@ final class MoonlightControllerBridge {
             }
             pads[slot] = entry
             pad.valueChangedHandler = { [weak self] pad, _ in self?.send(pad, slot: slot) }
+            startRelay()
             announce(slot)
             #if os(macOS)
             updateUSBOutputs()
@@ -416,6 +498,8 @@ final class MoonlightControllerBridge {
         guard let slot = slots.removeValue(forKey: key) else { return }
         // A Siri Remote has no gamepad slot to report gone.
         guard slot >= 0 else { remotes.removeValue(forKey: key); remoteLastPoint = nil; return }
+        let relayed = relay?.slot == slot
+        if relayed { stopRelay() }
         controllers.removeValue(forKey: slot)
         audio.detach(slot: slot)
         pads.removeValue(forKey: slot)?.restore()
@@ -423,7 +507,7 @@ final class MoonlightControllerBridge {
         updateUSBOutputs()
         #endif
         // Zeroed state with the updated mask tells the host the pad is gone.
-        if connected { LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0) }
+        if connected, !relayed { LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0) }
         onPhysicalControllersChanged?(controllers.count)
     }
 
@@ -442,6 +526,7 @@ final class MoonlightControllerBridge {
 
     private func send(_ pad: GCExtendedGamepad, slot: Int) {
         guard connected else { return }
+        if let relay, relay.slot == slot { relay.driver.inputChanged(); return }
         sendTouches(pad, slot: slot)
         var flags: Int32 = 0
         if pad.buttonA.isPressed { flags |= A_FLAG }

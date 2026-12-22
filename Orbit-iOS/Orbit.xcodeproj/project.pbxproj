@@ -85,6 +85,7 @@
 		A20000000000000000000123 /* OrbitFileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000133 /* OrbitFileTransfer.swift */; };
 		A500000000000000000055C1 /* OrbitStreamDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012D /* OrbitStreamDisplay.swift */; };
 		A500000000000000000055C2 /* OrbitStreamDisplayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012E /* OrbitStreamDisplayModels.swift */; };
+		A5000000000000000000D5E1 /* OrbitDualSenseSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E1 /* OrbitDualSenseSetup.swift */; };
 		A500000000000000000055C3 /* OrbitSecondScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000130 /* OrbitSecondScreen.swift */; };
 		A500000000000000000055C4 /* OrbitTVSecondScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000055C0 /* OrbitTVSecondScreen.swift */; };
 		A6000000000000000000010C /* OrbitMacSecondScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000132 /* OrbitMacSecondScreenView.swift */; };
@@ -92,9 +93,13 @@
 		A6000000000000000000010B /* OrbitSecondScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000130 /* OrbitSecondScreen.swift */; };
 		A20000000000000000000121 /* OrbitSecondScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000130 /* OrbitSecondScreen.swift */; };
 		A6000000000000000000010A /* OrbitStreamDisplaySetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012F /* OrbitStreamDisplaySetup.swift */; };
+		A6000000000000000000D5E3 /* OrbitDualSenseSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E3 /* OrbitDualSenseSetupView.swift */; };
 		A20000000000000000000120 /* OrbitStreamDisplaySetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012F /* OrbitStreamDisplaySetup.swift */; };
+		A2000000000000000000D5E3 /* OrbitDualSenseSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E3 /* OrbitDualSenseSetupView.swift */; };
 		A60000000000000000000109 /* OrbitStreamDisplayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012E /* OrbitStreamDisplayModels.swift */; };
+		A6000000000000000000D5E1 /* OrbitDualSenseSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E1 /* OrbitDualSenseSetup.swift */; };
 		A2000000000000000000011F /* OrbitStreamDisplayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012E /* OrbitStreamDisplayModels.swift */; };
+		A2000000000000000000D5E1 /* OrbitDualSenseSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E1 /* OrbitDualSenseSetup.swift */; };
 		A60000000000000000000108 /* OrbitStreamDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012D /* OrbitStreamDisplay.swift */; };
 		A2000000000000000000011E /* OrbitStreamDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012D /* OrbitStreamDisplay.swift */; };
 		A2000000000000000000011D /* OrbitWebcamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000012C /* OrbitWebcamPipeline.swift */; };
@@ -218,6 +223,7 @@
 		A20000000000000000000087 /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		A20000000000000000000086 /* OrbitAcknowledgements.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000086 /* OrbitAcknowledgements.swift */; };
 		A20000000000000000000082 /* MoonlightStreamLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000082 /* MoonlightStreamLauncher.swift */; };
+		A2000000000000000000D5E2 /* OrbitDualSenseLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E2 /* OrbitDualSenseLink.swift */; };
 		A20000000000000000000083 /* MoonlightStreamScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000083 /* MoonlightStreamScreen.swift */; };
 		A20000000000000000000084 /* MoonlightStreamSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000084 /* MoonlightStreamSettingsView.swift */; };
 		A30000000000000000000001 /* OrbitWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* OrbitWatchApp.swift */; };
@@ -252,6 +258,7 @@
 		A50000000000000000000087 /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		A50000000000000000000086 /* OrbitAcknowledgements.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000086 /* OrbitAcknowledgements.swift */; };
 		A50000000000000000000082 /* MoonlightStreamLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000082 /* MoonlightStreamLauncher.swift */; };
+		A5000000000000000000D5E2 /* OrbitDualSenseLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E2 /* OrbitDualSenseLink.swift */; };
 		A50000000000000000000083 /* MoonlightStreamScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000083 /* MoonlightStreamScreen.swift */; };
 		A50000000000000000000084 /* MoonlightStreamSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000084 /* MoonlightStreamSettingsView.swift */; };
 		A60000000000000000000001 /* OrbitMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000000000000000000002 /* OrbitMacApp.swift */; };
@@ -286,6 +293,7 @@
 		A60000000000000000000087 /* OrbitProEntitlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000087 /* OrbitProEntitlement.swift */; };
 		A60000000000000000000086 /* OrbitAcknowledgements.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000086 /* OrbitAcknowledgements.swift */; };
 		A60000000000000000000082 /* MoonlightStreamLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000082 /* MoonlightStreamLauncher.swift */; };
+		A6000000000000000000D5E2 /* OrbitDualSenseLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000D5E2 /* OrbitDualSenseLink.swift */; };
 		A60000000000000000000083 /* MoonlightStreamScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000083 /* MoonlightStreamScreen.swift */; };
 		A60000000000000000000084 /* MoonlightStreamSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000084 /* MoonlightStreamSettingsView.swift */; };
 		A70000000000000000000001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70000000000000000000002 /* ShareViewController.swift */; };
@@ -460,7 +468,9 @@
 		B20000000000000000000131 /* SecondScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondScreenView.swift; sourceTree = "<group>"; };
 		B20000000000000000000130 /* OrbitSecondScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitSecondScreen.swift; sourceTree = "<group>"; };
 		B2000000000000000000012F /* OrbitStreamDisplaySetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitStreamDisplaySetup.swift; sourceTree = "<group>"; };
+		B2000000000000000000D5E3 /* OrbitDualSenseSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDualSenseSetupView.swift; sourceTree = "<group>"; };
 		B2000000000000000000012E /* OrbitStreamDisplayModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitStreamDisplayModels.swift; sourceTree = "<group>"; };
+		B2000000000000000000D5E1 /* OrbitDualSenseSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDualSenseSetup.swift; sourceTree = "<group>"; };
 		B2000000000000000000012D /* OrbitStreamDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitStreamDisplay.swift; sourceTree = "<group>"; };
 		B2000000000000000000012C /* OrbitWebcamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitWebcamPipeline.swift; sourceTree = "<group>"; };
 		B2000000000000000000012B /* WebcamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebcamView.swift; sourceTree = "<group>"; };
@@ -552,6 +562,7 @@
 		B20000000000000000000089 /* OrbitProStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitProStore.swift; sourceTree = "<group>"; };
 		B20000000000000000000086 /* OrbitAcknowledgements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitAcknowledgements.swift; sourceTree = "<group>"; };
 		B20000000000000000000082 /* MoonlightStreamLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightStreamLauncher.swift; sourceTree = "<group>"; };
+		B2000000000000000000D5E2 /* OrbitDualSenseLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitDualSenseLink.swift; sourceTree = "<group>"; };
 		B20000000000000000000083 /* MoonlightStreamScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightStreamScreen.swift; sourceTree = "<group>"; };
 		B20000000000000000000084 /* MoonlightStreamSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightStreamSettingsView.swift; sourceTree = "<group>"; };
 		B30000000000000000000001 /* OrbitWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OrbitWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -937,6 +948,7 @@
 				B20000000000000000000125 /* OrbitPresentationIntents.swift */,
 				B2000000000000000000012D /* OrbitStreamDisplay.swift */,
 				B2000000000000000000012E /* OrbitStreamDisplayModels.swift */,
+				B2000000000000000000D5E1 /* OrbitDualSenseSetup.swift */,
 				B2000000000000000000C0DE /* OrbitPowerCountdown.swift */,
 				B2000000000000000000DA50 /* OrbitPCDisplayAudio.swift */,
 				B20000000000000000000133 /* OrbitFileTransfer.swift */,
@@ -952,9 +964,11 @@
 			isa = PBXGroup;
 			children = (
 				B20000000000000000000082 /* MoonlightStreamLauncher.swift */,
+				B2000000000000000000D5E2 /* OrbitDualSenseLink.swift */,
 				B20000000000000000000083 /* MoonlightStreamScreen.swift */,
 				B20000000000000000000084 /* MoonlightStreamSettingsView.swift */,
 				B2000000000000000000012F /* OrbitStreamDisplaySetup.swift */,
+				B2000000000000000000D5E3 /* OrbitDualSenseSetupView.swift */,
 				B20000000000000000000130 /* OrbitSecondScreen.swift */,
 			);
 			path = Streaming;
@@ -1424,7 +1438,9 @@
 				A20000000000000000000122 /* SecondScreenView.swift in Sources */,
 				A20000000000000000000121 /* OrbitSecondScreen.swift in Sources */,
 				A20000000000000000000120 /* OrbitStreamDisplaySetup.swift in Sources */,
+				A2000000000000000000D5E3 /* OrbitDualSenseSetupView.swift in Sources */,
 				A2000000000000000000011F /* OrbitStreamDisplayModels.swift in Sources */,
+				A2000000000000000000D5E1 /* OrbitDualSenseSetup.swift in Sources */,
 				A2000000000000000000011E /* OrbitStreamDisplay.swift in Sources */,
 				A2000000000000000000011D /* OrbitWebcamPipeline.swift in Sources */,
 				A2000000000000000000011C /* WebcamView.swift in Sources */,
@@ -1469,6 +1485,7 @@
 				A20000000000000000000087 /* OrbitProEntitlement.swift in Sources */,
 				A20000000000000000000086 /* OrbitAcknowledgements.swift in Sources */,
 				A20000000000000000000082 /* MoonlightStreamLauncher.swift in Sources */,
+				A2000000000000000000D5E2 /* OrbitDualSenseLink.swift in Sources */,
 				A20000000000000000000083 /* MoonlightStreamScreen.swift in Sources */,
 				A20000000000000000000084 /* MoonlightStreamSettingsView.swift in Sources */,
 				A20000000000000000000010 /* OrbitPairing.swift in Sources */,
@@ -1595,10 +1612,12 @@
 				A50000000000000000000087 /* OrbitProEntitlement.swift in Sources */,
 				A50000000000000000000086 /* OrbitAcknowledgements.swift in Sources */,
 				A50000000000000000000082 /* MoonlightStreamLauncher.swift in Sources */,
+				A5000000000000000000D5E2 /* OrbitDualSenseLink.swift in Sources */,
 				A50000000000000000000083 /* MoonlightStreamScreen.swift in Sources */,
 				A50000000000000000000084 /* MoonlightStreamSettingsView.swift in Sources */,
 				A500000000000000000055C1 /* OrbitStreamDisplay.swift in Sources */,
 				A500000000000000000055C2 /* OrbitStreamDisplayModels.swift in Sources */,
+				A5000000000000000000D5E1 /* OrbitDualSenseSetup.swift in Sources */,
 				A500000000000000000055C3 /* OrbitSecondScreen.swift in Sources */,
 				A500000000000000000055C4 /* OrbitTVSecondScreen.swift in Sources */,
 			);
@@ -1623,7 +1642,9 @@
 				A6000000000000000000010C /* OrbitMacSecondScreenView.swift in Sources */,
 				A6000000000000000000010B /* OrbitSecondScreen.swift in Sources */,
 				A6000000000000000000010A /* OrbitStreamDisplaySetup.swift in Sources */,
+				A6000000000000000000D5E3 /* OrbitDualSenseSetupView.swift in Sources */,
 				A60000000000000000000109 /* OrbitStreamDisplayModels.swift in Sources */,
+				A6000000000000000000D5E1 /* OrbitDualSenseSetup.swift in Sources */,
 				A60000000000000000000108 /* OrbitStreamDisplay.swift in Sources */,
 				A60000000000000000000107 /* OrbitMacEnergyViews.swift in Sources */,
 				A60000000000000000000106 /* OrbitSummaryShareCard.swift in Sources */,
@@ -1663,6 +1684,7 @@
 				A60000000000000000000087 /* OrbitProEntitlement.swift in Sources */,
 				A60000000000000000000086 /* OrbitAcknowledgements.swift in Sources */,
 				A60000000000000000000082 /* MoonlightStreamLauncher.swift in Sources */,
+				A6000000000000000000D5E2 /* OrbitDualSenseLink.swift in Sources */,
 				A60000000000000000000083 /* MoonlightStreamScreen.swift in Sources */,
 				A60000000000000000000084 /* MoonlightStreamSettingsView.swift in Sources */,
 			);

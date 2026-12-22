@@ -69,6 +69,8 @@ echo [2/3] Building OrbitCompanion.exe with embedded orbit.ico...
     --hidden-import "orbit_tray" ^
     --hidden-import "orbit_updater" ^
     --hidden-import "orbit_webcam" ^
+    --hidden-import "orbit_dualsense" ^
+    --hidden-import "orbit_virtual_dualsense" ^
     --hidden-import "orbit_afterburner" ^
     --hidden-import "orbit_audio_policy" ^
     --hidden-import "orbit_display_mode" ^

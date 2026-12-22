@@ -279,6 +279,10 @@ final class MoonlightStreamController: ObservableObject {
     /// Where the automatic sign-in of an "Unlock PC" stream stands.
     @Published private(set) var signInState: SignInState = .none
 
+    /// PC Companion on the PC a host coordinator belongs to, for its DualSense (`OrbitDualSenseLink`). Each app sets
+    /// it with its first window; nil for demo mode and for PCs that are not paired with Orbit.
+    var companionClient: (@MainActor (_ pcID: String) -> OrbitAPIClient?)?
+
     private var launchTask: Task<Void, Never>?
     private var signInTask: Task<Void, Never>?
 
@@ -338,11 +342,15 @@ final class MoonlightStreamController: ObservableObject {
         isLaunching = true
         launchTask = Task { [weak self] in
             defer { self?.isLaunching = false }
+            // Asked while Sunshine starts the app, so it costs the stream no time.
+            async let dualSense = Self.dualSenseClient(for: request, companion: self?.companionClient)
             do {
                 let parameters = try await request.host.prepareStream(app: request.app, settings: request.settings, size: request.target.size,
                                                                       quitRunningApp: request.quitRunningApp)
+                let dualSenseClient = await dualSense
                 guard let self, !Task.isCancelled, self.request?.id == request.id else { return }
                 let session = MoonlightStreamSession(settings: request.settings)
+                session.dualSenseLink = dualSenseClient.flatMap { try? OrbitDualSenseLink(client: $0) }
                 self.session = session
                 if let secret = request.signIn, secret.isPending { self.typeSignInWhenStreaming(secret, session: session, requestID: request.id) }
                 session.start(parameters: parameters, settings: request.settings)
@@ -355,6 +363,14 @@ final class MoonlightStreamController: ObservableObject {
                 self?.launchError = (error as? MoonlightError)?.message ?? error.localizedDescription
             }
         }
+    }
+
+    /// PC Companion, when it can plug in a software DualSense for this stream. Without one, a DualSense goes through Sunshine
+    /// like every other controller.
+    private static func dualSenseClient(for request: Request, companion: (@MainActor (String) -> OrbitAPIClient?)?) async -> OrbitAPIClient? {
+        guard request.settings.playStationFeatures, let client = companion?(request.host.configuredPCID),
+              let status = try? await OrbitDualSenseHTTPService(client: client).status(), status.ready else { return nil }
+        return client
     }
 
     /// Types the password once `session` streams (Windows then shows its sign-in screen), or drops it

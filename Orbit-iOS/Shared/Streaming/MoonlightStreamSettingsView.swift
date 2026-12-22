@@ -55,7 +55,12 @@ enum MoonlightStreamSettingsCopy {
     /// The Controller section's note.
     static var controller: String {
         var text = "PlayStation features give the PC your controller's touchpad, motion and light. Turn them off for a game that only knows Xbox controllers."
-        text += " Adaptive triggers and DualSense haptics also need a host that creates a DualSense on the PC: Vibepollo, or Sunshine with its virtual HID driver. In Steam, turn Steam Input off for that game."
+        #if os(tvOS)
+        text += " Adaptive triggers and DualSense haptics also need a driver on the PC: install it from Orbit on your iPhone, iPad or Mac, under Stream quality."
+        #else
+        text += " Adaptive triggers and DualSense haptics also need a driver on the PC: open DualSense on the PC to install it."
+        #endif
+        text += " In Steam, turn Steam Input off for that game."
         #if os(macOS)
         text += " Controller (USB) plays the speaker's sounds on the DualSense itself, connected with a cable."
         #else
@@ -308,6 +313,7 @@ struct MoonlightStreamSettingsView: View {
     var showsDone = true
     var onDone: () -> Void
     @StateObject private var fillSetup = OrbitFillScreenSetupModel()
+    @StateObject private var dualSense = OrbitDualSenseSetupModel()
     /// The Fill setup page is open (its Sunshine login form takes Return on the Mac).
     @State private var fillPageOpen = false
     @State private var confirmReset = false
@@ -342,7 +348,7 @@ struct MoonlightStreamSettingsView: View {
                 qualitySection
                 pictureSection
                 controlsSection
-            controllerSection
+                controllerSection
                 audioSection
                 pcSection
                 networkSection
@@ -388,6 +394,10 @@ struct MoonlightStreamSettingsView: View {
             // Read the PC's readiness once Fill is chosen (and again for another PC).
             fillSetup.configure(displaySetup)
             if store.settings.aspect == .native { await fillSetup.load() }
+        }
+        .task(id: dualSenseKey) {
+            dualSense.configure(displaySetup)
+            if store.settings.playStationFeatures { await dualSense.load() }
         }
     }
 
@@ -474,6 +484,8 @@ struct MoonlightStreamSettingsView: View {
         }
     }
 
+    private var dualSenseKey: String { "\(displaySetup?.identity ?? "none")|\(store.settings.playStationFeatures)" }
+
     private var fillSetupKey: String { "\(displaySetup?.identity ?? "none")|\(store.settings.aspect.rawValue)" }
 
     private var pictureFootnote: String {
@@ -545,6 +557,13 @@ struct MoonlightStreamSettingsView: View {
                 #else
                 Toggle("Controller speaker sounds", isOn: MoonlightStreamSettingsCopy.speakerSounds(settings))
                 #endif
+                if displaySetup?.hasPC == true {
+                    NavigationLink {
+                        OrbitDualSenseSetupView(model: dualSense, accent: accent)
+                    } label: {
+                        OrbitDualSenseStatusRow(model: dualSense)
+                    }
+                }
             }
         } header: {
             sectionHeader("Game controller")

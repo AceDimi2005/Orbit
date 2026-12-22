@@ -106,6 +106,10 @@ public final class MoonlightStreamSession: ObservableObject {
     /// Physical game controllers forwarded to the PC right now (the on-screen controller's Automatic mode hides
     /// itself while there is one).
     @Published public private(set) var physicalControllerCount = 0
+    /// Whether games see this stream's DualSense as a wired one (`dualSenseLink`).
+    @Published public private(set) var dualSenseStatus = MoonlightDualSenseStatus.unused
+    /// PC Companion's software DualSense, for this session's first DualSense. Set it before `start`.
+    public var dualSenseLink: MoonlightDualSenseLink?
 
     public let renderer = MoonlightVideoRenderer()
     public private(set) var settings: MoonlightStreamSettings
@@ -244,6 +248,13 @@ public final class MoonlightStreamSession: ObservableObject {
                     self.physicalControllerCount = count
                 }
             }
+            core.controllers.onDualSenseStatusChanged = { [weak self, weak core] status in
+                MainActor.assumeIsolated {
+                    guard let self, let core, self.core === core else { return }
+                    self.dualSenseStatus = status
+                }
+            }
+            core.controllers.dualSenseLink = dualSenseLink
             core.controllers.start()
             setKeepAwake(true, reason: "Orbit is streaming \(parameters.appName) from \(parameters.hostName)")
         }

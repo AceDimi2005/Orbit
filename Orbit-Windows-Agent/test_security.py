@@ -288,6 +288,63 @@ def fake_unprotect(blob):
     return bytes(reversed(blob[6:]))
 
 
+class BootSunshineTests(TempStores):
+    def setUp(self):
+        super().setUp()
+        self.login = self.folder / ".orbit-sunshine-login"
+        for name, value in (("BOOT_MODE", True), ("SUNSHINE_CREDENTIALS_PATH", self.login),
+                            ("SUNSHINE_CONF_PATHS", []), ("SUNSHINE_APPS_PATHS", []),
+                            ("SUNSHINE_EXECUTABLE_PATHS", [])):
+            self.enterContext(patch.object(agent, name, value))
+        self.enterContext(patch.object(agent, "sunshine_running", return_value=True))
+        self.enterContext(patch.object(dpapi, "available", return_value=True))
+        self.enterContext(patch.object(dpapi, "protect", fake_protect))
+        self.enterContext(patch.object(dpapi, "unprotect", fake_unprotect))
+
+    def test_boot_leaves_protected_and_legacy_logins_for_the_signed_in_agent(self):
+        values = {"username": "demo", "password": "test"}
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                if legacy:
+                    self.login.write_text(json.dumps(values), encoding="utf-8")
+                else:
+                    dpapi.write_json_secret(self.login, values)
+                before = self.login.read_bytes()
+                with patch.object(dpapi, "read_json_secret", wraps=dpapi.read_json_secret) as read:
+                    self.assertIsNone(agent.sunshine_credentials())
+                    info = self.https.get("/api/sunshine/info", headers=AUTH)
+                    self.assertEqual(info.status_code, 200)
+                    self.assertTrue(info.json()["running"])
+                    self.assertFalse(info.json()["canSubmitPin"])
+                    self.assertFalse(agent.STREAM_DISPLAY.sunshine.login_saved())
+                    read.assert_not_called()
+                self.assertEqual(self.login.read_bytes(), before)
+                with patch.object(agent, "BOOT_MODE", False):
+                    self.assertEqual(agent.sunshine_credentials(), ("demo", "test"))
+                    self.assertTrue(self.https.get("/api/sunshine/info", headers=AUTH).json()["canSubmitPin"])
+                    self.assertEqual(json.loads(self.login.read_text(encoding="utf-8"))["format"], dpapi.DPAPI_FORMAT)
+
+    def test_boot_rejects_login_changes_and_pin_after_auth_without_touching_secrets(self):
+        self.login.write_bytes(b"untouched")
+        with patch.object(dpapi, "write_json_secret") as write, \
+                patch.object(dpapi, "read_json_secret", return_value=(None, False)) as read, \
+                patch.object(agent, "post_sunshine_pin") as forward:
+            for method, path, body in (
+                ("POST", "/api/sunshine/credentials", {"username": "new", "password": "test"}),
+                ("DELETE", "/api/sunshine/credentials", None),
+                ("POST", "/api/sunshine/pin?pin=1234", None),
+            ):
+                with self.subTest(method=method, path=path):
+                    self.assertEqual(self.https.request(method, path, json=body).status_code, 401)
+                    response = self.https.request(method, path, json=body, headers=AUTH)
+                    self.assertEqual(response.status_code, 409)
+                    self.assertIn("Sign in to Windows", response.json()["detail"])
+            write.assert_not_called()
+            read.assert_not_called()
+            forward.assert_not_called()
+        self.assertEqual(self.login.read_bytes(), b"untouched")
+
+
 class DPAPITests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

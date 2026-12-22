@@ -21,7 +21,9 @@ final class OrbitAPIClient: @unchecked Sendable {
     }
 
     /// `requestTimeout`: how long a request may wait for the PC's answer (20 s; see `withTimeout`).
-    init(host: String, port: Int, token: String, fingerprint: String, pairingOnly: Bool = false, requestTimeout: TimeInterval = 20) throws {
+    /// `resourceTimeout`: how long one request or socket may last in all (an hour; see `forLongSessions`).
+    init(host: String, port: Int, token: String, fingerprint: String, pairingOnly: Bool = false, requestTimeout: TimeInterval = 20,
+         resourceTimeout: TimeInterval = 60 * 60) throws {
         guard !host.isEmpty, !host.contains("/"), !host.contains(":"), (1...65535).contains(port), (!token.isEmpty || pairingOnly) else {
             throw OrbitError(message: "Enter the PC address, secure port and pairing token in My PCs.")
         }
@@ -34,7 +36,7 @@ final class OrbitAPIClient: @unchecked Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = max(1, requestTimeout)
-        configuration.timeoutIntervalForResource = 60 * 60
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         authentication = OrbitPinnedDelegate(fingerprint: self.fingerprint)
@@ -52,9 +54,16 @@ final class OrbitAPIClient: @unchecked Sendable {
         try OrbitAPIClient(host: host, port: port, token: token, fingerprint: fingerprint, pairingOnly: pairingOnly, requestTimeout: seconds)
     }
 
+    /// The same PC for a socket that stays open as long as somebody plays: the usual limit would cut it after an hour.
+    func forLongSessions() throws -> OrbitAPIClient {
+        try OrbitAPIClient(host: host, port: port, token: token, fingerprint: fingerprint, pairingOnly: pairingOnly,
+                           resourceTimeout: 7 * 24 * 60 * 60)
+    }
+
     private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = []) throws -> URLRequest {
-        // Exact WebSocket paths only: the desktop preview, the cursor and the phone's camera (wss, token in the header).
-        let isWebSocket = (path == "/ws/stream" || path == "/ws/input" || path == "/ws/camera")
+        // Exact WebSocket paths only: the desktop preview, the cursor, the phone's camera and its DualSense (wss,
+        // token in the header).
+        let isWebSocket = (path == "/ws/stream" || path == "/ws/input" || path == "/ws/camera" || path == "/ws/dualsense")
         guard path.hasPrefix("/api/") || isWebSocket else { throw OrbitError(message: "Invalid PC request.") }
         guard !pairingOnly || path.hasPrefix("/api/pair/") else { throw OrbitError(message: "Complete pairing before accessing this PC.") }
         var components = URLComponents()
@@ -150,6 +159,8 @@ final class OrbitAPIClient: @unchecked Sendable {
     func inputWebSocket() throws -> URLSessionWebSocketTask { session.webSocketTask(with: try request("/ws/input")) }
     /// `WS /ws/camera` on the encrypted port: the token travels only in the Authorization header.
     func cameraWebSocket() throws -> URLSessionWebSocketTask { session.webSocketTask(with: try request("/ws/camera")) }
+    /// `WS /ws/dualsense`: the DualSense in the player's hands as a wired one on the PC (`OrbitDualSenseLink`).
+    func dualSenseWebSocket() throws -> URLSessionWebSocketTask { session.webSocketTask(with: try request("/ws/dualsense")) }
 }
 
 private class OrbitPinnedDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate, @unchecked Sendable {

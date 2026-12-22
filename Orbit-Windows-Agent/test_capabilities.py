@@ -40,7 +40,7 @@ class RegistryTests(unittest.TestCase):
             "events", "alerts", "downloads", "tasks", "powerAfter", "push", "openUrl", "hotkeys", "deck", "obs",
             "energy", "summary", "presentation", "streamDisplay", "secondScreen", "webcam", "powerCountdown",
             "audioDefaults", "displayMode", "library", "pairedDevices", "summaryRange", "sensors", "sensorReadings",
-            "hwinfo"})
+            "hwinfo", "dualsense"})
         for name in ("", "Events", "open-url", "open url", None, 7, "teleport", "x" * 41):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 capabilities.register_feature(name)

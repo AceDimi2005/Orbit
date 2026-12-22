@@ -359,6 +359,14 @@ final class OrbitMacViewModel: ObservableObject {
         return try OrbitAPIClient(host: connectionHost(for: target), port: target.securePort, token: token, fingerprint: target.certificateFingerprint)
     }
 
+    /// Lets streams reach PC Companion for the DualSense (`MoonlightStreamController.companionClient`).
+    func connectStreamsToCompanion() {
+        MoonlightStreamController.shared.companionClient = { [weak self] pcID in
+            guard let self, !self.isDemoMode, let pc = self.savedPCs.first(where: { $0.id == pcID }) else { return nil }
+            return try? self.client(for: pc)
+        }
+    }
+
     /// Where requests to `pc` go: its LAN address, or (for the current PC) its secondary address while the LAN address does not answer.
     func connectionHost(for pc: MacSavedPC) -> String {
         guard pc.id == addressRoutePCID, addressRoute.usesSecondary, addressRoute.primary == pc.address,

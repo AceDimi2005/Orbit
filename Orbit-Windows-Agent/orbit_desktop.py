@@ -593,6 +593,26 @@ def set_default_audio_device(flow, device_id):
         return _audio_devices_payload(utilities)
 
 
+def audio_defaults():
+    """({(flow, role): device id}, ids of every active device). orbit_dualsense.py reads this around
+    plugging in its virtual controller, whose sound device Windows may make the new default."""
+    with _AUDIO_LOCK, _core_audio() as utilities:
+        enumerator = utilities.GetDeviceEnumerator()
+        flows = AUDIO_FLOWS.values()
+        active = {device.id for flow in flows for device in utilities.GetAllDevices(data_flow=flow, device_state=1)
+                  if isinstance(getattr(device, "id", None), str)}
+        return {(flow, role): _default_endpoint_id(enumerator, flow, role) for flow in flows for role in range(3)}, active
+
+
+def restore_audio_defaults(choices):
+    """Makes each {(flow, role): device id} Windows' default for that one role again."""
+    with _AUDIO_LOCK, _core_audio() as utilities:
+        from pycaw.constants import ERole
+        roles = (ERole.eConsole, ERole.eMultimedia, ERole.eCommunications)
+        for (_, role), device_id in choices.items():
+            utilities.SetDefaultDevice(device_id, roles=[roles[role]])
+
+
 def route_audio_session(identity, expected_create_time, device_id):
     if not isinstance(identity, str) or len(identity) != 64:
         raise AudioSessionGone("Invalid audio session. Refresh the mixer.")

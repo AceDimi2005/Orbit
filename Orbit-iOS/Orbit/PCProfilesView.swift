@@ -377,6 +377,14 @@ extension OrbitViewModel {
         guard !isDemoMode else { throw OrbitError(message: "Connect a real PC to use Files, clipboard, mixer and session history.") }
         return try OrbitAPIClient(host: connectionHost(), port: securePort, token: apiToken, fingerprint: certificateFingerprint)
     }
+    /// Lets streams reach PC Companion for the DualSense (`MoonlightStreamController.companionClient`).
+    func connectStreamsToCompanion() {
+        MoonlightStreamController.shared.companionClient = { [weak self] pcID in
+            guard let self, !self.isDemoMode, let pc = self.savedPCs.first(where: { $0.id == pcID }) else { return nil }
+            if pcID == self.selectedPCID { return try? self.companionClient() }
+            return try? OrbitAPIClient(host: pc.address, port: pc.securePort, token: PCProfileStore.token(pc.id), fingerprint: pc.certificateFingerprint)
+        }
+    }
     /// Free users can keep one PC; Orbit Pro removes the limit. Only PCs that were paired or tested (they have a
     /// certificate) count: an unfinished entry left by older versions never takes the free PC.
     var canAddNewPC: Bool {

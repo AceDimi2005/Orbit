@@ -142,3 +142,38 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 - **pycaw** by Andre Miras and contributors (MIT, https://github.com/AndreMiras/pycaw) is installed
   via `pip` (`requirements.txt`) and used by `orbit_desktop.py` for per-session audio volume/mute
   and for switching Windows' default output and input audio devices.
+
+## DualSense on the PC (orbit_virtual_dualsense.py, orbit_dualsense.py)
+
+The USB/IP server, the endpoint handling and the descriptors of Orbit's software DualSense are
+adapted from "Bluetooth DualSense as wired USB" by arpan2711:
+https://github.com/arpan2711/dualsense-bluetooth-as-usb
+
+MIT License
+
+Copyright (c) 2026 arpan2711
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+**usbip-win2** by Vadym Hrynchyshyn (BSD-2-Clause, https://github.com/vadimgrn/usbip-win2) is the
+Windows driver that plugs it in. It is not bundled with Orbit: when the user asks for it,
+`orbit_dualsense.py` downloads version 0.9.8.1 from its GitHub releases, checks its SHA-256 and runs
+its own installer. The driver's licence comes with that installer.
+
+DualSense is a trademark of Sony Interactive Entertainment. Orbit is not affiliated with or endorsed by Sony.

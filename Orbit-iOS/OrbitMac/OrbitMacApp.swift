@@ -74,7 +74,10 @@ struct OrbitMacApp: App {
                     viewModel.setAppActive(phase != .background)
                     if phase == .active { OrbitProStore.shared.refreshIfNeeded() }
                 }
-                .onAppear { OrbitProStore.shared.start() }
+                .onAppear {
+                    OrbitProStore.shared.start()
+                    viewModel.connectStreamsToCompanion()
+                }
                 .onReceive(OrbitProStore.shared.$isProUnlocked) { unlocked in
                     MacProLockdown.enforce(unlocked: unlocked)
                     // A Pro theme chosen on another device waits in iCloud until Pro is unlocked here.

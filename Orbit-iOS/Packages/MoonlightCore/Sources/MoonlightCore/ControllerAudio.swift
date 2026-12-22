@@ -71,6 +71,7 @@ final class MoonlightControllerAudio: @unchecked Sendable {
         var owner: UInt64
         var haptics: (MoonlightHapticLevel, MoonlightHapticLevel) -> Void
         var output: Output?
+        var speakerVolume: Float = 1
         var envelope = MoonlightHapticEnvelope()
         var hapticSequence: UInt32?
         var generation: UInt32?
@@ -113,11 +114,18 @@ final class MoonlightControllerAudio: @unchecked Sendable {
         lock.lock()
         guard var route = routes[packet.controller], Self.isNewer(packet.sequence, than: route.hapticSequence) else { lock.unlock(); return }
         route.hapticSequence = packet.sequence
-        let output = route.output
-        let levels = route.envelope.push(packet.samples)
         routes[packet.controller] = route
         lock.unlock()
-        if let output, output.playHaptics(Self.floats(packet.samples)) { return }
+        playHaptics(packet.samples, slot: packet.controller)
+    }
+
+    /// Interleaved left/right samples for the controller in `slot`.
+    func playHaptics(_ samples: [Int16], slot: Int) {
+        lock.lock()
+        guard let route = routes[slot] else { lock.unlock(); return }
+        let levels = routes[slot]?.envelope.push(samples)
+        lock.unlock()
+        if let output = route.output, output.playHaptics(Self.floats(samples)) { return }
         if let levels { route.haptics(levels.left, levels.right) }
     }
 
@@ -134,11 +142,23 @@ final class MoonlightControllerAudio: @unchecked Sendable {
         route.generation = packet.generation
         route.speakerSequence = packet.sequence
         routes[packet.controller] = route
-        let output = speaker == .controller ? route.output : nil
-        let stream = self.stream
         lock.unlock()
-        let samples = Self.floats(packet.samples)
+        playSpeaker(packet.samples, restart: restart, slot: packet.controller)
+    }
+
+    /// Interleaved stereo for the controller in `slot`: its own speaker where that can be reached, else the stream's.
+    func playSpeaker(_ samples: [Int16], restart: Bool, slot: Int) {
+        lock.lock()
+        guard speaker != .off, let route = routes[slot] else { lock.unlock(); return }
+        let output = speaker == .controller ? route.output : nil
+        let stream = self.stream, volume = route.speakerVolume
+        lock.unlock()
+        let samples = volume == 1 ? Self.floats(samples) : Self.floats(samples).map { $0 * volume }
         if output?.playSpeaker(samples, restart: restart) != true { stream?(samples, restart) }
+    }
+
+    func setSpeakerVolume(_ volume: Float, slot: Int) {
+        lock.withLock { routes[slot]?.speakerVolume = volume }
     }
 
     /// Sequence numbers wrap around.

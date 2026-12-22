@@ -864,7 +864,7 @@ def ps_quote(value):
     Windows paths cannot contain) are refused, so the command line never needs double quotes."""
     text = str(value)
     if '"' in text or any(ord(character) < 32 for character in text):
-        raise InstallError(503, "A webcam folder path contains characters Windows PowerShell cannot take. Move "
+        raise InstallError(503, "A folder path contains characters Windows PowerShell cannot take. Move "
                                 "Orbit PC Companion to a simpler folder and try again.")
     return "'" + "".join(character * 2 if character in _PS_QUOTES else character for character in text) + "'"
 
@@ -1053,12 +1053,12 @@ class ElevationFailed(Exception):
         self.code = code
 
 
-def run_elevated(executable, parameters, timeout=ELEVATED_TIMEOUT_SECONDS):
+def run_elevated(executable, parameters, timeout=ELEVATED_TIMEOUT_SECONDS, approved=None):
     """Starts `executable` as administrator through one UAC prompt and waits for it to finish.
 
     Returns the exit code, or None when Windows returned no process handle. Raises
     ElevationDeclined, ElevationFailed or TimeoutError. ShellExecuteExW blocks until the prompt
-    is answered, so call this on a worker thread.
+    is answered, so call this on a worker thread. `approved` is called once somebody chose Yes.
     """
     shell32 = ctypes.WinDLL("shell32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1097,6 +1097,8 @@ def run_elevated(executable, parameters, timeout=ELEVATED_TIMEOUT_SECONDS):
         if error == ERROR_CANCELLED:
             raise ElevationDeclined()
         raise ElevationFailed(error)
+    if approved is not None:
+        approved()
     handle = info.hProcess
     if not handle:
         return None
@@ -1146,18 +1148,17 @@ def failure_message(code, layout, timed_out, registration):
     return f"The webcam setup failed on the PC (code {code}). Try again."
 
 
-def _elevate(elevate, layout, script, what):
+def _elevate(elevate, layout, script, what, subject="webcam", timeout=ELEVATED_TIMEOUT_SECONDS, **options):
     """Runs the script through the one UAC prompt. Returns (exit code or None, timed out)."""
     try:
-        return (elevate or run_elevated)(layout.powershell, powershell_parameters(script),
-                                         ELEVATED_TIMEOUT_SECONDS), False
+        return (elevate or run_elevated)(layout.powershell, powershell_parameters(script), timeout, **options), False
     except ElevationDeclined as error:
-        raise InstallError(403, f"The webcam was not {what}: the Windows administrator prompt was declined on the PC. "
+        raise InstallError(403, f"The {subject} was not {what}: the Windows administrator prompt was declined on the PC. "
                                 "Try again and choose Yes. If you are not an administrator on this PC, ask one to "
                                 "approve it.") from error
     except ElevationFailed as error:
         if error.code == ERROR_FILE_NOT_FOUND:
-            message = f"Windows PowerShell was not found on the PC, so the webcam could not be {what}."
+            message = f"Windows PowerShell was not found on the PC, so the {subject} could not be {what}."
             raise InstallError(503, message) from error
         raise InstallError(503, f"Windows could not ask for administrator permission (error {error.code}). Try "
                                 "again.") from error
@@ -1250,7 +1251,11 @@ def uninstall_webcam(progress=lambda stage: None, *, elevate=None, registry=None
 
 class Installer:
     """At most one setup or removal at a time. Callers asking for the one that runs share its
-    result; asking for the other one meanwhile is refused (409)."""
+    result; asking for the other one meanwhile is refused (409). orbit_dualsense.py reuses it."""
+    name = "webcam"
+    busy = BUSY_MESSAGES
+    failed = {"install": "Webcam setup failed on the PC. Try again; agent.log has the details.",
+              "uninstall": "Webcam removal failed on the PC. Try again; agent.log has the details."}
 
     def __init__(self, runner=None, uninstaller=None):
         self._runner = runner
@@ -1262,12 +1267,12 @@ class Installer:
         self.last_error = None
 
     def start(self, operation="install"):
-        if operation not in BUSY_MESSAGES:
-            raise ValueError(f"Unknown webcam operation {operation!r}")
+        if operation not in self.busy:
+            raise ValueError(f"Unknown {self.name} operation {operation!r}")
         with self._lock:
             if self._future is not None and not self._future.done():
                 if self._operation != operation:
-                    raise InstallError(409, BUSY_MESSAGES[self._operation])
+                    raise InstallError(409, self.busy[self._operation])
                 return self._future
             future = concurrent.futures.Future()
             future.set_running_or_notify_cancel()
@@ -1275,7 +1280,7 @@ class Installer:
             self._operation = operation
             self._stage = "preparing"
             self.last_error = None
-        threading.Thread(target=self._run, args=(future, operation), name=f"orbit-webcam-{operation}",
+        threading.Thread(target=self._run, args=(future, operation), name=f"orbit-{self.name}-{operation}",
                          daemon=True).start()
         return future
 
@@ -1283,19 +1288,18 @@ class Installer:
         with self._lock:
             self._stage = stage
 
+    def _default_runner(self, operation):
+        return install_webcam if operation == "install" else uninstall_webcam
+
     def _run(self, future, operation):
-        if operation == "install":
-            runner = self._runner or install_webcam
-        else:
-            runner = self._uninstaller or uninstall_webcam
+        runner = (self._runner if operation == "install" else self._uninstaller) or self._default_runner(operation)
         try:
             result = runner(progress=self._set_stage)
         except InstallError as error:
             failure = error
         except BaseException:
-            LOGGER.exception("Webcam %s failed", operation)
-            what = "setup" if operation == "install" else "removal"
-            failure = InstallError(503, f"Webcam {what} failed on the PC. Try again; agent.log has the details.")
+            LOGGER.exception("%s %s failed", self.name, operation)
+            failure = InstallError(503, self.failed[operation])
         else:
             with self._lock:
                 self._stage = None

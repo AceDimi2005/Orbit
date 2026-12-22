@@ -19,6 +19,7 @@ Not included in the apps, but used by them:
 - [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte (GPLv3) runs on the Windows PC and provides the game stream. Download: https://app.lizardbyte.dev/Sunshine/
 - [Moonlight](https://moonlight-stream.org) by the Moonlight Game Streaming Project (GPLv3) is the reference client; Orbit can hand a stream over to it on macOS.
 - [Virtual Display Driver (VDD)](https://github.com/VirtualDrivers/Virtual-Display-Driver) by MikeTheTech and VirtualDrivers (MIT) can be installed on the Windows PC for Fill Screen and Second Screen streaming.
+- [usbip-win2](https://github.com/vadimgrn/usbip-win2) by Vadym Hrynchyshyn (BSD-2-Clause) can be installed on the Windows PC so its games see a wired DualSense. The agent's software DualSense adapts code and descriptors from [dualsense-bluetooth-as-usb](https://github.com/arpan2711/dualsense-bluetooth-as-usb) by arpan2711 (MIT); see `Orbit-Windows-Agent/THIRD_PARTY_NOTICES.md`.
 - [OBS Studio (`obs-websocket`)](https://obsproject.com) by the OBS Project (GPLv2+) runs on the Windows PC; Orbit's Buttons deck can switch scenes and control recording or streaming over its local WebSocket API.
 - Orbit Windows Agent (this repository, `Orbit-Windows-Agent/`, Python) is the telemetry and control companion.
 - The agent's iPhone webcam uses [Softcam](https://github.com/tshino/softcam) by tshino (MIT), which links Microsoft's DirectShow BaseClasses (MIT). Both run only on the PC; their notices are in `Orbit-Windows-Agent/THIRD_PARTY_NOTICES.md`.

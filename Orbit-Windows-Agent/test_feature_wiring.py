@@ -13,7 +13,8 @@ class FeatureWiringTests(unittest.TestCase):
         paths = ("/api/files/roots", "/api/clipboard", "/api/audio/sessions", "/api/history/sessions", "/api/events",
                  "/api/alerts", "/api/downloads", "/api/tasks", "/api/power/after", "/api/push/status",
                  "/api/energy/price", "/api/energy/settings", "/api/energy/summary", "/api/summary",
-                 "/api/presentation", "/api/presentation/slide.png", "/api/webcam")
+                 "/api/presentation", "/api/presentation/slide.png", "/api/webcam",
+                 "/api/dualsense")
         token = "test-control-token-at-least-24-chars"
         # Token checks over HTTPS; plain HTTP is refused before any token is read (orbit_security).
         client = TestClient(agent.app, base_url="https://testserver")
@@ -32,7 +33,8 @@ class FeatureWiringTests(unittest.TestCase):
                  ("/api/tasks", {"pid": 4, "createTime": 1.0, "mode": "exit"}),
                  ("/api/push/register", {"deviceID": "A", "apnsToken": "ab" * 32, "environment": "sandbox", "key": "A" * 44}),
                  ("/api/presentation/next", {}), ("/api/presentation/goto", {"slide": 2}),
-                 ("/api/webcam/install", None), ("/api/webcam/uninstall", None))
+                 ("/api/webcam/install", None), ("/api/webcam/uninstall", None),
+                 ("/api/dualsense/install", None), ("/api/dualsense/uninstall", None))
         puts = (("/api/energy/price", {"pricePerKWh": 1.07, "currency": "RON"}), ("/api/energy/settings", {"baseWatts": 70}))
         token = "test-control-token-at-least-24-chars"
         # Token checks over HTTPS; plain HTTP is refused before any token is read (orbit_security).
@@ -43,7 +45,8 @@ class FeatureWiringTests(unittest.TestCase):
         with patch.object(agent, "API_TOKEN", token), patch.object(agent, "WIDGET_TOKEN", "widget-only-token"), \
              patch.object(agent.orbit_input, "press_chord") as press, patch.object(agent.orbit_links, "open_url") as opened, \
              patch.object(agent.orbit_presentation, "_load_comtypes") as com, \
-             patch.object(agent.orbit_webcam.INSTALLER, "start") as webcam_setup:
+             patch.object(agent.orbit_webcam.INSTALLER, "start") as webcam_setup, \
+             patch.object(agent.orbit_dualsense.INSTALLER, "start") as dualsense_setup:
             for path, body in posts:
                 with self.subTest(path=path):
                     self.assertEqual(client.post(path, json=body).status_code, 401)
@@ -60,6 +63,7 @@ class FeatureWiringTests(unittest.TestCase):
             opened.assert_not_called()
             com.assert_not_called()
             webcam_setup.assert_not_called()
+            dualsense_setup.assert_not_called()
 
     def test_deck_routes_require_main_token_and_https_before_doing_anything(self):
         routes = (("get", "/api/deck", None), ("put", "/api/deck", {"buttons": []}),
@@ -111,7 +115,7 @@ class FeatureWiringTests(unittest.TestCase):
                     self.assertEqual(body["agentVersion"], agent.AGENT_VERSION)
                     self.assertTrue({"events", "hotkeys", "openUrl", "alerts", "downloads", "tasks", "powerAfter", "push",
                                      "energy", "summary", "presentation",
-                                     "webcam"} <= set(body["features"]))
+                                     "webcam", "dualsense"} <= set(body["features"]))
                     self.assertEqual(len(body["features"]), len(set(body["features"])))
 
     def test_every_new_module_is_bundled_into_the_standalone_exe(self):
@@ -121,7 +125,7 @@ class FeatureWiringTests(unittest.TestCase):
                        "orbit_alerts", "orbit_downloads", "orbit_tasks", "orbit_power_after", "orbit_push",
                        "orbit_energy", "orbit_summary",
                        "orbit_presentation", "comtypes.client.dynamic", "comtypes.client.lazybind",
-                       "orbit_webcam"):
+                       "orbit_webcam", "orbit_dualsense", "orbit_virtual_dualsense"):
             with self.subTest(module=module):
                 self.assertIn(f'--hidden-import "{module}"', script)
         # The webcam DLLs live in a subfolder, which a one-file build only has when it is bundled.

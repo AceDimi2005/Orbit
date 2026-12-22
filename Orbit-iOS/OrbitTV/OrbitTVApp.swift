@@ -14,7 +14,10 @@ struct OrbitTVApp: App {
                     viewModel.setAppActive(newPhase == .active)
                     if newPhase == .active { OrbitProStore.shared.refreshIfNeeded() }
                 }
-                .onAppear { OrbitProStore.shared.start() }
+                .onAppear {
+                    OrbitProStore.shared.start()
+                    viewModel.connectStreamsToCompanion()
+                }
                 #if DEBUG
                 .onAppear {
                     // Screenshots in the headless tvOS Simulator (no remote to change tabs):

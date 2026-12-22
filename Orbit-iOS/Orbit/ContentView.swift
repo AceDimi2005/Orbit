@@ -75,6 +75,7 @@ struct ContentView: View {
             OrbitAfterFirstFrame.rootViewDidAppear()
             vm.setAppActive(scenePhase == .active)
             if !vm.hasCompletedOnboarding { vm.showOnboarding = true }
+            vm.connectStreamsToCompanion()
             OrbitProStore.shared.start()
         }
         .onChange(of: scenePhase) { _, phase in

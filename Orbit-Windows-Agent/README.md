@@ -1,6 +1,6 @@
 # Orbit Agent pentru Windows
 
-Agentul **4.8.0b1** citește componentele PC-ului și oferă asociere automată prin cod, monitorizare, control, fișiere și transfer, clipboard text, mixer audio și istoric de sesiuni. Nu presupune un anumit procesor, GPU, cooler sau capacitate de memorie. Aplicația are taburile **Overview / Library / Files / Remote / Tools**; setările sunt în **Tools → Settings**.
+Agentul **4.8.0b2** citește componentele PC-ului și oferă asociere automată prin cod, monitorizare, control, fișiere și transfer, clipboard text, mixer audio și istoric de sesiuni. Nu presupune un anumit procesor, GPU, cooler sau capacitate de memorie. Aplicația are taburile **Overview / Library / Files / Remote / Tools**; setările sunt în **Tools → Settings**.
 
 ## Pornire, instalare și conectare
 
@@ -40,7 +40,7 @@ Login-ul web UI al Sunshine (`.orbit-sunshine-login`) este criptat cu **Windows 
 
 ## Actualizare și diagnosticare
 
-Această versiune a agentului raportează **4.8.0b1**. Poți verifica și aplica actualizări direct din:
+Această versiune a agentului raportează **4.8.0b2**. Poți verifica și aplica actualizări direct din:
 - **System Tray pe PC** → click pe pictograma Orbit → **Check for updates...**
 - **Aplicația iOS** → **Tools → Settings → PC Companion Update → Check for Updates on GitHub**
 - **Linie de comandă:** `OrbitCompanion.exe --check-updates` sau `python orbit_agent.py --check-updates`
@@ -352,6 +352,17 @@ Telefonul poate fi folosit ca webcam de aplicațiile care folosesc camere Direct
 - `WS /ws/camera` (doar pe portul HTTPS, cu tokenul în antetul `Authorization`): un mesaj JSON cu formatul, apoi cadre JPEG.
 
 Eliminare manuală (de exemplu după ce ai șters Orbit), într-un Command Prompt deschis ca administrator: `regsvr32 /u "%ProgramFiles%\Orbit\Webcam\<id>\softcam64.dll"`, apoi `%SystemRoot%\SysWOW64\regsvr32 /u "%ProgramFiles%\Orbit\Webcam\<id>\softcam32.dll"`, apoi șterge folderul `%ProgramFiles%\Orbit\Webcam`.
+
+## DualSense în stream
+
+Sunshine dă jocurilor un controller fără placă de sunet, așa că ele nu îi trimit haptic feedback. Cât rulează un stream, agentul conectează la PC un DualSense software (`orbit_virtual_dualsense.py`), pe care jocurile îl văd ca pe unul legat prin cablu, și îl leagă de controllerul conectat la telefon sau la Mac (`orbit_dualsense.py`, feature `dualsense`). Are nevoie de driverul [usbip-win2](https://github.com/vadimgrn/usbip-win2) 0.9.8.1 de Vadym Hrynchyshyn (BSD-2-Clause), care nu face parte din Orbit.
+
+- `GET /api/dualsense`: starea driverului, motivul când nu poate fi folosit și un avertisment dacă pe PC este FACEIT.
+- `POST /api/dualsense/install`: descarcă versiunea fixată de pe GitHub, îi verifică SHA-256 și o instalează printr-o singură fereastră UAC. Dispozitivele USB se opresc câteva secunde; uneori Windows cere o repornire.
+- `POST /api/dualsense/uninstall`: rulează programul de dezinstalare al driverului, tot printr-o singură fereastră UAC.
+- `WS /ws/dualsense` (doar pe portul HTTPS, cu tokenul în antetul `Authorization`): butoanele, stick-urile și mișcarea ajung la PC; efectele triggerelor, vibrațiile, lumina, haptic feedback-ul și sunetul boxei se întorc. Contractul complet este în docstring-ul din `orbit_dualsense.py`.
+
+Serverul USB/IP ascultă doar pe `127.0.0.1`. După conectare, agentul pune la loc dispozitivele de sunet implicite, dacă Windows le mută pe controller. Eliminare manuală: **Settings → Apps → USBip**.
 
 ## Costul curentului și rezumatul lunar
 

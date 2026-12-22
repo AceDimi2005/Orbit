@@ -796,7 +796,7 @@ class LibraryAPITests(unittest.TestCase):
         self.assertIn("library", capabilities.KNOWN_FEATURES)
         body = self.https.get("/api/capabilities", headers=self.auth).json()
         self.assertIn("library", body["features"])
-        self.assertEqual(body["agentVersion"], "4.8.0b1")
+        self.assertEqual(body["agentVersion"], "4.8.0b2")
         script = (Path(agent.__file__).resolve().parent / "build_exe.bat").read_text(encoding="utf-8")
         self.assertIn('--hidden-import "orbit_library"', script)
 

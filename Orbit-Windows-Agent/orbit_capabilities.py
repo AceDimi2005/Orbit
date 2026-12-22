@@ -13,6 +13,7 @@ KNOWN_FEATURES = (
     "events", "alerts", "downloads", "tasks", "powerAfter", "push", "openUrl", "hotkeys", "deck",
     "obs", "energy", "summary", "presentation", "streamDisplay", "secondScreen", "webcam", "powerCountdown",
     "audioDefaults", "displayMode", "library", "pairedDevices", "summaryRange", "sensors", "sensorReadings", "hwinfo",
+    "dualsense",
 )
 _FEATURE_NAME = re.compile(r"^[a-z][A-Za-z0-9]{0,39}$")
 

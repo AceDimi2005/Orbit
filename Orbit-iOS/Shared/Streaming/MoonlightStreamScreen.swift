@@ -238,6 +238,13 @@ private struct MoonlightSessionLayer: View {
             // A game controller connected: it takes over from the on-screen one, unless that is set to Always.
             if new > old, controllerYields { controllerChoice = nil }
         }
+        .onChange(of: session.dualSenseStatus) { old, new in
+            switch new {
+            case .wired where old == .connecting: showToast("DualSense ready: \(request.pcName) sees it as a wired one")
+            case .fallback(let reason): showToast(reason ?? "\(request.pcName) didn't take the DualSense: this stream has no adaptive triggers", seconds: 6)
+            default: break
+            }
+        }
         .onChange(of: session.phase) { _, phase in
             if phase == .streaming { overlayVisible = true; scheduleHide(); showTipIfNeeded() } else { hideTask?.cancel(); overlayVisible = true }
             // Ask here only when no password came with the stream, or it was dropped before it could be typed
@@ -369,7 +376,7 @@ private struct MoonlightSessionLayer: View {
             // With the on-screen controller up, the statistics move to the top so they never cover its buttons.
             if statsVisible && showsController {
                 HStack {
-                    MoonlightStatisticsPanel(statistics: session.statistics)
+                    MoonlightStatisticsPanel(statistics: session.statistics, dualSense: session.dualSenseStatus)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
@@ -378,7 +385,7 @@ private struct MoonlightSessionLayer: View {
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                if statsVisible && !showsController { MoonlightStatisticsPanel(statistics: session.statistics).transition(.opacity) }
+                if statsVisible && !showsController { MoonlightStatisticsPanel(statistics: session.statistics, dualSense: session.dualSenseStatus).transition(.opacity) }
                 Spacer(minLength: 0)
                 #if !os(iOS)
                 if overlayVisible { hint.transition(.opacity) }
@@ -844,6 +851,7 @@ struct MoonlightUnlockOnlySheet: View {
 
 private struct MoonlightStatisticsPanel: View {
     let statistics: MoonlightStreamStatistics
+    var dualSense = MoonlightDualSenseStatus.unused
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
@@ -854,6 +862,12 @@ private struct MoonlightStatisticsPanel: View {
             row("Latency", statistics.roundTripMs.map { "\($0) ms ±\(statistics.roundTripVarianceMs ?? 0)" } ?? "—")
             row("Host", statistics.averageHostLatencyMs.map { String(format: "%.1f ms", $0) } ?? "—")
             row("Lost", "\(statistics.droppedFrames) of \(statistics.receivedFrames + statistics.droppedFrames)")
+            switch dualSense {
+            case .unused: EmptyView()
+            case .connecting: row("DualSense", "Connecting…")
+            case .wired: row("DualSense", "Wired on the PC")
+            case .fallback: row("DualSense", "Through Sunshine")
+            }
         }
         .padding(12)
         .orbitGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
