@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct MacSessionsView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @State private var selectedID: String?
     @State private var newSessionName = ""
     @State private var pendingDelete: MacHistorySession?
@@ -103,17 +104,17 @@ struct MacSessionsView: View {
     }
 
     private var pageLayout: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if vm.isDemoMode { demoNotice }
+        VStack(alignment: .leading, spacing: MacLayout.gutter) {
             recordingCard
             if let error = vm.historyError {
                 MacNotice(title: "Session history problem", message: error, icon: "exclamationmark.triangle.fill", tint: .orange)
             }
             content
         }
-        .frame(maxWidth: 1180, alignment: .leading)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
+        .frame(maxWidth: MacLayout.contentWidth, alignment: .leading)
+        .padding(.horizontal, MacLayout.gutter)
+        .padding(.top, 12)
+        .padding(.bottom, MacLayout.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -129,10 +130,6 @@ struct MacSessionsView: View {
             action: { vm.showSettings(.pcs) }
         )
         .padding(.top, 40)
-    }
-
-    private var demoNotice: some View {
-        MacDemoLine(message: "Demo · recordings need your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
     }
 
     @ViewBuilder
@@ -195,126 +192,108 @@ struct MacSessionsView: View {
     private func stateCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity)
-            .macGlass(cornerRadius: 22, tint: theme.accent)
+            .orbitCard()
     }
 
     private var loadingView: some View {
         VStack(spacing: 12) {
             ProgressView()
-            Text("Loading recordings…").font(.callout).foregroundStyle(.secondary)
+            Text("Loading recordings…").font(.orbitSubhead).foregroundStyle(.secondary)
         }
         .padding(.vertical, 44)
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: Recording card
+    // MARK: Recording strip
 
     private var recordHint: String {
-        if vm.isDemoMode { return "Demo mode simulates live telemetry only. Pair a PC to record." }
-        if !vm.metrics.isOnline { return "Connect to your PC to start capturing FPS, loads, temperatures and power." }
-        return "Captures FPS, CPU/GPU load, temperatures, power, memory and network until you stop."
+        if vm.isDemoMode { return "Pair your PC to record." }
+        if !vm.metrics.isOnline { return "Connect to your PC to record." }
+        return "Frame rate, loads, temperatures, power, memory and network, until you stop."
     }
 
+    /// One strip at the top: start a recording, or the one that's running with its clock.
     private var recordingCard: some View {
-        let isRecording = activeSession != nil
-        let tint: Color = isRecording ? .red : theme.accent
-        return HStack(alignment: .center, spacing: 14) {
-            MacIconBadge(systemName: isRecording ? "record.circle.fill" : "record.circle", tint: tint, size: 44, filled: isRecording)
-            if let active = activeSession {
-                activeRecordingContent(active)
-            } else {
-                idleRecordingContent
-            }
+        HStack(spacing: 16) {
+            if let active = activeSession { activeRecordingContent(active) } else { idleRecordingContent }
         }
-        .padding(18)
-        .macGlass(cornerRadius: 22, tint: tint, elevated: isRecording)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(minHeight: 64)
+        .orbitCard()
     }
 
     private func activeRecordingContent(_ active: MacHistorySession) -> some View {
         Group {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 10) {
-                    Text(active.name.isEmpty ? "Untitled session" : active.name)
-                        .font(.system(.title3, weight: .bold))
-                        .lineLimit(1)
-                    MacStatusPill(text: "Recording", tint: .red, pulsing: true)
-                }
-                HStack(spacing: 8) {
-                    TimelineView(.periodic(from: Date(), by: 1)) { context in
-                        MacStatChip(label: "Elapsed", value: Self.elapsed(from: active.startedDate, to: context.date), icon: "timer", tint: .red)
-                    }
-                    MacStatChip(label: "Started", value: active.startedDate.formatted(date: .omitted, time: .shortened), icon: "clock")
-                    if active.sampleCount > 0 {
-                        MacStatChip(label: "Samples", value: "\(active.sampleCount)", icon: "waveform.path.ecg")
-                    }
-                    if let process = active.gameProcess, !process.isEmpty {
-                        MacStatChip(label: "Game", value: process, icon: "gamecontroller.fill")
-                    }
-                }
-                .lineLimit(1)
+            Circle().fill(palette.danger).frame(width: 10, height: 10).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(active.name.isEmpty ? "Recording" : active.name).font(.orbitHeadline).foregroundStyle(palette.text1).lineLimit(1)
+                Text(activeDetail(active)).font(.orbitFootnote.monospacedDigit()).foregroundStyle(palette.text2).lineLimit(1)
             }
             Spacer(minLength: 8)
-            if vm.isHistoryActing { ProgressView().controlSize(.small) }
-            Button {
-                Task { await vm.stopRecording() }
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
+            TimelineView(.periodic(from: Date(), by: 1)) { context in
+                OrbitValueText(Self.elapsed(from: active.startedDate, to: context.date), style: .stat)
             }
-            .buttonStyle(MacHoverButtonStyle(tint: .red, prominent: true))
-            .disabled(!canRecord)
-            .keyboardShortcut("r", modifiers: [.command, .option])
-            .help("Stop recording (⌥⌘R)")
+            .accessibilityLabel("Elapsed")
+            if vm.isHistoryActing { ProgressView().controlSize(.small) }
+            Button("Stop") { Task { await vm.stopRecording() } }
+                .buttonStyle(MacHoverButtonStyle(prominent: true))
+                .disabled(!canRecord)
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .help("Stop recording (⌥⌘R)")
         }
+    }
+
+    private func activeDetail(_ active: MacHistorySession) -> String {
+        var parts = ["Recording since \(active.startedDate.formatted(date: .omitted, time: .shortened))"]
+        if active.sampleCount > 0 { parts.append("\(active.sampleCount) readings") }
+        if let process = active.gameProcess, !process.isEmpty { parts.append(process) }
+        return parts.joined(separator: " · ")
     }
 
     private var idleRecordingContent: some View {
         Group {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Record a session")
-                    .font(.system(.title3, weight: .bold))
-                Text(recordHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Record a session").font(.orbitHeadline).foregroundStyle(palette.text1)
+                Text(recordHint).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(2)
             }
             Spacer(minLength: 8)
-            TextField("Session name (optional)", text: $newSessionName)
+            TextField("Name (optional)", text: $newSessionName)
                 .textFieldStyle(.plain)
-                .font(.system(.body))
+                .font(.body)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                .frame(width: 230)
+                .frame(width: 200, height: 28)
+                .background(palette.surface3, in: RoundedRectangle(cornerRadius: OrbitRadius.control, style: .continuous))
                 .onSubmit { startRecording() }
                 .disabled(!canRecord)
+                .opacity(canRecord ? 1 : OrbitMotion.disabledOpacity)
                 .accessibilityLabel("Session name")
             if vm.isHistoryActing { ProgressView().controlSize(.small) }
-            Button {
-                startRecording()
-            } label: {
-                Label("Start", systemImage: "record.circle")
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: .red, prominent: canRecord))
-            .disabled(!canRecord)
-            .keyboardShortcut("r", modifiers: [.command, .option])
-            .help("Start recording (⌥⌘R)")
+            Button("Record") { startRecording() }
+                .buttonStyle(MacHoverButtonStyle(prominent: true))
+                .disabled(!canRecord)
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .help("Start recording (⌥⌘R)")
         }
     }
 
     // MARK: Split view
 
     private var splitView: some View {
-        HStack(alignment: .top, spacing: 14) {
-            sessionsColumn
+        HStack(alignment: .top, spacing: MacLayout.gutter) {
+            sessionsColumn.frame(width: 220)
             detailColumn
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var sessionsColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            MacSectionHeader("Recordings", subtitle: "\(sortedSessions.count) on \(vm.currentPC?.name ?? "PC")", icon: "list.bullet") {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("\(sortedSessions.count) recording\(sortedSessions.count == 1 ? "" : "s")")
+                    .font(.orbitFootnote.weight(.semibold))
+                    .foregroundStyle(palette.text2)
+                Spacer(minLength: 0)
                 if vm.isLoadingHistory {
                     ProgressView().controlSize(.small)
                 } else {
@@ -329,13 +308,15 @@ struct MacSessionsView: View {
                     .accessibilityLabel("Refresh recordings")
                 }
             }
+            .padding(.leading, 10)
+            .frame(minHeight: 28)
             ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 4) {
+                LazyVStack(spacing: 2) {
                     ForEach(sortedSessions) { session in
                         Button {
                             selectedID = session.id
                         } label: {
-                            MacSessionsRow(session: session, isSelected: session.id == selectedID, accent: theme.accent)
+                            MacSessionsRow(session: session, isSelected: session.id == selectedID)
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -343,113 +324,98 @@ struct MacSessionsView: View {
                                 .disabled(!canRecord)
                         }
                         .accessibilityLabel("\(session.name), \(session.statusLabel), \(session.durationLabel)")
+                        .accessibilityAddTraits(session.id == selectedID ? .isSelected : [])
                     }
                 }
             }
         }
-        .padding(12)
-        .frame(width: 240)
         .frame(maxHeight: .infinity, alignment: .top)
-        .macGlass(cornerRadius: 18)
     }
 
     @ViewBuilder
     private var detailColumn: some View {
         if let session = selectedSession {
-            ScrollView(showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 14) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
                     detailHeader(session)
                     if let detailError {
-                        MacNotice(title: "Could not load samples", message: detailError, icon: "exclamationmark.triangle.fill", tint: .orange)
+                        MacNotice(title: "Could not load the readings", message: detailError, icon: "exclamationmark.triangle.fill", tint: .orange)
                     }
                     if let detail {
                         if detail.samples.isEmpty {
                             MacEmptyState(
                                 icon: "waveform.path.ecg",
-                                title: "No samples yet",
-                                message: detail.session.isRecording ? "The PC Companion is still collecting readings. The chart appears as soon as the first samples arrive." : "This recording ended before any telemetry was captured.",
+                                title: "No readings yet",
+                                message: detail.session.isRecording ? "The chart appears as soon as the first readings arrive." : "This recording ended before anything was captured.",
                                 tint: theme.accent
                             )
+                            .frame(maxWidth: .infinity)
+                            .orbitCard()
                         } else {
-                            metricPicker
                             chartCard(detail)
+                            metricTiles(detail)
                         }
                     } else if isLoadingDetail {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text("Loading samples…").font(.callout).foregroundStyle(.secondary)
+                            Text("Loading the readings…").font(.orbitSubhead).foregroundStyle(palette.text2)
                         }
                         .padding(.vertical, 30)
                         .frame(maxWidth: .infinity)
                     }
                     if let exportMessage {
-                        Text(exportMessage).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(exportMessage).font(.orbitFootnote).foregroundStyle(palette.text2).textSelection(.enabled)
                     }
                 }
-                .padding(16)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .macGlass(cornerRadius: 18)
         } else {
             MacEmptyState(
                 icon: "chart.xyaxis.line",
                 title: "Select a recording",
-                message: "Pick a session on the left to chart its frame rate, loads, temperatures, power, memory and network over time.",
+                message: "Pick one on the left to see its frame rate, loads, temperatures, power, memory and network over time.",
                 tint: theme.accent
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .macGlass(cornerRadius: 18)
+            .frame(maxWidth: .infinity)
+            .orbitCard()
         }
     }
 
     // MARK: Detail
 
-    private func statusTint(_ session: MacHistorySession) -> Color {
-        if session.isRecording { return .red }
-        return session.status == "interrupted" ? .orange : .mint
-    }
-
     private func detailHeader(_ selected: MacHistorySession) -> some View {
         let session = detail?.session.id == selected.id ? (detail?.session ?? selected) : selected
-        return HStack(alignment: .top, spacing: 12) {
-            MacIconBadge(systemName: session.kind == "auto" ? "gamecontroller.fill" : "record.circle", tint: statusTint(session), size: 40, filled: true)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 10) {
-                    Text(session.name.isEmpty ? "Untitled session" : session.name)
-                        .font(.system(.title3, weight: .bold))
-                        .lineLimit(1)
-                    MacStatusPill(text: session.statusLabel, tint: statusTint(session), pulsing: session.isRecording)
-                }
-                detailChips(session)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.name.isEmpty ? "Untitled session" : session.name)
+                    .font(.orbitTitle)
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(1)
+                Text(detailLine(session))
+                    .font(.orbitSubhead.monospacedDigit())
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 8)
             detailActions(session)
         }
     }
 
-    private func detailChips(_ session: MacHistorySession) -> some View {
-        HStack(spacing: 8) {
-            MacStatChip(label: "Started", value: session.startedDate.formatted(.dateTime.day().month().year().hour().minute()), icon: "calendar")
-            MacStatChip(label: "Duration", value: session.durationSeconds > 0 ? session.durationLabel : "—", icon: "clock")
-            MacStatChip(label: "Samples", value: session.sampleCount > 0 ? "\(session.sampleCount)" : "—", icon: "waveform.path.ecg")
-            if let detail, detail.session.id == session.id {
-                if detail.sampleIntervalSeconds > 0 {
-                    MacStatChip(label: "Interval", value: Self.intervalLabel(detail.sampleIntervalSeconds), icon: "metronome")
-                }
-                if detail.downsampled {
-                    MacStatChip(label: "Plotted", value: "\(detail.samples.count)", icon: "arrow.down.right.and.arrow.up.left")
-                }
-            }
-            if let process = session.gameProcess, !process.isEmpty {
-                MacStatChip(label: "Game", value: process, icon: "gamecontroller.fill")
-            }
+    /// "20 Dec 2026 at 21:14 · 1h 24m · NeonDrift.exe · a reading every 2 s", with the status when it isn't a normal end.
+    private func detailLine(_ session: MacHistorySession) -> String {
+        var parts = [session.startedDate.formatted(.dateTime.day().month().year().hour().minute())]
+        if session.durationSeconds > 0 { parts.append(session.durationLabel) }
+        if session.isRecording || session.status == "interrupted" { parts.append(session.statusLabel) }
+        if let process = session.gameProcess, !process.isEmpty { parts.append(process) }
+        if let detail, detail.session.id == session.id, detail.sampleIntervalSeconds > 0 {
+            parts.append("every \(Self.intervalLabel(detail.sampleIntervalSeconds))")
         }
-        .lineLimit(1)
+        return parts.joined(separator: " · ")
     }
 
     private static func intervalLabel(_ seconds: Double) -> String {
-        let digits = seconds < 10 ? 1 : 0
+        let digits = seconds < 10 && seconds.rounded() != seconds ? 1 : 0
         return "\(MacFormat.decimal(seconds, digits: digits)) s"
     }
 
@@ -465,176 +431,147 @@ struct MacSessionsView: View {
                 }
                 .buttonStyle(MacIconButtonStyle(size: 28))
                 .disabled(!vm.metrics.isOnline)
-                .help("Reload samples")
-                .accessibilityLabel("Reload samples")
+                .help("Reload the readings")
+                .accessibilityLabel("Reload the readings")
             }
-            Button {
-                exportCSV()
-            } label: {
-                Label("Export CSV", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-            .disabled(detail == nil || detail?.samples.isEmpty == true)
-            .keyboardShortcut("e", modifiers: [.command, .shift])
-            .help("Export every sample with all metric columns (⇧⌘E)")
             Button(role: .destructive) {
                 pendingDelete = session
             } label: {
                 Image(systemName: "trash")
             }
-            .buttonStyle(MacIconButtonStyle(tint: .orange, size: 28))
+            .buttonStyle(MacIconButtonStyle(size: 28))
             .disabled(!canRecord)
             .keyboardShortcut(.delete, modifiers: .command)
             .help("Delete recording… (⌘⌫)")
             .accessibilityLabel("Delete recording")
+            Button("Export CSV…") { exportCSV() }
+                .buttonStyle(MacHoverButtonStyle())
+                .disabled(detail == nil || detail?.samples.isEmpty == true)
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .help("Export every reading (⇧⌘E)")
         }
     }
 
-    private var metricPicker: some View {
-        Picker("Metric", selection: $selectedMetric) {
+    /// One tile per reading with its average; the chosen one is on the chart.
+    private func metricTiles(_ detail: MacHistoryDetail) -> some View {
+        MacBalancedGrid(minTileWidth: 128, spacing: 10) {
             ForEach(MacHistoryMetric.allCases) { metric in
-                Text(metric.macSessionsShortTitle).tag(metric)
+                MacSessionsMetricTile(metric: metric, average: average(metric, in: detail), isSelected: metric == selectedMetric) {
+                    selectedMetric = metric
+                    hoveredDate = nil
+                }
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .onChange(of: selectedMetric) { _, _ in hoveredDate = nil }
+    }
+
+    /// The PC's own average over every reading; else the average of the plotted ones.
+    private func average(_ metric: MacHistoryMetric, in detail: MacHistoryDetail) -> Double? {
+        if let value = detail.session.statistics[metric.rawValue]?.average { return value }
+        return MacSessionsStats(values: detail.samples.compactMap { $0.value(for: metric) }).average
     }
 
     private func chartCard(_ detail: MacHistoryDetail) -> some View {
         let points = chartPoints(for: detail)
         let hovered = hoveredPoint(in: points)
         let stats = MacSessionsStats(values: points.map(\.value))
-        return VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader(selectedMetric.title, subtitle: points.isEmpty ? nil : "\(points.count) readings · \(selectedMetric.unit)", icon: "chart.xyaxis.line", tint: selectedMetric.color) {
-                if let hovered {
-                    Text("\(selectedMetric.formatted(hovered.value)) · \(hovered.date.formatted(date: .omitted, time: .standard))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Hover the chart to inspect a reading")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        let reported = detail.session.statistics[selectedMetric.rawValue]
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 20) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(selectedMetric.title).font(.orbitSubhead.weight(.medium)).foregroundStyle(palette.text2)
+                    OrbitValueText(selectedMetric.number(hovered?.value ?? reported?.average ?? stats.average),
+                                   unit: selectedMetric.displayUnit, style: .stat)
+                    Text(hovered.map { "at \($0.date.formatted(date: .omitted, time: .standard))" } ?? "Average")
+                        .font(.orbitFootnote.monospacedDigit())
+                        .foregroundStyle(palette.text2)
+                }
+                Spacer(minLength: 8)
+                if !points.isEmpty {
+                    fact("Lowest", "\(selectedMetric.number(stats.minimum)) \(selectedMetric.displayUnit)")
+                    fact("Highest", "\(selectedMetric.number(reported?.peak ?? stats.maximum)) \(selectedMetric.displayUnit)")
+                    fact("Readings", "\(reported?.count ?? stats.count)")
                 }
             }
             if points.isEmpty {
                 MacEmptyState(
-                    icon: "questionmark.circle",
-                    title: "No \(selectedMetric.title.lowercased()) readings",
-                    message: "The PC did not report this sensor during the recording. Pick another metric above.",
-                    tint: selectedMetric.color
+                    icon: "waveform.path.ecg",
+                    title: "No \(selectedMetric.title.lowercasedFirst) readings",
+                    message: "The PC didn't report this sensor during the recording. Pick another one below.",
+                    tint: theme.accent
                 )
+                .frame(maxWidth: .infinity)
             } else {
                 chart(points, hovered: hovered)
             }
-            statsRow(stats, session: detail.session)
-            agentSummary(detail.session)
         }
-        .padding(14)
-        .macGlass(cornerRadius: 16, tint: selectedMetric.color)
+        .padding(18)
+        .orbitCard()
+    }
+
+    private func fact(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(title).font(.orbitFootnote).foregroundStyle(palette.text2)
+            Text(value).font(.orbitSubheadStrong.monospacedDigit()).foregroundStyle(palette.text1)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 
     private func chart(_ points: [MacSessionsChartPoint], hovered: MacSessionsChartPoint?) -> some View {
         let metric = selectedMetric
-        let areaFill = metric.color.opacity(0.16)
-        let strokeStyle = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+        let areaFill = LinearGradient(colors: [palette.accent.opacity(0.22), palette.accent.opacity(0)], startPoint: .top, endPoint: .bottom)
+        let strokeStyle = StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+        let domain = metric.chartDomain(points.map(\.value))
         return Chart {
             ForEach(points) { point in
-                AreaMark(x: .value("Time", point.date), y: .value(metric.title, point.value), series: .value("Segment", point.segment), stacking: .unstacked)
+                AreaMark(x: .value("Time", point.date), yStart: .value("Floor", domain.lowerBound), yEnd: .value(metric.title, point.value), series: .value("Segment", point.segment))
                     .foregroundStyle(areaFill)
                     .interpolationMethod(.monotone)
                 LineMark(x: .value("Time", point.date), y: .value(metric.title, point.value), series: .value("Segment", point.segment))
-                    .foregroundStyle(metric.color)
+                    .foregroundStyle(palette.accent)
                     .lineStyle(strokeStyle)
                     .interpolationMethod(.monotone)
             }
             if let hovered {
                 RuleMark(x: .value("Hovered time", hovered.date))
-                    .foregroundStyle(Color.white.opacity(0.35))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(palette.text3)
+                    .lineStyle(StrokeStyle(lineWidth: 1))
                 PointMark(x: .value("Hovered time", hovered.date), y: .value(metric.title, hovered.value))
-                    .foregroundStyle(metric.color)
+                    .foregroundStyle(palette.accent)
                     .symbolSize(60)
             }
         }
         .chartLegend(.hidden)
-        .chartYAxisLabel(metric.unit)
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 6)) { _ in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
-                AxisTick()
-                AxisValueLabel(format: .dateTime.hour().minute())
+                AxisValueLabel(format: .dateTime.hour().minute()).foregroundStyle(palette.text2)
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading) { _ in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
-                AxisValueLabel()
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(palette.separator)
+                AxisValueLabel().foregroundStyle(palette.text2)
             }
         }
-        .chartYScale(domain: .automatic(includesZero: metric.macSessionsIncludesZero))
-        .chartOverlay { proxy in hoverOverlay(proxy: proxy, hovered: hovered) }
-        .frame(height: 260)
-        .accessibilityLabel("\(metric.title) over time in \(metric.unit)")
+        .chartYScale(domain: domain)
+        .chartOverlay { proxy in hoverOverlay(proxy: proxy) }
+        .frame(height: 240)
+        .accessibilityLabel("\(metric.title) over time in \(metric.displayUnit)")
     }
 
-    private func hoverOverlay(proxy: ChartProxy, hovered: MacSessionsChartPoint?) -> some View {
+    private func hoverOverlay(proxy: ChartProxy) -> some View {
         GeometryReader { geometry in
             let plotRect: CGRect = proxy.plotFrame.map { geometry[$0] } ?? CGRect(origin: .zero, size: geometry.size)
             Rectangle()
                 .fill(Color.clear)
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let location):
-                        if plotRect.contains(location) {
-                            hoveredDate = proxy.value(atX: location.x - plotRect.minX, as: Date.self)
-                        } else {
-                            hoveredDate = nil
-                        }
-                    case .ended:
-                        hoveredDate = nil
-                    @unknown default:
+                    if case .active(let location) = phase, plotRect.contains(location) {
+                        hoveredDate = proxy.value(atX: location.x - plotRect.minX, as: Date.self)
+                    } else {
                         hoveredDate = nil
                     }
                 }
-            if let hovered, let x = proxy.position(forX: hovered.date) {
-                let lower = plotRect.minX + 64
-                let upper = max(lower, plotRect.maxX - 64)
-                MacSessionsHoverCard(value: selectedMetric.formatted(hovered.value), time: hovered.date, tint: selectedMetric.color)
-                    .position(x: min(max(plotRect.minX + x, lower), upper), y: plotRect.minY + 24)
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-
-    private func statsRow(_ stats: MacSessionsStats, session: MacHistorySession) -> some View {
-        let metric = selectedMetric
-        return HStack(spacing: 8) {
-            MacStatChip(label: "Min", value: metric.formatted(stats.minimum), icon: "arrow.down.to.line", tint: metric.color)
-            MacStatChip(label: "Avg", value: metric.formatted(stats.average), icon: "equal", tint: metric.color)
-            MacStatChip(label: "Max", value: metric.formatted(stats.maximum), icon: "arrow.up.to.line", tint: metric.color)
-            MacStatChip(label: "Samples", value: stats.count > 0 ? "\(stats.count)" : "—", icon: "waveform.path.ecg")
-            MacStatChip(label: "Duration", value: session.durationSeconds > 0 ? session.durationLabel : "—", icon: "clock")
-            Spacer(minLength: 0)
-        }
-        .lineLimit(1)
-    }
-
-    @ViewBuilder
-    private func agentSummary(_ session: MacHistorySession) -> some View {
-        if let stat = session.statistics[selectedMetric.rawValue] {
-            HStack(spacing: 8) {
-                Text("Reported by the PC")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                MacStatChip(label: "Avg", value: selectedMetric.formatted(stat.average))
-                MacStatChip(label: "Peak", value: selectedMetric.formatted(stat.peak))
-                MacStatChip(label: "Readings", value: "\(stat.count)")
-                Spacer(minLength: 0)
-            }
-            .lineLimit(1)
         }
     }
 
@@ -703,6 +640,9 @@ struct MacSessionsView: View {
             return
         }
         if detail?.session.id != session.id { detail = nil }
+        #if DEBUG
+        if macShowsSamples { detail = MacSnapshot.sampleDetail(session); return }
+        #endif
         guard !vm.isDemoMode else {
             detailError = "Demo mode has no recordings. Pair a PC to record sessions."
             return
@@ -805,58 +745,70 @@ struct MacSessionsView: View {
 private struct MacSessionsRow: View {
     let session: MacHistorySession
     let isSelected: Bool
-    let accent: Color
     @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
 
-    private var tint: Color {
-        if session.isRecording { return .red }
-        return session.status == "interrupted" ? .orange : accent
+    private var detail: String {
+        let started = session.startedDate.formatted(.dateTime.day().month().hour().minute())
+        if session.isRecording { return "Recording · \(started)" }
+        return session.durationSeconds > 0 ? "\(started) · \(session.durationLabel)" : started
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            MacIconBadge(systemName: session.kind == "auto" ? "gamecontroller.fill" : "record.circle", tint: tint, size: 28)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(session.name.isEmpty ? "Untitled session" : session.name)
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(palette.text1)
                         .lineLimit(1)
                     if session.isRecording {
-                        Circle().fill(.red).frame(width: 6, height: 6)
+                        Circle().fill(palette.danger).frame(width: 7, height: 7)
                     } else if session.status == "interrupted" {
-                        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 9)).foregroundStyle(.orange)
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.warning)
+                            .help("The recording was interrupted")
                     }
                 }
-                Text(session.startedDate.formatted(.dateTime.day().month().hour().minute()))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 4) {
-                    Image(systemName: "clock").font(.system(size: 9, weight: .bold))
-                    Text(session.durationSeconds > 0 ? session.durationLabel : "—")
-                    if session.sampleCount > 0 {
-                        Text("·")
-                        Text("\(session.sampleCount) samples")
-                    }
-                }
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
+                Text(detail).font(.orbitFootnote.monospacedDigit()).foregroundStyle(palette.text2).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(9)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? tint.opacity(0.18) : Color.white.opacity(hovered ? 0.07 : 0))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isSelected ? tint.opacity(0.4) : Color.clear, lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .animation(.easeOut(duration: 0.15), value: hovered)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(isSelected ? palette.surface3 : (hovered ? palette.surface2 : Color.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onHover { hovered = $0 }
+    }
+}
+
+/// A reading of the recording with its average. Choosing it puts it on the chart.
+private struct MacSessionsMetricTile: View {
+    let metric: MacHistoryMetric
+    let average: Double?
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(metric.title).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1)
+                OrbitValueText(metric.number(average), unit: average == nil ? nil : metric.displayUnit, style: .inline,
+                               color: average == nil ? palette.text3 : nil)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(isSelected || hovered ? palette.surface2 : palette.surface1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isSelected ? palette.accent : Color.clear, lineWidth: 1.5) }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(OrbitPlainPressStyle())
+        .onHover { hovered = $0 }
+        .help("Show \(metric.title.lowercasedFirst) on the chart")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -882,45 +834,33 @@ private struct MacSessionsStats {
     }
 }
 
-private struct MacSessionsHoverCard: View {
-    let value: String
-    let time: Date
-    let tint: Color
+private extension MacHistoryMetric {
+    var displayUnit: String { self == .fps ? "fps" : unit }
 
-    var body: some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(.caption, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-            Text(time, format: .dateTime.hour().minute().second())
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+    /// The value without its unit: "98", "61.4", "0.42".
+    func number(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        switch self {
+        case .fps, .cpuUsage, .gpuUsage, .cpuTemp, .gpuTemp, .cpuPowerWatts, .gpuPowerWatts: return "\(Int(value.rounded()))"
+        case .ramUsedGB, .vramUsedGB: return MacFormat.decimal(value, digits: 1)
+        case .networkDownloadMBps, .networkUploadMBps: return MacFormat.decimal(value, digits: value < 10 ? 2 : 0)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-        .fixedSize()
+    }
+
+    /// Loads always run from 0 to 100; everything else from a little under its lowest reading, or from zero when it's close.
+    func chartDomain(_ values: [Double]) -> ClosedRange<Double> {
+        if self == .cpuUsage || self == .gpuUsage { return 0...100 }
+        guard let low = values.min(), let high = values.max() else { return 0...1 }
+        let room = max((high - low) * 0.15, high * 0.05, 0.1)
+        let floor = low - room
+        return (floor < high * 0.3 ? 0 : floor)...(high + room)
     }
 }
 
-/// Short labels for the segmented metric picker; the full titles live on `MacHistoryMetric.title`.
-private extension MacHistoryMetric {
-    var macSessionsShortTitle: String {
-        switch self {
-        case .fps: "FPS"
-        case .cpuUsage: "CPU"
-        case .gpuUsage: "GPU"
-        case .cpuTemp: "CPU °C"
-        case .gpuTemp: "GPU °C"
-        case .cpuPowerWatts: "CPU W"
-        case .gpuPowerWatts: "GPU W"
-        case .ramUsedGB: "RAM"
-        case .vramUsedGB: "VRAM"
-        case .networkDownloadMBps: "Down"
-        case .networkUploadMBps: "Up"
-        }
+private extension String {
+    /// "Frame rate" → "frame rate", but "CPU load" stays.
+    var lowercasedFirst: String {
+        guard let first, dropFirst().first?.isLowercase == true else { return self }
+        return first.lowercased() + dropFirst()
     }
-    var macSessionsIncludesZero: Bool { self == .cpuUsage || self == .gpuUsage }
 }

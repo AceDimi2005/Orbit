@@ -445,6 +445,7 @@ struct MacDeckView: View {
     @ObservedObject var deck: MacDeckModel
     @ObservedObject private var store = OrbitProStore.shared
     @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isEditing: Bool
     @State private var pendingDelete: OrbitRemoteDeckButton?
@@ -459,13 +460,12 @@ struct MacDeckView: View {
         _isEditing = State(initialValue: editing)
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 128, maximum: 220), spacing: 10)]
     private var loadKey: String { "\(vm.selectedPCID)|\(vm.generation)|\(vm.metrics.isOnline)|\(vm.isDemoMode)" }
     private var canEdit: Bool { vm.deckIsAvailable && deck.phase == .ready && !deck.isSaving }
 
     var body: some View {
         if isSnapshot {
-            page.padding(22)
+            page.padding(MacLayout.gutter)
         } else {
             MacPage { page }
                 .task(id: loadKey) {
@@ -509,20 +509,17 @@ struct MacDeckView: View {
     private var page: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            if vm.isDemoMode {
-                MacNotice(title: "Demo mode", message: "Sample buttons. Running one only shows what would happen, and edits aren't saved to a PC.", icon: "play.rectangle.on.rectangle.fill", tint: .orange)
-            }
             content
             if let result = deck.lastResult {
                 Label(result.message, systemImage: result.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(result.isError ? Color.orange : Color.mint)
+                    .font(.orbitSubhead)
+                    .foregroundStyle(result.isError ? palette.warning : palette.text1)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
-            Text("Build custom buttons (keyboard shortcuts, apps, websites, typed text, OBS scenes and sequences) in Orbit on iPhone: Tools → Buttons. Every change shows up here, on Apple Watch and on Apple TV. ⌃⌘1…⌃⌘9 run the first nine from any window.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text("Build your own buttons (shortcuts, apps, websites, typed text, OBS scenes and sequences) in Orbit on iPhone: Tools → Buttons. ⌃⌘1 to ⌃⌘9 run the first nine from any page.")
+                .font(.orbitFootnote)
+                .foregroundStyle(palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .animation(.easeOut(duration: 0.15), value: deck.lastResult)
@@ -531,16 +528,11 @@ struct MacDeckView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 14) {
-            MacIconBadge(systemName: "square.grid.2x2.fill", tint: theme.accent, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Buttons")
-                    .font(.system(size: 22, weight: .bold))
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+        HStack(spacing: 8) {
+            Text(isEditing ? "Drag a button onto another to move it there." : subtitle)
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
             Spacer(minLength: 8)
             if deck.phase == .loading || deck.isSaving {
                 ProgressView().controlSize(.small)
@@ -553,27 +545,28 @@ struct MacDeckView: View {
             .buttonStyle(MacIconButtonStyle())
             .disabled(!vm.deckIsAvailable || deck.phase == .loading)
             .help("Refresh buttons")
+            .accessibilityLabel("Refresh buttons")
+            Button(isEditing ? "Done" : "Edit") { isEditing.toggle() }
+                .buttonStyle(MacHoverButtonStyle(prominent: isEditing))
+                .disabled(!canEdit || deck.buttons.isEmpty)
+                .help("Reorder and delete buttons")
             if isSnapshot {
                 // ImageRenderer cannot draw the AppKit pop-up button behind a Menu.
-                Label("Add", systemImage: "plus").font(.body.weight(.semibold))
+                Button {} label: { MacMenuLabel("Add", icon: "plus") }.buttonStyle(MacHoverButtonStyle())
             } else {
                 addMenu
             }
-            Button(isEditing ? "Done" : "Edit") { isEditing.toggle() }
-                .buttonStyle(MacHoverButtonStyle(tint: isEditing ? .mint : .white, prominent: isEditing))
-                .disabled(!canEdit || deck.buttons.isEmpty)
-                .help("Reorder and delete buttons")
         }
-        .padding(16)
-        .macGlass(cornerRadius: 18, tint: theme.accent)
+        .frame(minHeight: 28)
     }
 
     private var subtitle: String {
-        if vm.isDemoMode { return "Sample buttons for the example PC" }
-        guard let pc = vm.currentPC else { return "Pair a PC to use its buttons" }
         let count = deck.buttons.count
-        let stored = "Stored on \(pc.name), shared by all your devices"
-        return count == 0 ? stored : "\(count) button\(count == 1 ? "" : "s") · \(stored)"
+        let amount = "\(count) button\(count == 1 ? "" : "s")"
+        if vm.isDemoMode { return "\(amount) · sample buttons, nothing runs" }
+        guard let pc = vm.currentPC else { return "Pair a PC to use its buttons" }
+        let stored = "kept on \(pc.name), the same on all your devices"
+        return count == 0 ? "Buttons are \(stored)" : "\(amount) · \(stored)"
     }
 
     private var addMenu: some View {
@@ -590,10 +583,9 @@ struct MacDeckView: View {
                 }
             }
         } label: {
-            Label("Add", systemImage: "plus")
+            MacMenuLabel("Add", icon: "plus")
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .macCapsuleMenu()
         .disabled(!canEdit)
         .help("Add a ready-made button")
     }
@@ -614,42 +606,39 @@ struct MacDeckView: View {
             MacEmptyState(icon: "desktopcomputer", title: "Pair a PC first", message: "Buttons live on your Windows PC. Pair it in My PCs or import it from your iPhone.", tint: theme.accent, actionTitle: "Open My PCs") {
                 vm.showSettings(.pcs)
             }
-            .macGlass(cornerRadius: 18)
+            .frame(maxWidth: .infinity)
+            .macGlass()
         } else if !vm.deckIsAvailable {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 MacEmptyState(icon: "moon.zzz.fill", title: "\(vm.selectedPCName) is offline", message: "Buttons run when the PC is on and Orbit is running on it.", tint: .orange, actionTitle: vm.isWaking ? "Waking…" : "Power On") {
                     Task { await vm.wakePC() }
                 }
+                .frame(maxWidth: .infinity)
+                .macGlass()
                 if !deck.buttons.isEmpty { grid.disabled(true) }
             }
-            .macGlass(cornerRadius: 18)
         } else if deck.phase == .unsupported {
             MacEmptyState(icon: "arrow.down.circle.fill", title: "Update Orbit on your PC", message: OrbitRemoteDeckService.updateAgentMessage, tint: .orange, actionTitle: vm.isCheckingUpdate ? "Checking…" : "Check for Update") {
                 Task { await vm.checkAgentUpdate() }
             }
-            .macGlass(cornerRadius: 18)
+            .frame(maxWidth: .infinity)
+            .macGlass()
             if let message = vm.agentUpdateMessage {
-                Text(message).font(.caption).foregroundStyle(.secondary)
+                Text(message).font(.orbitFootnote).foregroundStyle(.secondary)
             }
         } else if !deck.buttons.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                if isEditing {
-                    Label("Drag a button onto another to move it there. Changes are saved to the PC and show up on every device.", systemImage: "hand.draw")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 16) {
                 grid
                 if !store.isProUnlocked && !vm.isDemoMode && deck.buttons.count > OrbitRemoteDeck.freeButtonLimit {
                     proNotice
                 }
             }
-            .padding(16)
-            .macGlass(cornerRadius: 18)
         } else if case let .failed(message) = deck.phase {
             MacEmptyState(icon: "exclamationmark.triangle.fill", title: "Couldn't load the buttons", message: message, tint: .orange, actionTitle: "Try Again") {
                 Task { await vm.refreshDeck() }
             }
-            .macGlass(cornerRadius: 18)
+            .frame(maxWidth: .infinity)
+            .macGlass()
         } else if deck.phase == .ready {
             emptyDeck
         } else {
@@ -658,7 +647,7 @@ struct MacDeckView: View {
                 Text("Loading buttons from \(vm.selectedPCName)…").foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, minHeight: 140)
-            .macGlass(cornerRadius: 18)
+            .macGlass()
         }
     }
 
@@ -666,43 +655,50 @@ struct MacDeckView: View {
         VStack(spacing: 4) {
             MacEmptyState(icon: "square.grid.2x2", title: "No buttons yet", message: "Add a ready-made button with Add above, or build your own in Orbit on iPhone: mute Discord, save a clip, start recording in OBS, open an app and more.", tint: theme.accent)
         }
-        .macGlass(cornerRadius: 18)
+        .frame(maxWidth: .infinity)
+        .macGlass()
     }
 
     private var proNotice: some View {
         HStack(spacing: 12) {
-            Image(systemName: "crown.fill").foregroundStyle(.yellow)
+            Image(systemName: "lock.fill").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.text2)
             Text("The first \(OrbitRemoteDeck.freeButtonLimit) buttons are free. Orbit Pro unlocks the rest.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
             Spacer()
-            Button("Unlock") { showsPaywall = true }
-                .buttonStyle(MacHoverButtonStyle(tint: .yellow))
+            Button("See Orbit Pro") { showsPaywall = true }
+                .buttonStyle(MacHoverButtonStyle())
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .orbitCard()
     }
 
     private var grid: some View {
-        LazyVGrid(columns: columns, spacing: 10) {
-            ForEach(deck.buttons) { button in
+        MacBalancedGrid(minTileWidth: 168) {
+            ForEach(Array(deck.buttons.enumerated()), id: \.element.id) { index, button in
                 if isEditing {
                     editTile(button)
                 } else {
-                    runTile(button)
+                    runTile(button, index: index)
                 }
             }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: deck.buttons)
+        .animation(reduceMotion ? nil : OrbitMotion.state, value: deck.buttons)
     }
 
-    private func runTile(_ button: OrbitRemoteDeckButton) -> some View {
+    private func runTile(_ button: OrbitRemoteDeckButton, index: Int) -> some View {
         let locked = vm.isDeckButtonLocked(button)
-        return MacActionTile(title: button.displayTitle,
-                             icon: locked ? "lock.fill" : button.displaySymbol,
-                             tint: locked ? .secondary : button.tint(fallback: theme.accent),
-                             isActive: deck.runningButtonID == button.id,
-                             minHeight: 84) {
+        return Button {
             if locked { showsPaywall = true } else { vm.requestDeckRun(button) }
+        } label: {
+            MacDeckTileFace(title: button.displayTitle,
+                            icon: locked ? "lock.fill" : button.displaySymbol,
+                            tint: locked ? palette.text3 : button.tint(fallback: palette.text1),
+                            shortcut: index < 9 && !locked ? "⌃⌘\(index + 1)" : nil,
+                            isActive: deck.runningButtonID == button.id)
         }
+        .buttonStyle(OrbitPlainPressStyle())
         .disabled(!vm.deckIsAvailable || (deck.runningButtonID != nil && deck.runningButtonID != button.id))
         .help(locked ? "Orbit Pro unlocks this button" : "\(button.displayTitle) · \(button.subtitle)")
         .contextMenu {
@@ -756,48 +752,75 @@ struct MacDeckView: View {
     }
 
     private func editTileFace(_ button: OrbitRemoteDeckButton) -> some View {
-        let tint = button.tint(fallback: theme.accent)
         let isTarget = dropTargetID == button.id
-        return VStack(spacing: 7) {
-            Image(systemName: button.displaySymbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(height: 20)
-            Text(button.displayTitle)
-                .font(.system(.caption, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, minHeight: 84)
-        .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(isTarget ? 0.12 : 0.055)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(isTarget ? tint : Color.white.opacity(0.16), style: StrokeStyle(lineWidth: isTarget ? 2 : 1, dash: isTarget ? [] : [4, 3]))
-        )
-        .overlay(alignment: .topLeading) {
-            Button {
-                pendingDelete = button
-            } label: {
-                Image(systemName: "minus.circle.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, Color(red: 1.0, green: 0.45, blue: 0.48))
+        return MacDeckTileFace(title: button.displayTitle, icon: button.displaySymbol,
+                               tint: button.tint(fallback: palette.text1), shortcut: nil, isActive: false)
+            .overlay {
+                RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous)
+                    .strokeBorder(isTarget ? palette.accent : palette.separator, lineWidth: isTarget ? 2 : 1)
             }
-            .buttonStyle(.plain)
-            .padding(6)
-            .help("Delete “\(button.displayTitle)”")
-            .accessibilityLabel("Delete \(button.displayTitle)")
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    pendingDelete = button
+                } label: {
+                    Image(systemName: "minus")
+                }
+                .buttonStyle(MacIconButtonStyle(size: 22))
+                .padding(10)
+                .help("Delete “\(button.displayTitle)”")
+                .accessibilityLabel("Delete \(button.displayTitle)")
+            }
+            .environment(\.orbitSurfaceLevel, 1)
+    }
+}
+
+/// A button's face: its glyph (in its own colour when it has one) over its name, with its shortcut in the corner.
+/// While it runs the tile turns white.
+private struct MacDeckTileFace: View {
+    var title: String
+    var icon: String
+    var tint: Color
+    var shortcut: String?
+    var isActive: Bool
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.orbitPalette) private var palette
+
+    private var fill: Color {
+        if isActive { return palette.primaryFill }
+        return hovered && isEnabled ? palette.surface2 : palette.surface1
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(isActive ? palette.onPrimary : tint)
+                    .frame(height: 24)
+                Spacer(minLength: 8)
+                if let shortcut {
+                    Text(shortcut)
+                        .font(.orbitFootnote.monospacedDigit())
+                        .foregroundStyle(isActive ? palette.onPrimary.opacity(0.6) : palette.text3)
+                }
+            }
+            Spacer(minLength: 14)
+            Text(title)
+                .font(.body.weight(.medium))
+                .foregroundStyle(isActive ? palette.onPrimary : palette.text1)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .overlay(alignment: .topTrailing) {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.secondary)
-                .padding(8)
-                .accessibilityHidden(true)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: .infinity, alignment: .leading)
+        .background(fill, in: RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: OrbitRadius.tile, style: .continuous))
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(OrbitMotion.quick, value: isActive)
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 }
 
@@ -807,7 +830,7 @@ struct MacDeckView: View {
 struct MacMenuBarDeckRow: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @ObservedObject var deck: MacDeckModel
-    @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -819,28 +842,30 @@ struct MacMenuBarDeckRow: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
                         Text("Buttons")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.orbitFootnote.weight(.semibold))
+                            .foregroundStyle(palette.text2)
                         Spacer()
                         Button("All Buttons") { openSection() }
                             .buttonStyle(.plain)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.accent)
+                            .font(.orbitFootnote.weight(.semibold))
+                            .foregroundStyle(palette.accentText)
                     }
                     HStack(spacing: 6) {
                         ForEach(first) { button in
                             MacActionTile(title: button.displayTitle, icon: button.displaySymbol,
-                                          tint: button.tint(fallback: theme.accent),
-                                          isActive: deck.runningButtonID == button.id, minHeight: 50) {
+                                          tint: button.tint(fallback: palette.text1),
+                                          isActive: deck.runningButtonID == button.id, minHeight: 58) {
                                 tap(button)
                             }
                             .disabled(deck.runningButtonID != nil && deck.runningButtonID != button.id)
                             .help("\(button.displayTitle) · \(button.subtitle)")
                         }
                     }
+                    // Every tile as tall as the one with the longest name.
+                    .fixedSize(horizontal: false, vertical: true)
                     if let result = deck.lastResult, Date().timeIntervalSince(result.date) < 30 {
                         Text(result.message)
-                            .font(.caption2)
+                            .font(.orbitFootnote)
                             .foregroundStyle(result.isError ? Color.orange : Color.secondary)
                             .lineLimit(2)
                     }

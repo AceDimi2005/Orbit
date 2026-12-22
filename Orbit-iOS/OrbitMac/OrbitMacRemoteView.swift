@@ -28,14 +28,19 @@ struct MacRemoteView: View {
     private var canSendText: Bool { !typedText.isEmpty && typedText.count <= 1000 }
 
     var body: some View {
-        MacPage {
-            VStack(alignment: .leading, spacing: 20) {
-                if vm.isDemoMode { MacDemoLine(message: "Demo · input isn't sent anywhere") { vm.setDemoMode(false); vm.showSettings(.pcs) } }
-                if isUnpaired {
-                    unpairedCard
-                } else {
-                    controlColumns
-                }
+        Group {
+            if isUnpaired {
+                MacPage { unpairedCard }
+            } else if mode == .trackpad {
+                // The pad takes all the room the window has.
+                controlColumns
+                    .frame(maxWidth: MacLayout.contentWidth, maxHeight: .infinity, alignment: .top)
+                    .padding(.horizontal, MacLayout.gutter)
+                    .padding(.top, 12)
+                    .padding(.bottom, 20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                MacPage { controlColumns }
             }
         }
         .task { await vm.refreshMetrics() }
@@ -58,11 +63,11 @@ struct MacRemoteView: View {
         MacEmptyState(
             icon: "computermouse.fill",
             title: "Pair your PC to use remote control",
-            message: "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit Agent on Windows. The trackpad, keyboard, media and gamepad controls appear here once a PC is connected.",
+            message: "Import the PC you already paired on your iPhone, or pair directly with the 6-digit code shown by Orbit PC Companion on Windows. The trackpad, keyboard, media and gamepad controls appear here once a PC is connected.",
             tint: theme.accent,
             actionTitle: "Pair or import a PC"
         ) { vm.showSettings(.pcs) }
-        .macGlass(cornerRadius: 22, tint: theme.accent, elevated: true)
+        .macGlass(tint: theme.accent, elevated: true)
     }
 
     // MARK: Columns
@@ -70,15 +75,19 @@ struct MacRemoteView: View {
     private var controlColumns: some View {
         VStack(alignment: .leading, spacing: 16) {
             modeSwitcher
-            Group {
-                switch mode {
-                case .trackpad: trackpadColumn
-                case .keyboard: keyboardCard
-                case .media: VStack(alignment: .leading, spacing: 24) { mediaCard; windowsList }
-                case .gamepad: gamepadCard
+            switch mode {
+            case .trackpad: trackpadColumn
+            case .keyboard: keyboardCard
+            case .media:
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: MacLayout.card) {
+                        mediaCard.frame(minWidth: 360, maxWidth: .infinity)
+                        windowsList.frame(minWidth: 300, maxWidth: .infinity)
+                    }
+                    VStack(alignment: .leading, spacing: MacLayout.card) { mediaCard; windowsList }
                 }
+            case .gamepad: gamepadCard
             }
-            .frame(maxWidth: mode == .trackpad ? .infinity : 640, alignment: .leading)
         }
         .disabled(!isReady)
         .opacity(isReady ? 1 : 0.35)
@@ -95,10 +104,10 @@ struct MacRemoteView: View {
             if isConnecting || vm.isWaking {
                 ProgressView().controlSize(.regular).padding(.top, 28)
                 Text(vm.isWaking ? "Waking \(name)…" : "Connecting to \(name)…")
-                    .font(.headline.weight(.bold))
+                    .font(.orbitHeadline)
                     .padding(.top, 12)
-                Text("Remote controls unlock as soon as Orbit Agent replies.")
-                    .font(.callout)
+                Text("Remote controls unlock as soon as Orbit PC Companion replies.")
+                    .font(.orbitSubhead)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
                     .padding(.bottom, 28)
@@ -106,7 +115,7 @@ struct MacRemoteView: View {
                 MacEmptyState(
                     icon: "wifi.slash",
                     title: "\(name) is offline",
-                    message: vm.connectionError ?? "Remote control needs a live connection to Orbit Agent on your PC.",
+                    message: vm.connectionError ?? "Remote control needs a live connection to Orbit PC Companion on your PC.",
                     tint: .orange,
                     actionTitle: canWake ? "Power On" : "Retry"
                 ) {
@@ -117,7 +126,7 @@ struct MacRemoteView: View {
             }
         }
         .frame(maxWidth: 460)
-        .macGlass(cornerRadius: 22, tint: .orange, elevated: true)
+        .macGlass(tint: .orange, elevated: true)
         .padding(.top, 48)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -134,58 +143,38 @@ struct MacRemoteView: View {
                 .help("\(item.title) (⌥⌘\(String(item.key.character).uppercased()))")
             }
             Spacer(minLength: 8)
+            if mode == .trackpad {
+                Toggle("Capture pointer", isOn: $captureEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.orbitSubhead)
+                    .disabled(!isLive)
+                    .help(isLive ? "Lock the Mac pointer inside the pad and forward keystrokes · press ⎋ to release" : "Available when a real PC is connected")
+                    .padding(.trailing, 6)
+            }
             Button { vm.selectedSection = .preview } label: { Label("Preview", systemImage: "eye") }
-                .buttonStyle(MacIconButtonStyle(size: 30))
+                .buttonStyle(MacIconButtonStyle())
                 .help("Watch the PC's screen while you control it")
         }
     }
 
     /// Media › Windows: desktop shortcuts as rows with the keys they press.
     private var windowsList: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            OrbitSectionHeader("Windows", topPadding: 0)
-            OrbitListGroup {
-                ForEach(Array(windowsActions.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 { OrbitListDivider() }
-                    Button { perform(item.id) } label: {
-                        OrbitListRow(item.title, systemImage: item.icon, value: item.keys, showsChevron: false)
-                    }
-                    .buttonStyle(OrbitRowButtonStyle())
+        OrbitListGroup {
+            ForEach(Array(windowsActions.enumerated()), id: \.element.id) { index, item in
+                if index > 0 { OrbitListDivider() }
+                Button { perform(item.id) } label: {
+                    OrbitListRow(item.title, systemImage: item.icon, value: item.keys, showsChevron: false)
                 }
+                .buttonStyle(OrbitRowButtonStyle())
             }
         }
     }
 
     // MARK: Trackpad
 
-    private var trackpadSubtitle: String {
-        if isCapturing { return "Pointer locked to the pad · keystrokes go to the PC" }
-        if captureEnabled { return "Capture armed · move into the pad to lock the pointer" }
-        if vm.isDemoMode { return "Pointer input is simulated locally in demo mode" }
-        return "Relative pointer control over the encrypted input socket"
-    }
-
     private var trackpadColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Trackpad", subtitle: trackpadSubtitle, icon: "hand.point.up.left.fill") {
-                HStack(spacing: 10) {
-                    if captureEnabled {
-                        Button {
-                            releaseCapture()
-                        } label: {
-                            Label("Release", systemImage: "escape")
-                        }
-                        .buttonStyle(MacHoverButtonStyle(tint: .orange))
-                        .help("Release the pointer (⎋)")
-                    }
-                    Toggle("Capture pointer", isOn: $captureEnabled)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .font(.system(.caption, weight: .semibold))
-                        .disabled(!isLive)
-                        .help(isLive ? "Lock the Mac pointer inside the pad and forward keystrokes · press ⎋ to release" : "Available when a real PC is connected")
-                }
-            }
+        VStack(alignment: .leading, spacing: MacLayout.card) {
             trackpadSurface
             mouseBar
         }
@@ -205,186 +194,157 @@ struct MacRemoteView: View {
             .accessibilityLabel("Remote trackpad")
             .accessibilityHint("Move the pointer here to move the PC cursor. Click for a left click, right-click for a right click, scroll to scroll.")
         }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 380, idealHeight: 520)
-    }
-
-    private var pointerStateText: String {
-        if isCapturing { return "Captured" }
-        if isHovering { return "On pad" }
-        return "Free"
+        .frame(maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
     }
 
     private var surfaceBackdrop: some View {
-        let tint: Color = isCapturing ? .orange : theme.accent
-        return ZStack {
-            Color.clear
-                .macGlass(cornerRadius: 22, tint: tint, elevated: true, hovered: isHovering || isCapturing)
-            VStack {
-                HStack {
-                    MacStatusPill(text: pointerStateText, tint: tint, pulsing: isCapturing, icon: isCapturing ? "cursorarrow.rays" : nil)
-                    Spacer()
-                }
-                Spacer()
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(palette.surface1)
+            .overlay { MacRemoteDotGrid(tint: palette.text1) }
+            .overlay { surfaceHint }
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(isCapturing ? palette.accent : (isHovering ? palette.text3.opacity(0.6) : palette.hairline), lineWidth: isCapturing ? 2 : 1)
             }
-            .padding(14)
-        }
-        .allowsHitTesting(false)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .animation(.easeOut(duration: 0.15), value: isHovering)
+            .animation(OrbitMotion.state, value: isCapturing)
+            .allowsHitTesting(false)
     }
 
     private var hintDetail: String {
-        if isCapturing { return "Keystrokes are forwarded to the PC · press ⎋ to release the pointer" }
-        if captureEnabled { return "Capture is armed · enter the pad to lock the pointer" }
-        if vm.isDemoMode { return "Pointer packets are not sent in demo mode" }
-        return "Click, right-click, drag and scroll like a laptop trackpad"
+        if isCapturing { return "Your keystrokes go to the PC too. Press ⎋ to get the pointer back." }
+        if captureEnabled { return "Move onto the pad to lock the pointer to it." }
+        if vm.isDemoMode { return "In demo mode nothing is sent to a PC." }
+        return "Move, click, right-click, drag and scroll like on a laptop."
     }
 
-    private func surfaceHint(tint: Color) -> some View {
-        VStack(spacing: 10) {
+    /// Says what the pad does until the pointer is on it, then gets out of the way.
+    private var surfaceHint: some View {
+        VStack(spacing: 6) {
             Image(systemName: isCapturing ? "cursorarrow.rays" : "cursorarrow.motionlines")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(tint)
-            Text(isCapturing ? "Pointer captured" : (vm.isDemoMode ? "Demo trackpad" : "Move here to control the PC pointer"))
-                .font(.system(.headline, weight: .bold))
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(palette.text3)
+                .padding(.bottom, 4)
+            Text(isCapturing ? "Pointer captured" : "Trackpad for \(vm.selectedPCName)")
+                .font(.orbitHeadline)
+                .foregroundStyle(palette.text1)
             Text(hintDetail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
         }
-        .opacity(isHovering && !isCapturing ? 0.3 : 0.9)
-        .animation(.easeOut(duration: 0.2), value: isHovering)
+        .opacity(isHovering && !isCapturing ? 0 : 1)
     }
 
     private var mouseBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                ForEach(MacRemoteMouseButton.all) { button in
-                    Button {
-                        click(button.id)
-                    } label: {
-                        Label(button.title, systemImage: button.icon)
-                    }
-                    .buttonStyle(MacHoverButtonStyle(tint: theme.accent))
-                    .help("\(button.title) click")
-                }
-                Spacer(minLength: 12)
-                Image(systemName: "tortoise.fill").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $pointerSpeed, in: 0.5...3.0, step: 0.1)
-                    .frame(width: 140)
-                    .help("Pointer speed")
-                    .accessibilityLabel("Pointer speed")
-                Image(systemName: "hare.fill").font(.caption).foregroundStyle(.secondary)
-                Text("\(MacFormat.decimal(pointerSpeed, digits: 1))×")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 34, alignment: .trailing)
+        HStack(spacing: 8) {
+            ForEach(MacRemoteMouseButton.all) { button in
+                Button(button.title) { click(button.id) }
+                    .buttonStyle(MacHoverButtonStyle())
+                    .help(button.help)
             }
+            Spacer(minLength: 12)
+            Text("Pointer speed").font(.orbitSubhead).foregroundStyle(palette.text2)
+            Slider(value: $pointerSpeed, in: 0.5...3.0)
+                .controlSize(.small)
+                .labelsHidden()
+                .frame(width: 150)
+                .accessibilityLabel("Pointer speed")
+            Text("\(MacFormat.decimal(pointerSpeed, digits: 1))×")
+                .orbitNumberFont(.row)
+                .foregroundStyle(palette.text2)
+                .frame(width: 38, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .macGlass(cornerRadius: 16)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 52)
+        .macGlass()
     }
 
     // MARK: Keyboard
 
     private var keyboardCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Keyboard", subtitle: inputNote ?? "Return sends the text to the PC", icon: "keyboard.fill")
-            HStack(spacing: 8) {
-                TextField("Type on your PC", text: $typedText)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 1))
-                    .onSubmit { sendTypedText() }
-                Button {
-                    sendTypedText()
-                } label: {
-                    Image(systemName: "paperplane.fill")
+        VStack(alignment: .leading, spacing: MacLayout.card) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    TextField("Type on \(vm.selectedPCName)", text: $typedText)
+                        .textFieldStyle(.plain)
+                        .font(.title3)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 40)
+                        .background(palette.bg0, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .onSubmit { sendTypedText() }
+                    Button { sendTypedText() } label: { Label("Send", systemImage: "paperplane.fill") }
+                        .buttonStyle(OrbitPrimaryButtonStyle(size: .large, fullWidth: false))
+                        .disabled(!canSendText)
+                        .help("Send text (Return)")
+                        .accessibilityLabel("Send text")
                 }
-                .buttonStyle(MacIconButtonStyle(tint: theme.accent, size: 32))
-                .disabled(!canSendText)
-                .help("Send text (Return)")
-                .accessibilityLabel("Send text")
+                Text(typedText.count > 1000 ? "One send takes up to 1000 characters." : (inputNote ?? "Return sends the text to the PC."))
+                    .font(.orbitFootnote)
+                    .foregroundStyle(typedText.count > 1000 ? palette.warning : palette.text2)
+                    .padding(.leading, 2)
             }
-            if typedText.count > 1000 {
-                Text("Orbit Agent accepts up to 1000 characters per send.")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 6) {
+            .padding(16)
+            .macGlass()
+            MacBalancedGrid(minTileWidth: 110) {
                 ForEach(MacRemoteKeyChip.all) { chip in
-                    Button {
-                        sendKey(chip.id)
-                    } label: {
-                        Label(chip.title, systemImage: chip.icon)
-                            .font(.system(.caption, weight: .semibold))
-                    }
-                    .buttonStyle(MacHoverButtonStyle())
-                    .help("Send \(chip.title)")
+                    MacActionTile(title: chip.title, icon: chip.icon, tint: .white, minHeight: 72) { sendKey(chip.id) }
+                        .help("Send \(chip.title)")
                 }
             }
         }
-        .padding(16)
-        .macGlass(cornerRadius: 18)
     }
 
     // MARK: Media
 
     private var mediaCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Media", subtitle: "⌘⇧Space play/pause · ⌘⇧← → tracks", icon: "music.note")
-            HStack(spacing: 8) {
-                mediaButton("Previous track", icon: "backward.fill", action: "media_prev")
+        VStack(spacing: 28) {
+            HStack(spacing: 18) {
+                mediaButton("Previous track", icon: "backward.fill", action: "media_prev", diameter: 48)
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .shift])
-                mediaButton("Play or pause", icon: "playpause.fill", action: "media_play_pause")
+                mediaButton("Play or pause", icon: "playpause.fill", action: "media_play_pause", diameter: 68, isActive: true)
                     .keyboardShortcut(.space, modifiers: [.command, .shift])
-                mediaButton("Next track", icon: "forward.fill", action: "media_next")
+                mediaButton("Next track", icon: "forward.fill", action: "media_next", diameter: 48)
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
-                Spacer(minLength: 6)
-                mediaButton("Volume down", icon: "speaker.minus.fill", action: "volume_down")
-                Button {
-                    Task { await vm.sendAction("mute") }
-                } label: {
-                    Image(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                }
-                .buttonStyle(MacIconButtonStyle(tint: vm.metrics.isMuted ? .orange : .white, size: 34))
-                .help(vm.metrics.isMuted ? "Unmute PC" : "Mute PC")
-                .accessibilityLabel(vm.metrics.isMuted ? "Unmute" : "Mute")
-                mediaButton("Volume up", icon: "speaker.plus.fill", action: "volume_up")
             }
             volumeRow
         }
-        .padding(16)
-        .macGlass(cornerRadius: 18)
+        .padding(.horizontal, 20)
+        .padding(.top, 30)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .macGlass()
     }
 
-    private func mediaButton(_ title: String, icon: String, action: String) -> some View {
-        Button {
-            Task { await vm.sendAction(action) }
-        } label: {
-            Image(systemName: icon)
-        }
-        .buttonStyle(MacIconButtonStyle(size: 34))
-        .help(title)
-        .accessibilityLabel(title)
+    private func mediaButton(_ title: String, icon: String, action: String, diameter: CGFloat, isActive: Bool = false) -> some View {
+        Button { Task { await vm.sendAction(action) } } label: { Image(systemName: icon) }
+            .buttonStyle(OrbitIconButtonStyle(diameter: diameter, isActive: isActive))
+            .help(title)
+            .accessibilityLabel(title)
     }
 
     private var volumeRow: some View {
         let available = vm.metrics.volumeAvailable != false
-        return HStack(spacing: 10) {
-            Image(systemName: "speaker.wave.1.fill").font(.caption).foregroundStyle(.secondary)
+        return HStack(spacing: 12) {
+            Button { Task { await vm.sendAction("mute") } } label: {
+                Image(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            }
+            .buttonStyle(OrbitIconButtonStyle(diameter: 30, isActive: vm.metrics.isMuted))
+            .help(vm.metrics.isMuted ? "Unmute PC" : "Mute PC")
+            .accessibilityLabel(vm.metrics.isMuted ? "Unmute" : "Mute")
             Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
                 vm.isDraggingVolume = editing
             }
+            .controlSize(.small)
+            .labelsHidden()
             .disabled(!available)
             .accessibilityLabel("PC volume")
             Text(available ? MacFormat.percent(vm.metrics.volume) : "—")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .trailing)
+                .orbitNumberFont(.row)
+                .foregroundStyle(palette.text2)
+                .frame(width: 42, alignment: .trailing)
         }
     }
 
@@ -403,35 +363,39 @@ struct MacRemoteView: View {
     // MARK: Gamepad
 
     private var gamepadCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Gamepad", subtitle: "Agent keyboard mapping: W A S D · Space · Esc · E · R", icon: "gamecontroller.fill")
+        VStack(spacing: 24) {
             HStack(alignment: .center, spacing: 0) {
                 dpad
-                Spacer(minLength: 12)
+                Spacer(minLength: 24)
                 faceButtons
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: 520)
+            Text(inputNote ?? "The PC gets them as keys: W A S D, Space, Esc, E and R.")
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
         }
-        .padding(16)
-        .macGlass(cornerRadius: 18)
+        .padding(.vertical, 36)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .macGlass()
     }
 
     private var dpad: some View {
         Grid(horizontalSpacing: 6, verticalSpacing: 6) {
             GridRow {
-                Color.clear.frame(width: 38, height: 38)
+                Color.clear.frame(width: 52, height: 52)
                 padButton("UP", icon: "arrowtriangle.up.fill")
-                Color.clear.frame(width: 38, height: 38)
+                Color.clear.frame(width: 52, height: 52)
             }
             GridRow {
                 padButton("LEFT", icon: "arrowtriangle.left.fill")
-                Circle().fill(.white.opacity(0.06)).frame(width: 38, height: 38)
+                Circle().fill(palette.surface2).frame(width: 52, height: 52)
                 padButton("RIGHT", icon: "arrowtriangle.right.fill")
             }
             GridRow {
-                Color.clear.frame(width: 38, height: 38)
+                Color.clear.frame(width: 52, height: 52)
                 padButton("DOWN", icon: "arrowtriangle.down.fill")
-                Color.clear.frame(width: 38, height: 38)
+                Color.clear.frame(width: 52, height: 52)
             }
         }
     }
@@ -439,19 +403,19 @@ struct MacRemoteView: View {
     private var faceButtons: some View {
         Grid(horizontalSpacing: 6, verticalSpacing: 6) {
             GridRow {
-                Color.clear.frame(width: 40, height: 40)
+                Color.clear.frame(width: 52, height: 52)
                 faceButton("Y", tint: .yellow)
-                Color.clear.frame(width: 40, height: 40)
+                Color.clear.frame(width: 52, height: 52)
             }
             GridRow {
                 faceButton("X", tint: Color(red: 0.48, green: 0.72, blue: 1))
-                Color.clear.frame(width: 40, height: 40)
+                Color.clear.frame(width: 52, height: 52)
                 faceButton("B", tint: Color(red: 1.0, green: 0.45, blue: 0.48))
             }
             GridRow {
-                Color.clear.frame(width: 40, height: 40)
+                Color.clear.frame(width: 52, height: 52)
                 faceButton("A", tint: .mint)
-                Color.clear.frame(width: 40, height: 40)
+                Color.clear.frame(width: 52, height: 52)
             }
         }
     }
@@ -462,7 +426,7 @@ struct MacRemoteView: View {
         } label: {
             Image(systemName: icon)
         }
-        .buttonStyle(MacIconButtonStyle(tint: theme.accent, size: 38))
+        .buttonStyle(MacIconButtonStyle(tint: theme.accent, size: 52))
         .help("D-pad \(button.capitalized)")
         .accessibilityLabel("D-pad \(button.capitalized)")
     }
@@ -473,7 +437,7 @@ struct MacRemoteView: View {
         } label: {
             Text(button)
         }
-        .buttonStyle(MacIconButtonStyle(tint: tint, size: 40))
+        .buttonStyle(MacIconButtonStyle(tint: tint, size: 52))
         .help("Gamepad \(button)")
         .accessibilityLabel("Gamepad \(button)")
     }
@@ -522,12 +486,12 @@ struct MacRemoteView: View {
 private struct MacRemoteMouseButton: Identifiable {
     let id: String
     let title: String
-    let icon: String
+    let help: String
     static let all: [MacRemoteMouseButton] = [
-        MacRemoteMouseButton(id: "left", title: "Left", icon: "computermouse.fill"),
-        MacRemoteMouseButton(id: "middle", title: "Middle", icon: "scroll"),
-        MacRemoteMouseButton(id: "right", title: "Right", icon: "contextualmenu.and.cursorarrow"),
-        MacRemoteMouseButton(id: "double", title: "Double", icon: "cursorarrow.click.2")
+        MacRemoteMouseButton(id: "left", title: "Left click", help: "Left click"),
+        MacRemoteMouseButton(id: "middle", title: "Middle", help: "Middle click"),
+        MacRemoteMouseButton(id: "right", title: "Right click", help: "Right click"),
+        MacRemoteMouseButton(id: "double", title: "Double-click", help: "Double-click")
     ]
 }
 
@@ -962,7 +926,7 @@ final class MacRemoteTrackpadView: NSView {
 /// sees (PC Companion 4.6.0b4+, Shared/OrbitPCDisplayAudio.swift).
 struct MacDisplayModeCard: View {
     @EnvironmentObject var vm: OrbitMacViewModel
-    @Environment(\.macTheme) private var theme
+    @Environment(\.orbitPalette) private var palette
     @StateObject private var model = OrbitDisplayModeController()
 
     private var isLive: Bool { vm.metrics.isOnline && !vm.isDemoMode }
@@ -976,14 +940,34 @@ struct MacDisplayModeCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            MacSectionHeader("Display mode", subtitle: subtitle, icon: "display.2", tint: model.error == nil ? nil : .orange) {
-                if model.isLoading || model.switching != nil { ProgressView().controlSize(.small) }
+        VStack(alignment: .leading, spacing: MacLayout.section) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("Display mode").font(.orbitSection).foregroundStyle(palette.text1).accessibilityAddTraits(.isHeader)
+                    Text(subtitle).font(.orbitSubhead).foregroundStyle(model.error == nil ? palette.text2 : palette.warning).lineLimit(2)
+                    Spacer(minLength: 8)
+                    if model.isLoading || model.switching != nil { ProgressView().controlSize(.small) }
+                }
+                modes
             }
-            content
+            if let displays = model.status?.displays, !displays.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    OrbitSectionHeader("Displays", topPadding: 0)
+                    OrbitListGroup {
+                        ForEach(Array(displays.enumerated()), id: \.offset) { index, display in
+                            if index > 0 { OrbitListDivider() }
+                            OrbitListRow(display.name, systemImage: display.symbol, value: display.virtual ? "Virtual display" : display.connection, showsChevron: false) {
+                                HStack(spacing: 6) {
+                                    Circle().fill(display.active ? palette.positive : palette.text3).frame(width: 7, height: 7)
+                                    Text(display.active ? "On" : "Off").font(.orbitSubhead).foregroundStyle(palette.text2)
+                                }
+                                .frame(width: 44, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        .padding(16)
-        .macGlass(cornerRadius: 18)
         // Another PC or demo mode turning on or off starts over.
         .task(id: "\(vm.selectedPCID)|\(vm.isDemoMode)") {
             model.reset()
@@ -996,29 +980,14 @@ struct MacDisplayModeCard: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private var modes: some View {
         if model.olderAgent {
-            Text("Update the PC Companion to 4.6.0 or later to switch the PC's displays from here.")
-                .font(.caption).foregroundStyle(.secondary)
+            MacNotice(title: "Update the PC Companion", message: "Version 4.6.0 or later can switch the PC's displays from here.", icon: "arrow.down.circle")
         } else if let status = model.status, !status.available {
-            Text(status.reason ?? "Windows didn't report its displays.")
-                .font(.caption).foregroundStyle(.secondary)
+            MacNotice(title: "Displays unavailable", message: status.reason ?? "Windows didn't report its displays.", icon: "display.trianglebadge.exclamationmark")
         } else {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            MacBalancedGrid(minTileWidth: 190) {
                 ForEach(OrbitDisplayMode.allCases) { mode in modeButton(mode) }
-            }
-            if let displays = model.status?.displays, !displays.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(displays.enumerated()), id: \.offset) { _, display in
-                        HStack(spacing: 8) {
-                            Image(systemName: display.symbol).frame(width: 18).foregroundStyle(display.active ? .mint : .secondary)
-                            Text(display.name).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 4)
-                            Text(display.detail).foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
-                    }
-                }
             }
         }
     }
@@ -1030,19 +999,40 @@ struct MacDisplayModeCard: View {
             if vm.isDemoMode { model.selectDemo(mode); return }
             Task { await model.select(mode, { try vm.client() }) }
         } label: {
-            HStack(spacing: 8) {
-                if model.switching == mode {
-                    ProgressView().controlSize(.small).frame(width: 18)
-                } else {
-                    Image(systemName: mode.symbol).frame(width: 18)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    Image(systemName: mode.symbol)
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(current ? palette.accent : palette.text2)
+                        .frame(height: 30)
+                    Spacer(minLength: 0)
+                    if model.switching == mode {
+                        ProgressView().controlSize(.small)
+                    } else if current {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(palette.accent)
+                    }
                 }
-                Text(mode.title).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-                if current { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+                Spacer(minLength: 14)
+                Text(mode.title).font(.orbitHeadline).foregroundStyle(palette.text1).lineLimit(1)
+                Text(mode.subtitle)
+                    .font(.orbitFootnote)
+                    .foregroundStyle(palette.text2)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+                    .padding(.top, 2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.surface1, in: RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous)
+                    .strokeBorder(palette.accent, lineWidth: 1.5)
+                    .opacity(current ? 1 : 0)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous))
         }
-        .buttonStyle(MacHoverButtonStyle(tint: current ? theme.accent : .white, prominent: current))
+        .buttonStyle(OrbitPlainPressStyle())
+        .accessibilityAddTraits(current ? .isSelected : [])
         .disabled(model.switching != nil || refusal != nil || model.status == nil || (!isLive && !vm.isDemoMode))
         .help(refusal ?? mode.subtitle)
     }

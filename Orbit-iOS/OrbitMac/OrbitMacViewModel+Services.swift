@@ -123,7 +123,7 @@ extension OrbitMacViewModel {
             } catch {
                 guard version == generation else { return }
                 audioRoutingAvailable = false
-                audioRoutingReason = "Per-app output selection is unavailable. Update the Orbit Agent, or use Windows Settings → System → Sound → Volume mixer."
+                audioRoutingReason = "Per-app output selection is unavailable. Update Orbit PC Companion, or use Windows Settings → System → Sound → Volume mixer."
             }
         } catch {
             guard version == generation else { return }
@@ -226,7 +226,7 @@ extension OrbitMacViewModel {
             guard version == generation else { return }
             processes = list.processes
             processesCapturedAt = Date(timeIntervalSince1970: list.capturedAt)
-            processGpuStatus = list.gpuMetricsStatus ?? (list.gpuMetricsAvailable == true ? nil : "Update the Orbit Agent for per-process GPU readings.")
+            processGpuStatus = list.gpuMetricsStatus ?? (list.gpuMetricsAvailable == true ? nil : "Update Orbit PC Companion for per-process GPU readings.")
             processesError = nil
         } catch {
             guard version == generation else { return }
@@ -599,7 +599,7 @@ extension OrbitMacViewModel {
         var job: MacArchiveJob = try await apiClient.send(path: "/api/files/archive", body: MacFilePathRequest(path: folder.path))
         let jobID = job.id
         guard jobID.count == 32, jobID.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
-            throw OrbitError(message: "The PC returned an invalid folder transfer. Update the Orbit Agent and try again.")
+            throw OrbitError(message: "The PC returned an invalid folder transfer. Update Orbit PC Companion and try again.")
         }
         defer {
             let path = "/api/files/archive/\(jobID)"
@@ -852,7 +852,7 @@ extension OrbitMacViewModel {
         if let found = await probeHost(clean, port: discoveryPort) {
             await beginPairing(with: found)
         } else {
-            pairingError = "Could not reach Orbit Agent at \(clean):\(discoveryPort). Make sure the PC is on and Orbit Agent is running."
+            pairingError = "Could not reach Orbit PC Companion at \(clean):\(discoveryPort). Make sure the PC is on and Orbit PC Companion is running."
         }
     }
 

@@ -1,9 +1,10 @@
 import MoonlightCore
 import SwiftUI
 
-// The PC page (§5.1 adapted to the Mac): header with the status line · three rings and a verdict · the stream-launch
-// card · volume · Lock / Preview / Power · Readings tiles. Offline it becomes one Wake block; without a PC, one
-// "Pair your PC" empty state. The iPhone's PC and Insights lists are the sidebar's "PC" and "Insights" sections here.
+// The PC page (§5.1 adapted to the Mac), laid out as a console: one wide panel with what runs on the PC (its art, frame
+// rate and the Stream button) beside the CPU, GPU and memory rings · a strip with the volume, Lock, Preview and Power ·
+// the Readings tiles. Offline it becomes one Wake block; without a PC, one "Pair your PC" empty state. The toolbar
+// shows the PC's name and status; the iPhone's PC and Insights lists are the sidebar's sections here.
 
 struct MacOverviewView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
@@ -13,24 +14,20 @@ struct MacOverviewView: View {
     private var isLive: Bool { vm.metrics.isOnline || vm.isDemoMode }
 
     var body: some View {
-        MacPage(maxWidth: 1100) {
-            VStack(alignment: .leading, spacing: 28) {
-                header
+        MacPage {
+            VStack(alignment: .leading, spacing: MacLayout.section) {
                 if vm.currentPC == nil && !vm.isDemoMode {
                     unpairedState
                 } else if !isLive {
                     offlineState
                     if vm.lastUpdated != nil { readings }
                 } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 24) {
-                            leftColumn.frame(minWidth: 380, maxWidth: .infinity)
-                            rightColumn.frame(minWidth: 340, maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: MacLayout.card) {
+                        if vm.metrics.telemetryAvailable == false && !vm.isDemoMode {
+                            MacNotice(title: "Collecting the first readings", message: "Rings and readings appear as soon as \(vm.selectedPCName) reports them.", icon: "waveform.path.ecg")
                         }
-                        VStack(alignment: .leading, spacing: 24) {
-                            leftColumn
-                            rightColumn
-                        }
+                        MacStagePanel(rings: ringItems)
+                        controlStrip
                     }
                     readings
                 }
@@ -39,86 +36,19 @@ struct MacOverviewView: View {
         .sheet(isPresented: $showsCustomizer) { MacDashboardCustomizer().environmentObject(vm).macAppearance() }
     }
 
-    // MARK: Header
+    // MARK: Volume, Lock, Preview, Power
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(vm.isConfigured ? vm.selectedPCName : "No PC paired")
-                .font(.orbitDisplay)
-                .foregroundStyle(palette.text1)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            if vm.isDemoMode {
-                MacDemoLine { vm.setDemoMode(false); vm.showSettings(.pcs) }
-            } else if vm.currentPC != nil {
-                OrbitStatusPill(statusKind, text: statusLine)
-                    .help(vm.usingSecondaryAddress ? "Connected through the PC's secondary IP" : "")
-            }
-        }
-    }
-
-    private var statusKind: OrbitStatusKind {
-        if vm.isWaking { return .waking }
-        if vm.metrics.isOnline, vm.metrics.sessionLocked == true { return .locked }
-        return vm.metrics.isOnline ? .online : .offline
-    }
-
-    /// "Online · 3 ms · up 4 h 12 min" (with "via secondary IP" when the LAN address doesn't answer).
-    private var statusLine: String {
-        if vm.isWaking { return "Waking…" }
-        guard vm.metrics.isOnline else {
-            if let last = vm.lastUpdated { return "Offline · last seen \(last.formatted(date: .omitted, time: .shortened))" }
-            return "Offline"
-        }
-        var parts = [vm.metrics.sessionLocked == true ? "Locked" : "Online"]
-        parts.append(vm.pingMs >= 1000 ? String(format: "%.1f s", Double(vm.pingMs) / 1000) : "\(vm.pingMs) ms")
-        if vm.metrics.hasTelemetry { parts.append("up \(vm.metrics.formattedUptime)") }
-        if vm.usingSecondaryAddress { parts.append("via secondary IP") }
-        return parts.joined(separator: " · ")
-    }
-
-    // MARK: Columns
-
-    private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if vm.metrics.telemetryAvailable == false && !vm.isDemoMode {
-                MacNotice(title: "Collecting the first readings", message: "Rings and readings appear as soon as \(vm.selectedPCName) reports them.", icon: "waveform.path.ecg")
-            }
-            OrbitRingCluster(items: ringItems) { item in
-                vm.selectedSection = item.id == "memory" ? .processes : .sessions
-            }
-            Text(MacPCVerdict.text(vm: vm))
-                .font(.orbitSubhead)
-                .foregroundStyle(palette.text2)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentTransition(.opacity)
-                .animation(OrbitMotion.state, value: MacPCVerdict.text(vm: vm))
-        }
-    }
-
-    private var rightColumn: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            MacStreamLaunchCard()
+    private var controlStrip: some View {
+        HStack(spacing: MacLayout.card) {
             MacVolumeCard()
-            quickRow
-        }
-    }
-
-    private var quickRow: some View {
-        HStack(spacing: 0) {
-            OrbitLargeIconButton(title: "Lock", systemImage: "lock") { Task { await vm.sendAction("lock") } }
-                .frame(maxWidth: .infinity)
+            MacStripButton(title: "Lock", systemImage: "lock.fill") { Task { await vm.sendAction("lock") } }
                 .help("Lock the PC (⇧⌘L)")
-            OrbitLargeIconButton(title: "Preview", systemImage: "eye", isActive: vm.isStreaming) { vm.selectedSection = .preview }
-                .frame(maxWidth: .infinity)
+            MacStripButton(title: "Preview", systemImage: "eye.fill", isActive: vm.isStreaming) { vm.selectedSection = .preview }
                 .help("Watch the PC's screen")
-            OrbitLargeIconButton(title: "Power", systemImage: "power") { vm.showPower() }
-                .frame(maxWidth: .infinity)
+            MacStripButton(title: "Power", systemImage: "power") { vm.showPower() }
                 .help("Sleep, restart or shut down")
         }
-        .padding(.top, 4)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Rings
@@ -156,7 +86,7 @@ struct MacOverviewView: View {
                     .font(.orbitFootnote)
                     .foregroundStyle(palette.text3)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 360), spacing: 12)], spacing: 12) {
+            MacBalancedGrid {
                 ForEach(MacReadingTile.tiles(for: vm.dashboardMetrics)) { tile in
                     tileView(tile)
                 }
@@ -210,8 +140,8 @@ struct MacOverviewView: View {
                           progress: nil, icon: "", accent: .clear, detail: m.cpuClockSource, history: series)
         case .network:
             MacMetricCard(title: metric.title, subtitle: m.networkInterface ?? "Network",
-                          valueText: "↓ \(MacFormat.transferRate(m.networkDownloadMBps))", progress: nil, icon: "", accent: .clear,
-                          detail: [m.networkUploadMBps.map { "↑ \(MacFormat.transferRate($0))" }, m.networkInterface].compactMap { $0 }.joined(separator: " · "),
+                          valueText: MacFormat.transferRate(m.networkDownloadMBps), progress: nil, icon: "", accent: .clear,
+                          detail: ["Download", m.networkUploadMBps.map { "↑ \(MacFormat.transferRate($0))" }].compactMap { $0 }.joined(separator: " · "),
                           history: series)
         case .diskActivity:
             MacMetricCard(title: metric.title, subtitle: "Disk throughput", valueText: MacFormat.transferRate(m.diskReadMBps), progress: nil,
@@ -235,13 +165,13 @@ struct MacOverviewView: View {
     private var offlineState: some View {
         VStack(spacing: 0) {
             ZStack {
-                Circle().stroke(palette.track, lineWidth: 10).frame(width: 150, height: 150)
+                Circle().stroke(palette.surface2, lineWidth: 8).frame(width: 112, height: 112)
                 if vm.isWaking {
                     ProgressView().controlSize(.large)
                 } else {
                     Image(systemName: "power")
-                        .font(.system(size: 38, weight: .regular))
-                        .foregroundStyle(palette.text3)
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(palette.text2)
                 }
             }
             .accessibilityHidden(true)
@@ -279,7 +209,8 @@ struct MacOverviewView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .padding(.vertical, 40)
+        .orbitCard()
     }
 
     private var offlineMessage: String {
@@ -353,57 +284,43 @@ enum MacReadingTile: Identifiable, Hashable {
 
 // MARK: - Verdict
 
-/// One line, at most two, built from simple rules: what is working hard (or hot), what is playing, or that all is calm.
+/// One short line built from simple rules: what is working hard, or hot, or that all is calm. The game and its frame
+/// rate are next to it in the panel, so they are not repeated here.
 enum MacPCVerdict {
     @MainActor
     static func text(vm: OrbitMacViewModel) -> String {
         let m = vm.metrics
-        guard m.hasTelemetry else { return "Collecting the first readings from \(vm.selectedPCName)…" }
-        var sentences: [String] = []
+        guard m.hasTelemetry else { return "Collecting the first readings…" }
         let loads: [(String, Double?, Double?)] = [
             ("GPU", m.gpuUsage.map { $0 / 100 }, m.gpuTemp),
             ("CPU", m.cpuUsage / 100, m.cpuTemp),
             ("Memory", m.ramTotalGB > 0 ? m.ramUsedGB / m.ramTotalGB : nil, nil),
         ]
         if let busy = loads.filter({ ($0.1 ?? 0) >= 0.85 }).max(by: { ($0.1 ?? 0) < ($1.1 ?? 0) }) {
-            if busy.0 == "Memory" {
-                sentences.append("Memory is almost full — \(MacFormat.percent((busy.1 ?? 0) * 100)).")
-            } else if let temperature = busy.2 {
-                sentences.append("\(busy.0) is working hard — \(Int(temperature.rounded())) °C.")
-            } else {
-                sentences.append("\(busy.0) is working hard.")
-            }
-        } else if let hot = [("GPU", m.gpuTemp), ("CPU", m.cpuTemp)].filter({ ($0.1 ?? 0) >= 85 }).max(by: { ($0.1 ?? 0) < ($1.1 ?? 0) }),
-                  let temperature = hot.1 {
-            sentences.append("\(hot.0) is hot — \(Int(temperature.rounded())) °C.")
+            if busy.0 == "Memory" { return "Memory is almost full — \(MacFormat.percent((busy.1 ?? 0) * 100))" }
+            return busy.2.map { "\(busy.0) is working hard — \(Int($0.rounded())) °C" } ?? "\(busy.0) is working hard"
         }
-        if let game = m.activeGame, !game.isEmpty {
-            if let fps = m.fps, fps > 0 {
-                sentences.append("\(game) at \(Int(fps.rounded())) fps.")
-            } else {
-                sentences.append("Playing \(game).")
-            }
+        if let hot = [("GPU", m.gpuTemp), ("CPU", m.cpuTemp)].filter({ ($0.1 ?? 0) >= 85 }).max(by: { ($0.1 ?? 0) < ($1.1 ?? 0) }),
+           let temperature = hot.1 {
+            return "\(hot.0) is hot — \(Int(temperature.rounded())) °C"
         }
-        if sentences.isEmpty {
-            let busiest = max(m.cpuUsage, m.gpuUsage ?? 0)
-            let hottest = [m.cpuTemp, m.gpuTemp].compactMap { $0 }.max()
-            if busiest < 15 {
-                sentences.append(hottest.map { $0 < 70 } ?? true ? "Idle and running cool." : "Idle, but warm — \(Int((hottest ?? 0).rounded())) °C.")
-            } else if let hottest, hottest >= 75 {
-                sentences.append("Busy and warm — \(Int(hottest.rounded())) °C.")
-            } else {
-                sentences.append("Running cool.")
-            }
+        let busiest = max(m.cpuUsage, m.gpuUsage ?? 0)
+        let hottest = [m.cpuTemp, m.gpuTemp].compactMap { $0 }.max()
+        if busiest < 15 {
+            return hottest.map { $0 < 70 } ?? true ? "Idle and running cool" : "Idle, but warm — \(Int((hottest ?? 0).rounded())) °C"
         }
-        return sentences.joined(separator: " ")
+        if let hottest, hottest >= 75 { return "Busy and warm — \(Int(hottest.rounded())) °C" }
+        return "Running cool"
     }
 }
 
-// MARK: - Stream-launch card
+// MARK: - The panel
 
-/// The PC page's one prominent action (§3.9): stream what runs on the PC, the last game, or the desktop. Streaming
-/// itself happens on the Play page, which this card hands the request to (`pendingStreamAction`).
-struct MacStreamLaunchCard: View {
+/// The PC page's one wide panel: what to stream (what runs on the PC, the last game, or the desktop) with the page's one
+/// prominent button on the left, the three rings on the right, over the game's own art blurred into the surface.
+/// Streaming itself happens on the Play page, which this hands the request to (`pendingStreamAction`).
+struct MacStagePanel: View {
+    var rings: [OrbitRingItem]
     @EnvironmentObject var vm: OrbitMacViewModel
     @StateObject private var library = OrbitGameLibraryController()
     @StateObject private var covers = OrbitGameCoverStore()
@@ -436,40 +353,23 @@ struct MacStreamLaunchCard: View {
     private var isReturning: Bool { stream.session?.isActive == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                thumbnail
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.orbitHeadline)
-                        .foregroundStyle(palette.text1)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(subtitle)
-                        .font(.orbitFootnote)
-                        .foregroundStyle(palette.text2)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    statLine.padding(.top, 2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if case .playing = mode { menu }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 32) {
+                launch
+                    .frame(minWidth: 380, maxWidth: .infinity, alignment: .leading)
+                ringRow(diameter: 96)
+                    .frame(width: 372)
             }
-            Button { primary() } label: {
-                Label(primaryTitle, systemImage: isReturning ? "arrow.up.forward.app" : "play.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(OrbitPrimaryButtonStyle(size: .compact))
-            .help("Streams in Orbit's own window (⇧⌘S for the desktop)")
-            if case .recent = mode, !isReturning {
-                Button("Stream desktop") { handOff(.desktop) }
-                    .buttonStyle(OrbitTextButtonStyle())
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, -8)
+            VStack(alignment: .leading, spacing: 24) {
+                launch
+                ringRow(diameter: 96)
             }
         }
-        .padding(16)
-        .orbitCard()
+        .padding(24)
+        .environment(\.orbitSurfaceLevel, 1)
+        .background { backdrop }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
         .animation(OrbitMotion.state, value: mode)
         .task(id: "\(vm.selectedPCID)|\(vm.isDemoMode)|\(vm.metrics.isOnline)") { await loadLibrary() }
         .confirmationDialog("Quit \(vm.metrics.activeGame ?? "the game")?", isPresented: $confirmsQuit, titleVisibility: .visible) {
@@ -483,6 +383,52 @@ struct MacStreamLaunchCard: View {
         }
     }
 
+    private func ringRow(diameter: CGFloat) -> some View {
+        OrbitRingCluster(items: rings, maxDiameter: diameter) { item in
+            vm.selectedSection = item.id == "memory" ? .processes : .sessions
+        }
+    }
+
+    private var launch: some View {
+        HStack(alignment: .center, spacing: 20) {
+            thumbnail
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    if case .playing = mode { Circle().fill(palette.positive).frame(width: 7, height: 7).accessibilityHidden(true) }
+                    Text(eyebrow)
+                }
+                .font(.orbitSubhead.weight(.medium))
+                .foregroundStyle(palette.text2)
+                .lineLimit(1)
+                Text(title)
+                    .font(.orbitDisplay)
+                    .foregroundStyle(palette.text1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                detailLine
+                    .padding(.top, 6)
+                HStack(spacing: 8) {
+                    Button { primary() } label: {
+                        Label(isReturning ? "Return to stream" : "Stream", systemImage: isReturning ? "arrow.up.forward.app" : "play.fill")
+                    }
+                    .buttonStyle(OrbitPrimaryButtonStyle(size: .large, fullWidth: false))
+                    .accessibilityLabel(primaryTitle)
+                    .help("Streams in Orbit's own window (⇧⌘S for the desktop)")
+                    if mode != .desktop, !isReturning {
+                        Button("Desktop") { handOff(.desktop) }
+                            .buttonStyle(OrbitSecondaryButtonStyle(size: .large))
+                            .accessibilityLabel("Stream desktop")
+                            .help("Stream the desktop instead (⇧⌘S)")
+                    }
+                    if case .playing = mode { menu }
+                }
+                .padding(.top, 18)
+            }
+        }
+    }
+
     private var title: String {
         switch mode {
         case .playing(let title, _), .recent(let title, _, _): title
@@ -490,46 +436,86 @@ struct MacStreamLaunchCard: View {
         }
     }
 
-    private var subtitle: String {
+    private var eyebrow: String {
         switch mode {
-        case .playing(_, let game): game.map { "Running on PC · \($0.source.title)" } ?? "Running on PC"
+        case .playing(_, let game): game.map { "Playing now · \($0.source.title)" } ?? "Playing now"
         case .recent(_, let date, _): OrbitGameFormat.played(date).map { "Last \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "Played recently"
-        case .desktop: "Everything on \(vm.selectedPCName)'s screen"
+        case .desktop: "Ready to stream"
         }
     }
 
+    /// The frame rate with its last minutes while a game runs, else how the PC is doing.
     @ViewBuilder
-    private var statLine: some View {
+    private var detailLine: some View {
         if case .playing = mode, let fps = vm.metrics.fps, fps > 0 {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(verbatim: "\(Int(fps.rounded()))")
-                    .orbitNumberFont(.inline)
-                    .foregroundStyle(palette.text1)
-                    .contentTransition(.numericText())
-                Text("fps · \(MacFormat.decimal(1000 / fps, digits: 1)) ms")
-                    .font(.orbitFootnote)
-                    .foregroundStyle(palette.text2)
+            HStack(alignment: .center, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(verbatim: "\(Int(fps.rounded()))")
+                        .orbitNumberFont(.stat)
+                        .foregroundStyle(palette.text1)
+                        .contentTransition(.numericText())
+                    Text("fps · \(MacFormat.decimal(1000 / fps, digits: 1)) ms")
+                        .font(.orbitSubhead)
+                        .foregroundStyle(palette.text2)
+                }
+                .fixedSize()
+                let series = vm.history.values(for: .fps)
+                if series.count >= 3 {
+                    MacSparkline(values: series, tint: palette.accent)
+                        .frame(minWidth: 60, maxWidth: 130)
+                        .frame(height: 22)
+                }
             }
+        } else {
+            Text(MacPCVerdict.text(vm: vm))
+                .font(.orbitSubhead)
+                .foregroundStyle(palette.text2)
+                .lineLimit(2)
+                .contentTransition(.opacity)
+                .animation(OrbitMotion.state, value: MacPCVerdict.text(vm: vm))
         }
+    }
+
+    private var artGame: OrbitLibraryGame? {
+        switch mode {
+        case .playing(_, let game?), .recent(_, _, let game?): game
+        case .playing(let title, nil), .recent(let title, _, nil): OrbitLibraryGame(id: "title:\(title)", source: .sunshine, title: title)
+        case .desktop: nil
+        }
+    }
+
+    /// The game's art, blurred until only its colours are left and sunk into the surface so text keeps its contrast.
+    private var backdrop: some View {
+        ZStack {
+            palette.surface1
+            if let artGame {
+                MacArtBackdrop(game: artGame, covers: covers, icons: vm.appIcons)
+                    .saturation(1.3)
+                    .opacity(0.6)
+                    .id(artGame.id)
+                    .transition(.opacity)
+            }
+            LinearGradient(colors: [palette.surface1.opacity(0.15), palette.surface1.opacity(0.75)], startPoint: .leading, endPoint: .trailing)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var thumbnail: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: OrbitRadius.cover, style: .continuous)
         Group {
-            switch mode {
-            case .playing(_, let game?), .recent(_, _, let game?):
-                MacGameArtwork(game: game, covers: covers, icons: vm.appIcons)
-            case .playing(let title, nil), .recent(let title, _, nil):
-                MacGameArtwork(game: OrbitLibraryGame(id: "title:\(title)", source: .sunshine, title: title), covers: covers, icons: vm.appIcons)
-            case .desktop:
+            if let artGame {
+                MacGameArtwork(game: artGame, covers: covers, icons: vm.appIcons)
+            } else {
                 Rectangle().fill(palette.surface2)
-                    .overlay { Image(systemName: "display").font(.system(size: 22, weight: .regular)).foregroundStyle(palette.text2) }
+                    .overlay { Image(systemName: "display").font(.system(size: 32, weight: .light)).foregroundStyle(palette.text2) }
             }
         }
-        .frame(width: 56, height: 75)
+        .frame(width: 112, height: 150)
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.hairline, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
 
     private var menu: some View {
@@ -539,12 +525,14 @@ struct MacStreamLaunchCard: View {
             Button("Quit Game…", role: .destructive) { confirmsQuit = true }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.text1)
-                .frame(width: 30, height: 30)
+                .frame(width: 36, height: 36)
                 .background(palette.surface3, in: Circle())
+                .contentShape(Circle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("More")
@@ -586,9 +574,9 @@ struct MacStreamLaunchCard: View {
     }
 }
 
-// MARK: - Volume card
+// MARK: - Control strip
 
-/// PC volume: the mute button and a slider in the accent, with the value on the right.
+/// PC volume in one line: mute, the slider and its value.
 struct MacVolumeCard: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.orbitPalette) private var palette
@@ -602,29 +590,62 @@ struct MacVolumeCard: View {
             } label: {
                 Image(systemName: vm.metrics.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             }
-            .buttonStyle(OrbitIconButtonStyle(diameter: 36, isActive: vm.metrics.isMuted))
+            .buttonStyle(OrbitIconButtonStyle(diameter: 30, isActive: vm.metrics.isMuted))
             .help(vm.metrics.isMuted ? "Unmute PC (⇧⌘M)" : "Mute PC (⇧⌘M)")
             .accessibilityLabel(vm.metrics.isMuted ? "Unmute" : "Mute")
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("PC volume").font(.orbitSubheadStrong).foregroundStyle(palette.text1)
-                    Spacer()
-                    Text(verbatim: !available ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume)) %"))
-                        .orbitNumberFont(.row)
-                        .foregroundStyle(palette.text2)
-                        .contentTransition(.numericText())
-                }
-                Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
-                    vm.isDraggingVolume = editing
-                }
-                .controlSize(.small)
-                .labelsHidden()
-                .accessibilityLabel("PC volume")
+            Text("Volume")
+                .font(.body.weight(.medium))
+                .foregroundStyle(palette.text1)
+                .fixedSize()
+            Slider(value: Binding(get: { vm.metrics.volume }, set: { vm.setVolume($0) }), in: 0...100) { editing in
+                vm.isDraggingVolume = editing
             }
+            .controlSize(.small)
+            .labelsHidden()
+            .accessibilityLabel("PC volume")
+            Text(verbatim: !available ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume))%"))
+                .orbitNumberFont(.row)
+                .foregroundStyle(palette.text2)
+                .contentTransition(.numericText())
+                .frame(width: 46, alignment: .trailing)
         }
         .disabled(!available)
-        .padding(16)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 52, maxHeight: .infinity)
         .orbitCard()
+    }
+}
+
+/// One action of the strip: glyph and name side by side on its own card. `isActive` inverts it for an on/off state.
+struct MacStripButton: View {
+    var title: String
+    var systemImage: String
+    var isActive = false
+    var action: () -> Void
+    @State private var hovered = false
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isActive ? palette.onPrimary : palette.text2)
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(isActive ? palette.onPrimary : palette.text1)
+                    .lineLimit(1)
+            }
+            .frame(minWidth: 104, minHeight: 52, maxHeight: .infinity)
+            .background(isActive ? palette.primaryFill : (hovered ? palette.surface2 : palette.surface1),
+                        in: RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: OrbitRadius.card, style: .continuous))
+        }
+        .buttonStyle(OrbitPlainPressStyle())
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 

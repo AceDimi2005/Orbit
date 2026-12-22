@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Main window (§6.2): a native sidebar (PC · Play · Remote · Files, then "PC" and "Insights") with the PC switcher
-/// in its footer, and the detail on the `bg0` canvas with Windows' countdown banner on top. The toolbar holds Refresh
-/// and the one Power button, whose popover is the only place in the window that sleeps, restarts or shuts down.
+/// Main window (§6.2): a native sidebar (PC · Play · Remote · Files, then "Tools" and "Insights") with the PC switcher
+/// in its footer, and the detail on the `bg0` canvas with Windows' countdown banner on top. The toolbar is every page's
+/// header: the title, the PC with its status under it, "Connect your PC" while demo mode is on, Refresh and the one
+/// Power button, whose popover is the only place in the window that sleeps, restarts or shuts down.
 struct MacRootView: View {
     @EnvironmentObject var vm: OrbitMacViewModel
     @Environment(\.orbitPalette) private var palette
@@ -23,8 +24,9 @@ struct MacRootView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { countdownBanner }
                 .background(palette.bg0.ignoresSafeArea())
                 .animation(.easeInOut(duration: 0.15), value: vm.selectedSection)
-                .navigationTitle(vm.selectedSection.title)
+                .navigationTitle(title)
                 .navigationSubtitle(subtitle)
+                .modifier(MacPlainToolbar(isPlain: vm.selectedSection.fillsWindow))
                 .toolbar { toolbarContent }
         }
         .onChange(of: vm.metrics.sessionLocked, initial: true) { _, locked in stream.pcLocked = locked == true }
@@ -43,10 +45,18 @@ struct MacRootView: View {
         }
     }
 
+    /// The PC page is named after the PC; every other page after itself.
+    private var title: String {
+        guard vm.selectedSection == .overview || vm.selectedSection == .pcs else { return vm.selectedSection.title }
+        return vm.isConfigured ? vm.selectedPCName : "No PC paired"
+    }
+
     private var subtitle: String {
-        if vm.isDemoMode { return "Demo" }
-        guard let pc = vm.currentPC else { return "No PC paired" }
-        return vm.metrics.isOnline ? pc.name : "\(pc.name) · Offline"
+        let onOverview = vm.selectedSection == .overview || vm.selectedSection == .pcs
+        if vm.isDemoMode { return onOverview ? "Demo · sample data" : "\(vm.selectedPCName) · Demo" }
+        guard let pc = vm.currentPC else { return onOverview ? "" : "No PC paired" }
+        let status = MacPCStatusLine.text(vm: vm, detailed: onOverview)
+        return onOverview ? status : "\(pc.name) · \(status)"
     }
 
     // MARK: Sidebar
@@ -56,7 +66,7 @@ struct MacRootView: View {
             Section {
                 ForEach(MacSection.mainGroup) { sidebarRow($0) }
             }
-            Section("PC") {
+            Section("Tools") {
                 ForEach(MacSection.pcGroup) { sidebarRow($0) }
             }
             Section("Insights") {
@@ -64,6 +74,8 @@ struct MacRootView: View {
             }
         }
         .listStyle(.sidebar)
+        // A quiet grey selection; the accent stays on the selected page's glyph.
+        .tint(palette.selection)
         .safeAreaInset(edge: .bottom, spacing: 0) { MacPCSwitcher() }
     }
 
@@ -84,6 +96,7 @@ struct MacRootView: View {
             }
         } icon: {
             Image(systemName: section.symbol)
+                .foregroundStyle(section == vm.selectedSection ? palette.accent : palette.text2)
         }
         .tag(section)
     }
@@ -126,8 +139,8 @@ struct MacRootView: View {
     private var countdownBanner: some View {
         if vm.powerCountdown.countdown != nil {
             MacPowerCountdownBanner()
-                .frame(maxWidth: 1180)
-                .padding(.horizontal, 24)
+                .frame(maxWidth: MacLayout.contentWidth)
+                .padding(.horizontal, MacLayout.gutter)
                 .padding(.top, 12)
                 .padding(.bottom, 4)
                 .frame(maxWidth: .infinity)
@@ -137,6 +150,14 @@ struct MacRootView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        // Demo mode is said once, here, instead of on every page.
+        if vm.isDemoMode {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Connect your PC") { vm.setDemoMode(false); vm.showSettings(.pcs) }
+                    .help("Leave demo mode and pair your own PC")
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 Task { await vm.refreshMetrics() }
@@ -165,16 +186,59 @@ struct MacRootView: View {
     }
 }
 
+/// Pages that fill the window (a table, the trackpad) have nothing to scroll under the toolbar, so it needs no bar of
+/// its own there; scrolling pages keep the system's.
+private struct MacPlainToolbar: ViewModifier {
+    let isPlain: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.toolbarBackgroundVisibility(isPlain ? .hidden : .automatic, for: .windowToolbar)
+        } else {
+            content.toolbarBackground(isPlain ? .hidden : .automatic, for: .windowToolbar)
+        }
+    }
+}
+
+private extension MacSection {
+    var fillsWindow: Bool { self == .files || self == .processes || self == .sessions || self == .remote }
+}
+
+private extension OrbitPalette {
+    /// The selected row of the sidebar, a step above the sidebar's own glass.
+    var selection: Color { surface3.mix(with: .white, amount: 0.08) }
+}
+
+/// The selected PC's status in words: "Online · 3 ms", "Offline · last seen 22:14", "Locked", "Waking…". `detailed`
+/// adds the uptime and says when the PC only answers on its secondary address.
+enum MacPCStatusLine {
+    @MainActor
+    static func text(vm: OrbitMacViewModel, detailed: Bool) -> String {
+        if vm.isWaking { return "Waking…" }
+        guard vm.metrics.isOnline else {
+            if detailed, let last = vm.lastUpdated { return "Offline · last seen \(last.formatted(date: .omitted, time: .shortened))" }
+            return "Offline"
+        }
+        var parts = [vm.metrics.sessionLocked == true ? "Locked" : "Online"]
+        parts.append(vm.pingMs >= 1000 ? "\(MacFormat.decimal(Double(vm.pingMs) / 1000)) s" : "\(vm.pingMs) ms")
+        if detailed {
+            if vm.metrics.hasTelemetry { parts.append("up \(vm.metrics.formattedUptime)") }
+            if vm.usingSecondaryAddress { parts.append("via secondary IP") }
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 // MARK: - PC switcher (sidebar footer)
 
 /// The selected PC with its status, as a pop-up menu: the saved PCs (✓), "Add a PC…", "Manage PCs…" and demo mode.
 struct MacPCSwitcher: View {
     @EnvironmentObject var vm: OrbitMacViewModel
+    @State private var hovered = false
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
-        VStack(spacing: 0) {
-            Divider()
+        Group {
             Menu {
                 ForEach(vm.savedPCs) { pc in
                     Button {
@@ -190,14 +254,14 @@ struct MacPCSwitcher: View {
                 Divider()
                 Button(vm.isDemoMode ? "Leave Demo Mode" : "Demo Mode") { vm.setDemoMode(!vm.isDemoMode) }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     Image(systemName: "desktopcomputer")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(palette.text2)
-                        .frame(width: 22)
-                    VStack(alignment: .leading, spacing: 2) {
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(vm.isConfigured ? vm.selectedPCName : "No PC")
-                            .font(.orbitSubheadStrong)
+                            .font(.body.weight(.medium))
                             .foregroundStyle(palette.text1)
                             .lineLimit(1)
                         OrbitStatusPill(statusKind, text: statusText)
@@ -205,14 +269,21 @@ struct MacPCSwitcher: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(palette.glyph)
+                        .foregroundStyle(palette.text3)
                 }
-                .contentShape(Rectangle())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(hovered ? 0.10 : 0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .animation(.easeOut(duration: 0.12), value: hovered)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .onHover { hovered = $0 }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
+            .padding(.top, 6)
             .help("Switch PC")
             .accessibilityLabel("PC: \(vm.selectedPCName), \(statusText)")
         }

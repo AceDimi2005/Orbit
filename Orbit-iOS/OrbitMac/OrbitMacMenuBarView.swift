@@ -112,7 +112,7 @@ struct MacMenuBarView: View {
                 .frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.orbitCaption).foregroundStyle(palette.text2)
-                Text(verbatim: fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
+                Text(verbatim: fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
                     .orbitNumberFont(.row)
                     .foregroundStyle(palette.valueColor(fraction))
                     .contentTransition(.numericText())
@@ -143,30 +143,17 @@ struct MacMenuBarView: View {
     }
 
     private func quickButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.text1)
-                    .frame(width: 40, height: 40)
-                    .background(palette.surface2, in: Circle())
-                Text(title).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(OrbitPlainPressStyle())
-        .help(title)
+        MacMenuBarQuickButton(title: title, symbol: symbol, action: action)
     }
 
     // MARK: Footer
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button("Open Orbit") { openMain() }
-                .buttonStyle(OrbitSecondaryButtonStyle(size: .mini))
+                .buttonStyle(MacHoverButtonStyle())
             if vm.savedPCs.count > 1 {
-                Menu("Switch PC") {
+                Menu {
                     ForEach(vm.savedPCs) { pc in
                         Button {
                             vm.selectPC(pc)
@@ -174,18 +161,17 @@ struct MacMenuBarView: View {
                             if pc.id == vm.selectedPCID { Label(pc.name, systemImage: "checkmark") } else { Text(pc.name) }
                         }
                     }
+                } label: {
+                    MacMenuLabel("Switch PC")
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                .macCapsuleMenu()
             }
             Spacer()
             SettingsLink { Image(systemName: "gearshape") }
                 .buttonStyle(OrbitIconButtonStyle(diameter: 28))
                 .help("Settings (⌘,)")
             Button("Quit") { NSApp.terminate(nil) }
-                .buttonStyle(.plain)
-                .font(.orbitFootnote)
-                .foregroundStyle(palette.text2)
+                .buttonStyle(MacHoverButtonStyle())
                 .keyboardShortcut("q")
         }
     }
@@ -193,6 +179,34 @@ struct MacMenuBarView: View {
     private func openMain() {
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// A round button over its name (Lock, Preview, Power).
+private struct MacMenuBarQuickButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.orbitPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.text1)
+                    .frame(width: 40, height: 40)
+                    .background(hovered && isEnabled ? palette.surface3 : palette.surface2, in: Circle())
+                Text(title).font(.orbitFootnote).foregroundStyle(palette.text2).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(OrbitPlainPressStyle())
+        .onHover { hovered = $0 }
+        .help(title)
     }
 }
 
@@ -215,7 +229,7 @@ private struct MacMenuBarVolumeRow: View {
             }
             .controlSize(.small)
             .accessibilityLabel("PC volume")
-            Text(verbatim: vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume)) %"))
+            Text(verbatim: vm.metrics.volumeAvailable == false ? "—" : (vm.metrics.isMuted ? "Muted" : "\(Int(vm.metrics.volume))%"))
                 .font(.orbitFootnote.monospacedDigit().weight(.semibold))
                 .foregroundStyle(palette.text2)
                 .frame(width: 48, alignment: .trailing)
