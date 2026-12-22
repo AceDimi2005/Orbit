@@ -53,6 +53,8 @@ final class MoonlightControllerBridge {
     private var connected = false
     /// Controllers the host has been told about (for tests).
     private(set) var announced = 0
+    /// Slots the host was told to empty when the connection came up (for tests).
+    private(set) var cleared: [Int] = []
     private var batteryTimer: Timer?
     #if os(macOS)
     private var usbOutputs: [Int: MoonlightControllerUSBAudio] = [:]
@@ -90,6 +92,8 @@ final class MoonlightControllerBridge {
         var motion: MoonlightMotionForwarder?
         var touches = [MoonlightControllerSensors.Touch(), MoonlightControllerSensors.Touch()]
         var battery: (state: UInt8, percentage: UInt8)?
+        /// What PC Companion's DualSense asked for last.
+        var asked: MoonlightDualSenseMessage.State?
         private let color: GCColor?
         private var gestures: [(GCControllerElement, GCControllerElement.SystemGestureState)] = []
 
@@ -257,12 +261,22 @@ final class MoonlightControllerBridge {
         guard active, !connected else { return }
         connected = true
         startRelay()
+        clearLeftovers()
         pads.keys.sorted().forEach(announce)
         announceVirtual()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.sendBatteries() }
         #if os(macOS)
         watchUSBOutputs()
         #endif
+    }
+
+    /// Sunshine keeps a device's controllers plugged into the PC between its streams, and gives them back to the next
+    /// one. Whatever an earlier stream left in a slot this one doesn't use has to go: with the DualSense on PC
+    /// Companion, games would also see the PS4 controller that Sunshine once made for it.
+    private func clearLeftovers() {
+        let mask = activeMask
+        cleared = (0..<4).filter { mask & Int16(1 << $0) == 0 }
+        for slot in cleared { LiSendMultiControllerEvent(Int16(slot), mask, 0, 0, 0, 0, 0, 0, 0) }
     }
 
     // MARK: The DualSense that PC Companion plugs in
@@ -277,10 +291,12 @@ final class MoonlightControllerBridge {
     /// Internal for tests, which have no DualSense.
     func startRelay(slot: Int, link: MoonlightDualSenseLink, timing: MoonlightDualSenseRelay.Timing = .init()) {
         guard let pad = pads[slot] else { return }
+        pad.asked = nil
         let audio = self.audio, haptics = pad.haptics
         audio.attach(slot: slot, owner: MoonlightControllerAudio.newOwner()) { left, right in haptics?.waveform(left: left, right: right) }
         let driver = MoonlightDualSenseRelay(
-            link: link, haptics: options.wantsHapticSamples, speaker: options.wantsSpeakerSamples, timing: timing,
+            link: link, haptics: options.wantsHapticSamples, speaker: options.wantsSpeakerSamples, exclusive: options.dualSenseOnly,
+            timing: timing,
             input: { MoonlightDualSenseInput(pad: pad.gamepad, motion: pad.controller.motion, battery: pad.controller.battery) },
             sound: { message in
                 switch message {
@@ -326,12 +342,16 @@ final class MoonlightControllerBridge {
 
     private func apply(_ state: MoonlightDualSenseMessage.State, slot: Int) {
         guard let pad = pads[slot] else { return }
+        // Only what changed: every effect and colour is a message to the controller, and a game that rumbles sends a
+        // new state many times a second. Repeating the rest restarts trigger effects and delays the light.
+        let old = pad.asked
+        pad.asked = state
         if options.vibration { pad.haptics?.rumble(low: state.rumbleLow, high: state.rumbleHigh) }
         if options.adaptiveTriggers, let dualSense = pad.gamepad as? GCDualSenseGamepad {
-            state.leftTrigger.apply(to: dualSense.leftTrigger)
-            state.rightTrigger.apply(to: dualSense.rightTrigger)
+            if state.leftTrigger != old?.leftTrigger { state.leftTrigger.apply(to: dualSense.leftTrigger) }
+            if state.rightTrigger != old?.rightTrigger { state.rightTrigger.apply(to: dualSense.rightTrigger) }
         }
-        if let light = state.light, pad.has(LI_CCAP_RGB_LED) {
+        if let light = state.light, light != old?.light, pad.has(LI_CCAP_RGB_LED) {
             pad.controller.light?.color = GCColor(red: Float(light[0]) / 255, green: Float(light[1]) / 255, blue: Float(light[2]) / 255)
         }
         audio.setSpeakerVolume(state.speakerVolume, slot: slot)

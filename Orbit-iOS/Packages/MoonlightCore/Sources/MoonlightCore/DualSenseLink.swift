@@ -32,6 +32,8 @@ public enum MoonlightDualSenseStatus: Equatable, Sendable {
     case wired
     /// It goes through Sunshine after all, and why when the PC said so.
     case fallback(String?)
+    /// "DualSense only": the PC doesn't have it, and Sunshine isn't asked to stand in. `retrying`: it still may.
+    case unavailable(String?, retrying: Bool)
 }
 
 // MARK: - Messages
@@ -190,7 +192,8 @@ enum MoonlightDualSenseMessage: Equatable {
 // MARK: - Relay
 
 /// Keeps one DualSense connected to its counterpart on the PC: sends its input, hands over what comes back, tries
-/// again after a dropout, and gives up in time for the controller to go through Sunshine instead. Main queue only.
+/// again after a dropout, and gives up in time for the controller to go through Sunshine instead. When Sunshine may not
+/// have it (`exclusive`), it keeps trying for as long as trying can help. Main queue only.
 final class MoonlightDualSenseRelay: @unchecked Sendable {
     struct Timing {
         /// How long a stream's first connection may take before Sunshine gets the controller.
@@ -198,6 +201,8 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
         /// The PC keeps the controller plugged in for 10 s after a dropout.
         var reconnect: TimeInterval = 8
         var pause: TimeInterval = 0.5
+        /// Between attempts once the time is up, `exclusive` only.
+        var patience: TimeInterval = 2
         /// 125 Hz, half of what a wired DualSense sends; buttons and sticks do not wait for it.
         var tick: TimeInterval = 0.008
         /// The PC lets go of every button after 1.5 s without a message.
@@ -206,6 +211,7 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
 
     private let link: MoonlightDualSenseLink
     private let haptics: Bool, speaker: Bool
+    private let exclusive: Bool
     private let timing: Timing
     private let input: () -> MoonlightDualSenseInput
     /// Haptics and speaker sound, on the link's queue.
@@ -214,6 +220,8 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
     private let changed: (MoonlightDualSenseStatus) -> Void
 
     private var status = MoonlightDualSenseStatus.unused
+    /// From `start` until `stop`, or until there is nothing left to try.
+    private var isRunning = false
     /// Events of an earlier connection are ignored.
     private var generation = 0
     private var deadline = DispatchTime.distantFuture
@@ -221,12 +229,13 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
     private var lastSent: (input: MoonlightDualSenseInput, at: DispatchTime)?
     private var lastState = MoonlightDualSenseMessage.State()
 
-    init(link: MoonlightDualSenseLink, haptics: Bool, speaker: Bool, timing: Timing = Timing(), input: @escaping () -> MoonlightDualSenseInput,
+    init(link: MoonlightDualSenseLink, haptics: Bool, speaker: Bool, exclusive: Bool = false, timing: Timing = Timing(), input: @escaping () -> MoonlightDualSenseInput,
          sound: @escaping @Sendable (MoonlightDualSenseMessage) -> Void, apply: @escaping (MoonlightDualSenseMessage.State) -> Void,
          changed: @escaping (MoonlightDualSenseStatus) -> Void) {
         self.link = link
         self.haptics = haptics
         self.speaker = speaker
+        self.exclusive = exclusive
         self.timing = timing
         self.input = input
         self.sound = sound
@@ -236,13 +245,14 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
 
     func start() {
         guard status == .unused else { return }
+        isRunning = true
         setStatus(.connecting)
         begin(within: timing.connect)
     }
 
     /// The controller is gone or the stream ended.
     func stop() {
-        guard status == .connecting || status == .wired else { return }
+        guard isRunning else { return }
         status = .unused
         finish()
     }
@@ -261,8 +271,8 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
         attempt()
         let limit = deadline
         DispatchQueue.main.asyncAfter(deadline: limit) { [weak self] in
-            guard let self, self.status == .connecting, self.deadline == limit else { return }
-            self.giveUp(nil)
+            guard let self, self.isRunning, self.status != .wired, self.deadline == limit else { return }
+            self.outOfTime(nil)
         }
     }
 
@@ -281,7 +291,7 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
     }
 
     private func handle(_ event: MoonlightDualSenseLinkEvent, from connection: Int) {
-        guard connection == generation, status == .connecting || status == .wired else { return }
+        guard connection == generation, isRunning else { return }
         switch event {
         case .ready:
             deadline = .distantFuture
@@ -297,24 +307,41 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
             if wasWired {
                 setStatus(.connecting)
                 begin(within: timing.reconnect)
-            } else if .now() + timing.pause < deadline {
-                let mine = generation
-                DispatchQueue.main.asyncAfter(deadline: .now() + timing.pause) { [weak self] in
-                    guard let self, self.generation == mine, self.status == .connecting else { return }
-                    self.attempt()
-                }
+            } else if status == .connecting, .now() + timing.pause < deadline {
+                again(after: timing.pause) { $0.attempt() }
             } else {
-                giveUp(reason)
+                outOfTime(reason)
             }
         }
     }
 
+    private func again(after pause: TimeInterval, _ body: @escaping (MoonlightDualSenseRelay) -> Void) {
+        let mine = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
+            guard let self, self.isRunning, self.generation == mine else { return }
+            body(self)
+        }
+    }
+
+    /// The PC had its time. Sunshine takes the controller now, unless it may not: then the PC is asked on and on.
+    private func outOfTime(_ reason: String?) {
+        guard exclusive else { giveUp(reason); return }
+        // An attempt that hangs is over too: nothing it still says counts.
+        generation += 1
+        deadline = .distantFuture
+        link.close()
+        // Said once, not after every attempt.
+        if status == .connecting { setStatus(.unavailable(reason, retrying: true)) }
+        again(after: timing.patience) { $0.begin(within: $0.timing.reconnect) }
+    }
+
     private func giveUp(_ reason: String?) {
         finish()
-        setStatus(.fallback(reason))
+        setStatus(exclusive ? .unavailable(reason, retrying: false) : .fallback(reason))
     }
 
     private func finish() {
+        isRunning = false
         generation += 1
         deadline = .distantFuture
         letGo()

@@ -238,10 +238,14 @@ private struct MoonlightSessionLayer: View {
             // A game controller connected: it takes over from the on-screen one, unless that is set to Always.
             if new > old, controllerYields { controllerChoice = nil }
         }
-        .onChange(of: session.dualSenseStatus) { old, new in
+        .onChange(of: session.dualSenseStatus) { _, new in
             switch new {
-            case .wired where old == .connecting: showToast("DualSense ready: \(request.pcName) sees it as a wired one")
+            case .wired: showToast("DualSense ready: \(request.pcName) sees it as a wired one")
             case .fallback(let reason): showToast(reason ?? "\(request.pcName) didn't take the DualSense: this stream has no adaptive triggers", seconds: 6)
+            case .unavailable(let reason, retrying: true):
+                showToast([reason, "Your DualSense is waiting for \(request.pcName). Orbit keeps trying."].compactMap { $0 }.joined(separator: " "), seconds: 6)
+            case .unavailable(let reason, retrying: false):
+                showToast([reason ?? "\(request.pcName) didn't take the DualSense.", "To play without it, turn off DualSense only."].joined(separator: " "), seconds: 8)
             default: break
             }
         }
@@ -867,6 +871,7 @@ private struct MoonlightStatisticsPanel: View {
             case .connecting: row("DualSense", "Connecting…")
             case .wired: row("DualSense", "Wired on the PC")
             case .fallback: row("DualSense", "Through Sunshine")
+            case .unavailable(_, let retrying): row("DualSense", retrying ? "Waiting for the PC" : "Not on the PC")
             }
         }
         .padding(12)

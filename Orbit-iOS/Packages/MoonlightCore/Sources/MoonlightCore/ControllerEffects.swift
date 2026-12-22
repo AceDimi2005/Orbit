@@ -33,6 +33,9 @@ enum MoonlightTriggerEffect: Equatable {
             let zone = Int((Float(start) / 255 * Float(Self.positions - 1)).rounded())
             return (0..<Self.positions).map { $0 >= zone ? value : 0 }
         }
+        /// The simple effects have a force of their own, 0…255 (or 0…10), where a DualSense already resists at 1: tools
+        /// for racing games ask for 1 to 10. Apple takes eight steps, so it is rounded up: light must not become nothing.
+        func force(_ value: UInt8, of top: Float = 255) -> Float { min(1, (Float(value) / top * 8).rounded(.up) / 8) }
         func between(_ value: Float) -> [Float] {
             guard let first, let last else { return [] }
             return (0..<Self.positions).map { $0 >= first && $0 <= last ? value : 0 }
@@ -56,11 +59,11 @@ enum MoonlightTriggerEffect: Equatable {
             self = weapon(position(first), position(last), Float(p[2] & 7) / 8 + 0.125)
         case 0x23: self = vibration(between(0.6), p[3])   // Galloping
         case 0x27: self = vibration(between(Float(max(p[2] & 7, (p[2] >> 3) & 7)) / 7), p[3])   // Machine
-        case 0x01: self = feedback(from(p[0], Float(p[1]) / 255))
-        case 0x02: self = weapon(Float(p[0]) / 255, Float(p[1]) / 255, Float(p[2]) / 255)
-        case 0x06: self = vibration(from(p[2], Float(p[1]) / 255), p[0])
-        case 0x11: self = feedback(from(p[0], Float(p[1]) / 10))
-        case 0x12: self = weapon(Float(p[0]) / 255, Float(p[1]) / 255, Float(p[2]) / 10)
+        case 0x01: self = feedback(from(p[0], force(p[1])))
+        case 0x02: self = weapon(Float(p[0]) / 255, Float(p[1]) / 255, force(p[2]))
+        case 0x06: self = vibration(from(p[2], force(p[1])), p[0])
+        case 0x11: self = feedback(from(p[0], force(p[1], of: 10)))
+        case 0x12: self = weapon(Float(p[0]) / 255, Float(p[1]) / 255, force(p[2], of: 10))
         default: self = .off
         }
     }
@@ -123,6 +126,8 @@ struct MoonlightControllerOptions: Equatable, Sendable {
     var adaptiveTriggers = true
     var vibration = true
     var speaker: MoonlightStreamSettings.ControllerSpeaker = .device
+    /// The DualSense that PC Companion plugs in, or nothing: never a controller from Sunshine in its place.
+    var dualSenseOnly = false
 
     var wantsHapticSamples: Bool { playStationFeatures && vibration }
     var wantsSpeakerSamples: Bool { playStationFeatures && speaker != .off }
@@ -135,7 +140,7 @@ struct MoonlightControllerOptions: Equatable, Sendable {
 extension MoonlightStreamSettings {
     var controllerOptions: MoonlightControllerOptions {
         MoonlightControllerOptions(playStationFeatures: playStationFeatures, adaptiveTriggers: adaptiveTriggers, vibration: controllerVibration,
-                                   speaker: muteLocalAudio ? .off : effectiveControllerSpeaker)
+                                   speaker: muteLocalAudio ? .off : effectiveControllerSpeaker, dualSenseOnly: dualSenseOnly)
     }
 }
 

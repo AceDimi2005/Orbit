@@ -95,13 +95,13 @@ final class DualSenseLinkTests: XCTestCase {
         func tell(_ event: MoonlightDualSenseLinkEvent) { events?(event) }
     }
 
-    private static let quick = MoonlightDualSenseRelay.Timing(connect: 0.15, reconnect: 0.15, pause: 0.02, tick: 0.005, keepAlive: 0.05)
+    private static let quick = MoonlightDualSenseRelay.Timing(connect: 0.15, reconnect: 0.15, pause: 0.02, patience: 0.03, tick: 0.005, keepAlive: 0.05)
     private var statuses: [MoonlightDualSenseStatus] = []
     private var applied: [MoonlightDualSenseMessage.State] = []
     private var moment = MoonlightDualSenseInput()
 
-    private func relay(_ link: FakeLink) -> MoonlightDualSenseRelay {
-        MoonlightDualSenseRelay(link: link, haptics: true, speaker: false, timing: Self.quick, input: { [unowned self] in moment },
+    private func relay(_ link: FakeLink, exclusive: Bool = false) -> MoonlightDualSenseRelay {
+        MoonlightDualSenseRelay(link: link, haptics: true, speaker: false, exclusive: exclusive, timing: Self.quick, input: { [unowned self] in moment },
                                 sound: { _ in }, apply: { [unowned self] in applied.append($0) },
                                 changed: { [unowned self] in statuses.append($0) })
     }
@@ -196,7 +196,90 @@ final class DualSenseLinkTests: XCTestCase {
         relay.stop()
     }
 
+    func testDualSenseOnlyKeepsTryingAndSaysItOnce() {
+        let link = FakeLink()
+        link.answer = { $0 < 14 ? .closed(reason: "Network", retry: true) : .ready }
+        let relay = relay(link, exclusive: true)
+        relay.start()
+        wait(for: statuses == [.connecting, .unavailable("Network", retrying: true), .wired])
+        XCTAssertEqual(link.connections, 14)
+        relay.inputChanged()
+        XCTAssertFalse(link.sent.isEmpty)
+        // A dropout in the middle of a game is a new wait, with its own notice.
+        statuses = []
+        link.answer = { _ in .closed(reason: nil, retry: true) }
+        link.tell(.closed(reason: nil, retry: true))
+        wait(for: statuses == [.connecting, .unavailable(nil, retrying: true)])
+        relay.stop()
+        let connections = link.connections
+        settle(0.1)
+        XCTAssertEqual(link.connections, connections, "the stream ended: no more attempts")
+        XCTAssertEqual(statuses.count, 2)
+    }
+
+    func testDualSenseOnlyAsksASilentPCAgain() {
+        let link = FakeLink()
+        link.answer = { $0 < 3 ? nil : .ready }
+        let relay = relay(link, exclusive: true)
+        relay.start()
+        wait(for: statuses == [.connecting, .unavailable(nil, retrying: true), .wired])
+        XCTAssertEqual([link.connections, link.closes], [3, 2], "every hanging attempt is dropped first")
+        relay.stop()
+    }
+
+    func testDualSenseOnlyStopsWhenThePCSaysNo() {
+        let link = FakeLink()
+        link.answer = { _ in .ready }
+        let relay = relay(link, exclusive: true)
+        relay.start()
+        wait(for: statuses.last == .wired)
+        link.tell(.closed(reason: "Another device took over.", retry: false))
+        wait(for: statuses.last == .unavailable("Another device took over.", retrying: false))
+        settle(0.1)
+        XCTAssertEqual([link.connections, link.closes], [1, 1], "two devices would take it from each other forever")
+        relay.stop()
+        XCTAssertEqual(link.closes, 1)
+    }
+
     // MARK: In a stream
+
+    func testAStreamFirstEmptiesTheSlotsItDoesNotUse() {
+        let bridge = MoonlightControllerBridge()
+        bridge.start()
+        defer { bridge.stop() }
+        // This Mac may have controllers of its own.
+        let own = bridge.physicalControllerCount
+        guard own < 3 else { return }
+        bridge.attach(GCController.withExtendedGamepad())
+        bridge.attach(GCController.withExtendedGamepad())
+        let link = FakeLink()
+        link.answer = { _ in .ready }
+        bridge.startRelay(slot: own, link: link, timing: Self.quick)
+        XCTAssertEqual(bridge.cleared, [])
+        bridge.connectionEstablished()
+        XCTAssertEqual(bridge.cleared, [own] + Array((own + 2)..<4), "also the PS4 controller Sunshine kept for the DualSense")
+    }
+
+    func testDualSenseOnlyNeverGivesTheControllerToSunshine() {
+        let bridge = MoonlightControllerBridge(options: MoonlightControllerOptions(dualSenseOnly: true))
+        bridge.start()
+        defer { bridge.stop() }
+        bridge.attach(GCController.withExtendedGamepad())
+        var seen: [MoonlightDualSenseStatus] = []
+        bridge.onDualSenseStatusChanged = { seen.append($0) }
+        let link = FakeLink()
+        let slot = bridge.physicalControllerCount - 1
+        bridge.startRelay(slot: slot, link: link, timing: Self.quick)
+        bridge.connectionEstablished()
+        let announced = bridge.announced
+        XCTAssertEqual(announced, slot, "only this Mac's own controllers")
+        wait(for: seen == [.connecting, .unavailable(nil, retrying: true)])
+        link.tell(.closed(reason: "Another device took over.", retry: false))
+        link.answer = { _ in .closed(reason: "Another device took over.", retry: false) }
+        wait(for: seen.last == .unavailable("Another device took over.", retrying: false))
+        XCTAssertEqual(bridge.announced, announced)
+        XCTAssertTrue(bridge.cleared.contains(slot))
+    }
 
     func testTheBridgeGivesAControllerToTheLinkAndTakesItBack() {
         let bridge = MoonlightControllerBridge()

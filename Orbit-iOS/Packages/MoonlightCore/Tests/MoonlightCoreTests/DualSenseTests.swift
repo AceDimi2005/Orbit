@@ -44,6 +44,17 @@ final class DualSenseTests: XCTestCase {
     func testSimpleEffectsAndOff() {
         XCTAssertEqual(MoonlightTriggerEffect(type: 0x01, parameters: [0, 255]), .feedback([Float](repeating: 1, count: 10)))
         XCTAssertEqual(MoonlightTriggerEffect(type: 0x02, parameters: [51, 102, 255]), .weapon(start: 0.2, end: 0.4, strength: 1))
+        // Racing tools ask for forces of 1 to 10 out of 255: the lightest step Apple has, not nothing.
+        let light = [Float](repeating: 0.125, count: 10)
+        for force in [UInt8(1), 2, 8, 31] {
+            XCTAssertEqual(MoonlightTriggerEffect(type: 0x01, parameters: [0, force]), .feedback(light))
+            XCTAssertEqual(MoonlightTriggerEffect(type: 0x06, parameters: [51, force, 0]), .vibration(light, frequency: 0.2))
+            XCTAssertEqual(MoonlightTriggerEffect(type: 0x02, parameters: [51, 102, force]), .weapon(start: 0.2, end: 0.4, strength: 0.125))
+        }
+        XCTAssertEqual(MoonlightTriggerEffect(type: 0x01, parameters: [0, 80]), .feedback([Float](repeating: 0.375, count: 10)))
+        XCTAssertEqual(MoonlightTriggerEffect(type: 0x11, parameters: [0, 1]), .feedback(light))
+        XCTAssertEqual(MoonlightTriggerEffect(type: 0x01, parameters: [0, 0]), .off)
+        XCTAssertEqual(MoonlightTriggerEffect(type: 0x06, parameters: [51, 0, 0]), .off)
         for type in [0x00, 0x05, 0xFC] { XCTAssertEqual(MoonlightTriggerEffect(type: UInt8(type), parameters: [255, 255, 255]), .off) }
     }
 

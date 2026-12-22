@@ -154,7 +154,19 @@ func unitChecks() async throws {
     expect(ending(handshake: nil, ready: false) == .closed(reason: nil, retry: true), "a PC that did not answer yet")
     expect(ending(handshake: 403, ready: false) == .closed(reason: nil, retry: false), "an agent without the route")
     expect(ending(handshake: nil, ready: false, pin: true) == .closed(reason: nil, retry: false), "another certificate")
-    print("PASS: the DualSense page's model and the reasons a connection ends")
+
+    // Whether a stream tries it at all, after asking the PC.
+    var ready = OrbitDualSensePCStatus()
+    let missing = ready
+    ready.ready = true
+    let silent = OrbitError(message: "No answer."), older = OrbitError(message: "Not found.", statusCode: 404)
+    for only in [false, true] {
+        expect(OrbitDualSenseLink.isWorthIt(.success(ready), dualSenseOnly: only), "the driver is there")
+        expect(!OrbitDualSenseLink.isWorthIt(.success(missing), dualSenseOnly: only), "no driver: Sunshine has the controller, whatever the switch says")
+        expect(!OrbitDualSenseLink.isWorthIt(.failure(older), dualSenseOnly: only), "an older PC Companion")
+        expect(OrbitDualSenseLink.isWorthIt(.failure(silent), dualSenseOnly: only) == only, "a PC that did not answer in time")
+    }
+    print("PASS: the DualSense page's model, when a stream uses it and the reasons a connection ends")
 }
 
 // MARK: - Against the agent
@@ -197,6 +209,7 @@ func play(_ link: OrbitDualSenseLink, seconds: Double) async {
         case .connecting: statuses.append("connecting")
         case .wired: statuses.append("wired"); wiredAfter = Date().timeIntervalSince(started)
         case .fallback(let why): statuses.append("fallback"); reason = why
+        case .unavailable(let why, _): statuses.append("unavailable"); reason = why
         }
     })
     relay.start()

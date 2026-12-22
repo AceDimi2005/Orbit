@@ -35,6 +35,15 @@ final class OrbitDualSenseLink: MoonlightDualSenseLink {
 
     deinit { connection?.close() }
 
+    /// Whether a stream uses the link, after asking the PC. Without it a DualSense goes through Sunshine like every other
+    /// controller. With "DualSense only", a PC that didn't answer in time gets the benefit of the doubt.
+    static func isWorthIt(_ answer: Result<OrbitDualSensePCStatus, Error>, dualSenseOnly: Bool) -> Bool {
+        switch answer {
+        case .success(let status): return status.ready
+        case .failure(let error): return dualSenseOnly && (error as? OrbitError)?.statusCode == nil
+        }
+    }
+
     /// The text messages: `ready` once Windows accepted the controller, or why it did not, right before the PC closes.
     struct Notice: Decodable, Equatable {
         var ready: Bool?

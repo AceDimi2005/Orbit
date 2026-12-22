@@ -60,6 +60,7 @@ enum MoonlightStreamSettingsCopy {
         #else
         text += " Adaptive triggers and DualSense haptics also need a driver on the PC: open DualSense on the PC to install it."
         #endif
+        text += " DualSense only: once the PC has the driver, games never get a PS4 controller in place of your DualSense, not even while it can't be reached."
         text += " In Steam, turn Steam Input off for that game."
         #if os(macOS)
         text += " Controller (USB) plays the speaker's sounds on the DualSense itself, connected with a cable."
@@ -154,6 +155,7 @@ struct MoonlightStreamSettingsView: View {
                     if store.settings.playStationFeatures {
                         Toggle("Adaptive triggers", isOn: settings.adaptiveTriggers)
                         Toggle("Controller speaker sounds", isOn: MoonlightStreamSettingsCopy.speakerSounds(settings))
+                        Toggle("DualSense only", isOn: settings.dualSenseOnly)
                     }
                 } header: {
                     Text("Game controller")
@@ -563,6 +565,7 @@ struct MoonlightStreamSettingsView: View {
                     } label: {
                         OrbitDualSenseStatusRow(model: dualSense)
                     }
+                    Toggle("DualSense only", isOn: settings.dualSenseOnly)
                 }
             }
         } header: {

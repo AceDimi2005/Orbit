@@ -220,6 +220,9 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
     /// Rumble and the DualSense's haptics, for every controller.
     public var controllerVibration = true
     public var controllerSpeaker: ControllerSpeaker = .device
+    /// On a PC with the DualSense driver, games never get Sunshine's PS4 controller in place of the DualSense: when the
+    /// connection to the PC's software DualSense fails, the controller waits for it.
+    public var dualSenseOnly = false
     /// `controllerSpeaker`, or the nearest thing this device can do (the settings may come from a Mac).
     public var effectiveControllerSpeaker: ControllerSpeaker {
         ControllerSpeaker.available.contains(controllerSpeaker) ? controllerSpeaker : .device
@@ -241,7 +244,8 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case resolution, aspect, frameRate, customBitrateKbps, usesRecommendedBitrate, codec, hdr, audio, playAudioOnHost,
              optimizeGameSettings, framePacing, quitAppOnDisconnect, showStatistics, touchMode, packetSize, trackpadSensitivity,
-             unlockBitrate, onScreenController, playStationFeatures, adaptiveTriggers, controllerVibration, controllerSpeaker
+             unlockBitrate, onScreenController, playStationFeatures, adaptiveTriggers, controllerVibration, controllerSpeaker,
+             dualSenseOnly
     }
 
     /// Every field is read on its own: a value this build cannot read (a choice added by a newer build, a value of
@@ -282,6 +286,7 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         adaptiveTriggers = value(.adaptiveTriggers, defaults.adaptiveTriggers)
         controllerVibration = value(.controllerVibration, defaults.controllerVibration)
         controllerSpeaker = value(.controllerSpeaker, defaults.controllerSpeaker)
+        dualSenseOnly = value(.dualSenseOnly, defaults.dualSenseOnly)
     }
 
     /// The Connection choice for a stream to `address`. "Home" means full-size packets, which do not fit through

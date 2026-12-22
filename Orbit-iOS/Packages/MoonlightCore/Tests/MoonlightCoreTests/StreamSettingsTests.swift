@@ -46,6 +46,7 @@ final class StreamSettingsTests: XCTestCase {
         settings.adaptiveTriggers = false
         settings.controllerVibration = false
         settings.controllerSpeaker = .off
+        settings.dualSenseOnly = true
         return settings
     }
 

@@ -368,9 +368,10 @@ final class MoonlightStreamController: ObservableObject {
     /// PC Companion, when it can plug in a software DualSense for this stream. Without one, a DualSense goes through Sunshine
     /// like every other controller.
     private static func dualSenseClient(for request: Request, companion: (@MainActor (String) -> OrbitAPIClient?)?) async -> OrbitAPIClient? {
-        guard request.settings.playStationFeatures, let client = companion?(request.host.configuredPCID),
-              let status = try? await OrbitDualSenseHTTPService(client: client).status(), status.ready else { return nil }
-        return client
+        guard request.settings.playStationFeatures, let client = companion?(request.host.configuredPCID) else { return nil }
+        let answer: Result<OrbitDualSensePCStatus, Error>
+        do { answer = .success(try await OrbitDualSenseHTTPService(client: client).status()) } catch { answer = .failure(error) }
+        return OrbitDualSenseLink.isWorthIt(answer, dualSenseOnly: request.settings.dualSenseOnly) ? client : nil
     }
 
     /// Types the password once `session` streams (Windows then shows its sign-in screen), or drops it
