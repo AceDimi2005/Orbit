@@ -197,7 +197,8 @@ struct OrbitDualSenseSetupView: View {
     private func detail(_ status: OrbitDualSensePCStatus) -> String {
         if status.active { return "Games on \(pcName) see a wired DualSense." }
         if status.ready { return "Connect your DualSense to this device and start a stream." }
-        return status.reason ?? "Install it once; it then works for every stream."
+        if status.supported, !status.installed { return "Install it once; it then works for every stream." }
+        return status.reason ?? "Check again in a moment."
     }
 
     private func feature(_ title: String, _ text: String, _ symbol: String) -> some View {

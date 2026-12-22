@@ -465,11 +465,18 @@ class DriverInstaller(orbit_webcam.Installer):
 class SoundGuard:
     """The virtual DualSense brings a sound device, and Windows may make a new one the default. That
     would send the PC's sound into the controller, and none into the stream. For a while after the
-    controller is plugged in, this puts back the devices that were the default."""
+    controller is plugged in, this puts back the devices that were the default.
+
+    Programs that manage the defaults react to a new device too: SteelSeries Sonar moved only the one
+    for calls. That is put back once; a program that insists keeps its choice. Sunshine moves every
+    role to one device, calls last, so its choice is never taken for that."""
+
+    CALLS = 2  # ERole.eCommunications
 
     def __init__(self, read=None, restore=None, seconds=AUDIO_GUARD_SECONDS, pause=1.0):
         self._read, self._restore, self._seconds, self._pause = read, restore, seconds, pause
         self._stop = None
+        self._put_back = set()
 
     def _functions(self):
         if self._read is None:
@@ -486,7 +493,7 @@ class SoundGuard:
         except Exception as error:
             LOGGER.warning("The default sound devices could not be read: %s", error)
             return
-        self._stop = threading.Event()
+        self._stop, self._put_back = threading.Event(), set()
         threading.Thread(target=self._watch, args=(self._stop, dict(defaults), frozenset(known)),
                          name="orbit-dualsense-sound", daemon=True).start()
 
@@ -505,15 +512,21 @@ class SoundGuard:
 
     def check(self, wanted, known):
         read, restore = self._functions()
-        defaults, _ = read()
-        changes = {}
+        defaults, active = read()
+        before, changes = dict(wanted), {}
         for role, device in defaults.items():
             if device is None:
                 continue
-            if device in known:
+            flow, kind = role
+            if device not in known:
+                if wanted.get(role):
+                    changes[role] = wanted[role]
+            elif (kind == self.CALLS and role not in self._put_back and before.get(role) in active
+                  and device not in (before[role], defaults.get((flow, 0)))):
+                self._put_back.add(role)
+                changes[role] = before[role]
+            else:
                 wanted[role] = device  # changed by the user or by Sunshine meanwhile: keep that
-            elif wanted.get(role):
-                changes[role] = wanted[role]
         if changes:
             restore(changes)
 

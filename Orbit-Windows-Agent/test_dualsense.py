@@ -266,6 +266,38 @@ class SoundGuardTests(unittest.TestCase):
         guard.check(wanted, known)
         self.assertEqual(restored, {(0, 0): "stream", (0, 2): "headset"})
 
+    def test_a_program_that_moves_only_the_calls_is_undone_once(self):
+        known = {"game", "chat", "stream", "mic"}
+        current = {(0, 0): "game", (0, 1): "game", (0, 2): "game", (1, 0): "mic", (1, 1): "mic", (1, 2): "mic"}
+        restored = []
+
+        def restore(changes):
+            restored.append(changes)
+            current.update(changes)
+        guard = dualsense.SoundGuard(lambda: (dict(current), known | {"dualsense"}), restore)
+        wanted = dict(current)
+        current[(0, 2)] = "chat"  # what SteelSeries Sonar does about a new device
+        guard.check(wanted, known)
+        self.assertEqual(restored, [{(0, 2): "game"}])
+        guard.check(wanted, known)
+        current[(0, 2)] = "chat"  # it insists
+        guard.check(wanted, known)
+        guard.check(wanted, known)
+        self.assertEqual((len(restored), current[(0, 2)]), (1, "chat"))
+
+    def test_sunshine_moving_every_role_is_never_undone(self):
+        known = {"game", "stream", "gone"}
+        current = {(0, 0): "game", (0, 1): "game", (0, 2): "game"}
+        restore = Mock()
+        guard = dualsense.SoundGuard(lambda: (dict(current), known - {"gone"}), restore)
+        wanted = dict(current)
+        for role in range(3):  # in the order Sunshine uses, with a check in between each
+            current[(0, role)] = "stream"
+            guard.check(wanted, known)
+        self.assertEqual(set(wanted.values()), {"stream"})
+        guard.check(dict(current) | {(0, 2): "gone"}, known)  # the earlier device was unplugged
+        restore.assert_not_called()
+
     def test_it_watches_for_a_while_and_stops(self):
         reads = []
 

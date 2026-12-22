@@ -217,11 +217,18 @@ def session_run(host, full):
             for _, body in messages:
                 samples.frombytes(body)
             left = samples[0::2]
-            crossings = sum(1 for a, b in zip(left, left[1:]) if a < 0 <= b)
-            duration = len(left) / 48000
+            # Whole waves only: Windows adds a last bit of noise to silence. A lost piece would show as a jump.
+            waves, low = 0, False
+            for value in left:
+                if value < -1000:
+                    low = True
+                elif value > 1000 and low:
+                    waves, low = waves + 1, False
+            duration, volume = len(left) / 48000, 12000 if kind == virtual.HAPTICS_KIND else 8000
+            jump = max((abs(b - a) for a, b in zip(left, left[1:])), default=0) / (2 * math.pi * hertz / 48000 * volume)
             gaps = [b[0] - a[0] for a, b in zip(messages, messages[1:])]
-            check(1.8 < duration < 2.6 and abs(crossings / max(duration, 0.001) - hertz) < hertz * 0.15, f"the {label} reach the phone",
-                  f"{duration:.2f} s, about {crossings / max(duration, 0.001):.0f} Hz, peak {max(left, default=0)}, first after "
+            check(1.95 < duration < 2.2 and abs(waves - 2 * hertz) <= 2 and jump < 1.1, f"the {label} reach the phone",
+                  f"{duration:.2f} s, {waves} of {2 * hertz} waves, peak {max(left, default=0)}, steepest step {jump:.2f} of the sine's, first after "
                   f"{(messages[0][0] - began) * 1000 if messages else -1:.0f} ms, longest gap {max(gaps, default=0) * 1000:.0f} ms, {len(messages)} messages")
         check(host.serves(session), "it is still plugged in")
     finally:
