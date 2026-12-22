@@ -7,6 +7,8 @@ import Darwin
 import Combine
 import Security
 
+extension OrbitError: OrbitRequestError {}
+
 // Missing sensors stay optional. An unavailable temperature is never estimated from load.
 struct PCMetrics: Codable {
     var hostname: String = "Your PC"
@@ -507,13 +509,13 @@ final class OrbitViewModel: ObservableObject {
     @Published var agentUpdateChannel: String?
     @Published var agentUpdateMessage: String?
     /// Requests go to the selected PC's secondary address (for example its Tailscale address) because its
-    /// LAN address does not answer. Shown as "Remote"; Wake-on-LAN never follows it.
+    /// LAN address does not answer, or only by a detour. Shown as "Remote"; Wake-on-LAN never follows it.
     @Published private(set) var usingSecondaryAddress = false
     /// Tailscale addresses the agent reported for the selected PC; the first becomes its secondary address (`adoptTailscaleAddress`).
     @Published private(set) var reportedTailscaleAddresses: [String] = []
     /// LAN address or secondary address for the selected PC; `connectionHost()` reads it, `fetchStatus` moves it.
     private var addressRoute = OrbitAddressRoute()
-    private var lanProbeRunning = false
+    private var addressProbeRunning = false
     private let pathMonitor = NWPathMonitor()
     /// Windows' 30-second warning after Shut Down or Restart, with Cancel (OrbitPowerCountdown.swift).
     @Published private(set) var powerCountdown = OrbitPowerCountdownTracker()
@@ -573,7 +575,7 @@ final class OrbitViewModel: ObservableObject {
         OrbitAfterFirstFrame.run { [weak self] in self?.startProfileSync() }
         OrbitBackgroundRefresh.handler = { [weak self] in await self?.backgroundRefresh() ?? false }
         syncAddressRoute()
-        // Wi-Fi, cellular or a VPN came or went: on the secondary path, try the LAN address again right away.
+        // Wi-Fi, cellular or a VPN came or went: try the preferred address again right away.
         pathMonitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor in self?.addressRoute.networkChanged() }
         }
@@ -660,7 +662,7 @@ final class OrbitViewModel: ObservableObject {
         hasSynced = false; currentIdentity = ""; lastSpecsAttempt = .distantPast
         statusLog = "Connection settings changed — ready to connect"
         stopScreenFeed(); isShowingStreamView = false; activeStreamingGame = nil; loadOverrides(); loadDashboardConfiguration()
-        reportedTailscaleAddresses = []; lanProbeRunning = false
+        reportedTailscaleAddresses = []; addressProbeRunning = false
         syncAddressRoute()
         Task { await activity.stop() }
     }
@@ -686,7 +688,16 @@ final class OrbitViewModel: ObservableObject {
         return addressRoute.secondary
     }
 
-    private static func secondaryPathKey(_ pcID: String) -> String { "orbit.secondaryPath.\(pcID)" }
+    nonisolated private static func secondaryPathKey(_ pcID: String) -> String { "orbit.secondaryPath.\(pcID)" }
+
+    /// The address `profile` answered on last, for work without the live connection (alerts, also in the background).
+    nonisolated static func lastHost(for profile: SavedPC) -> String {
+        let secondary = profile.secondaryHost
+        guard !secondary.isEmpty, UserDefaults.standard.string(forKey: secondaryPathKey(profile.id)) == secondary else { return profile.address }
+        // With Tailscale off since then, only the LAN address can answer.
+        if OrbitTailscaleAddress.isTailscale(secondary), OrbitNetworkPath(to: secondary)?.isTailscale != true { return profile.address }
+        return secondary
+    }
 
     /// Points the route at the selected PC's addresses. A PC whose addresses changed starts on the path it used
     /// last (remembered per PC), so opening Orbit away from home does not wait for the LAN address first.
@@ -696,23 +707,25 @@ final class OrbitViewModel: ObservableObject {
             let lastSecondary = UserDefaults.standard.string(forKey: Self.secondaryPathKey(selectedPCID)) ?? ""
             addressRoute = OrbitAddressRoute(primary: primary, secondary: secondary, usesSecondary: !secondary.isEmpty && lastSecondary == secondary)
         }
+        if addressRoute.hasSecondary { addressRoute.follow(OrbitNetworkPath(to: primary)) }
         if usingSecondaryAddress != addressRoute.usesSecondary { usingSecondaryAddress = addressRoute.usesSecondary }
     }
 
     /// `/api/status` over the route in use. Without a secondary address this is the plain request. With one, an
-    /// address that does not answer hands over to the other, which is then kept; while on the secondary address the LAN
-    /// address is retried in the background every 30 s and after network changes, and wins as soon as it answers.
+    /// address that does not answer hands over to the other, which is then kept; meanwhile the preferred one (the LAN
+    /// address, see `OrbitAddressRoute`) is retried in the background and wins as soon as it answers.
     private func fetchStatus(version: Int) async throws -> Data {
         syncAddressRoute()
-        guard addressRoute.hasSecondary else { return try await request("/api/status") }
-        retryLANAddressIfDue(version: version)
-        let current = addressRoute.current
+        retryPreferredAddressIfDue(version: version)
+        guard let second = addressRoute.second else { return try await request("/api/status") }
+        let first = addressRoute.first, current = addressRoute.current
         do {
-            return try await statusData(from: current, timeout: addressRoute.currentTimeout)
+            let data = try await statusData(from: first, timeout: addressRoute.timeout(for: first))
+            if first != current, generation == version { useAddress(first) }
+            return data
         } catch where OrbitAddressRoute.mayAnswerElsewhere(error) {
-            guard let other = addressRoute.alternate, other != current, generation == version,
-                  let data = try? await statusData(from: other, timeout: 6), generation == version else { throw error }
-            useAddress(other)
+            guard generation == version, let data = try? await statusData(from: second, timeout: 6), generation == version else { throw error }
+            useAddress(second)
             return data
         }
     }
@@ -722,15 +735,15 @@ final class OrbitViewModel: ObservableObject {
             .data("/api/status", timeout: timeout)
     }
 
-    private func retryLANAddressIfDue(version: Int) {
-        guard !lanProbeRunning, addressRoute.shouldRetryPrimary() else { return }
-        lanProbeRunning = true
-        let lan = addressRoute.primary
+    private func retryPreferredAddressIfDue(version: Int) {
+        guard !addressProbeRunning, let preferred = addressRoute.addressToRetry() else { return }
+        addressProbeRunning = true
+        let timeout = addressRoute.timeout(for: preferred)
         Task { [weak self] in
-            let answered = (try? await self?.statusData(from: lan, timeout: 3)) != nil
+            let answered = (try? await self?.statusData(from: preferred, timeout: timeout)) != nil
             guard let self, self.generation == version else { return }
-            self.lanProbeRunning = false
-            if answered, self.addressRoute.usesSecondary, self.addressRoute.primary == lan { self.useAddress(lan) }
+            self.addressProbeRunning = false
+            if answered, self.addressRoute.preferred == preferred { self.useAddress(preferred) }
         }
     }
 
@@ -788,7 +801,7 @@ final class OrbitViewModel: ObservableObject {
         let version = generation
         let start = Date()
         do {
-            let data = try await request("/api/status")
+            let data = try await fetchStatus(version: version)
             let decoded = try JSONDecoder().decode(PCMetrics.self, from: data)
             guard generation == version else { return false }
             metrics = decoded

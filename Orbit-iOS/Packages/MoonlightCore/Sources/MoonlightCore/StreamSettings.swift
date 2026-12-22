@@ -120,8 +120,8 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
 
     /// The Connection choice: how the stream treats the network between the PC and this device.
     public enum PacketSize: String, Codable, CaseIterable, Identifiable, Sendable {
-        /// Decided per stream from the PC's address (moonlight-common-c `STREAM_CFG_AUTO`): a private address
-        /// streams as Home, anything else as Away with packets capped for the internet.
+        /// Decided per stream: Away over a VPN (`packetSize(for:narrowPath:)`), else from the PC's address
+        /// (moonlight-common-c `STREAM_CFG_AUTO`), where a private one streams as Home and anything else as Away.
         case auto
         /// The PC is on this network: full-size packets, no internet optimisations.
         case home
@@ -137,7 +137,7 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         }
         public var detail: String {
             switch self {
-            case .auto: return "Decides from the PC's address"
+            case .auto: return "Picks Home or Away by itself"
             case .home: return "The PC is on this network"
             case .remote: return "Over the internet or a VPN · smaller packets"
             }
@@ -289,19 +289,34 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         dualSenseOnly = value(.dualSenseOnly, defaults.dualSenseOnly)
     }
 
-    /// The Connection choice for a stream to `address`. "Home" means full-size packets, which do not fit through
-    /// Tailscale's tunnel (1280 bytes): a stream that reached the PC over Tailscale lets the library decide instead.
-    public func packetSize(for address: String) -> PacketSize {
-        packetSize == .home && Self.isTailscale(address) ? .auto : packetSize
+    /// The Connection choice for a stream to `address`. Full-size packets do not fit through a VPN tunnel (Tailscale's
+    /// takes 1280 bytes) and no picture would arrive. The library only looks at the address, and a VPN can lead to a
+    /// home address too, so `narrowPath` (`MoonlightConnectionParameters`) decides: small packets, also with "Home".
+    public func packetSize(for address: String, narrowPath: Bool = false) -> PacketSize {
+        narrowPath || Self.isTailscale(address) ? .remote : packetSize
+    }
+
+    /// Whether a stream to `address` leaves the home network, as far as its settings and address tell.
+    func isRemote(address: String, narrowPath: Bool) -> Bool {
+        if packetSize(for: address, narrowPath: narrowPath) == .remote { return true }
+        guard let parts = Self.ipv4(address) else { return false }
+        switch (parts[0], parts[1]) {
+        case (10, _), (127, _), (169, 254), (172, 16...31), (192, 168): return false
+        default: return true
+        }
     }
 
     /// 100.64.0.0/10, Tailscale's IPv6 prefix, or a MagicDNS name.
     static func isTailscale(_ address: String) -> Bool {
         let host = address.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
         if host.hasPrefix("fd7a:115c:a1e0:") || host.hasSuffix(".ts.net") { return true }
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
-        guard parts.count == 4, !parts.contains(nil), parts[0] == 100, let second = parts[1] else { return false }
-        return (64...127).contains(second)
+        guard let parts = ipv4(host) else { return false }
+        return parts[0] == 100 && (64...127).contains(parts[1])
+    }
+
+    private static func ipv4(_ address: String) -> [UInt8]? {
+        let parts = address.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        return parts.count == 4 && !parts.contains(nil) ? parts.compactMap { $0 } : nil
     }
 
     /// The shape actually streamed: Apple TV only offers 16:9.

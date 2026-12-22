@@ -6,8 +6,8 @@ import Foundation
 struct MoonlightClientTests {
     static func main() async throws {
         let arguments = CommandLine.arguments
-        guard arguments.count == 4, let port = Int(arguments[1]) else {
-            print("usage: moonlight-tests <port> <pin> <pem-path>")
+        guard arguments.count == 5, let port = Int(arguments[1]), let otherPort = Int(arguments[4]) else {
+            print("usage: moonlight-tests <port> <pin> <pem-path> <other-tls-port>")
             exit(2)
         }
         let pin = arguments[2]
@@ -165,6 +165,17 @@ struct MoonlightClientTests {
         precondition(MoonlightHostStore.record(for: "old-copy", defaults: defaults) != nil, "a pairing with a different identity is kept")
         precondition(MoonlightHostStore.identityInUse(reference, excluding: "second-pc", defaults: defaults) == false, "no other user of the identity")
 
+        // Another device answers at the address: its certificate is refused, and the PC's other address may work.
+        let other = MoonlightTransport(endpoints: MoonlightEndpoints(http: base, https: URL(string: "https://127.0.0.1:\(otherPort)")!),
+                                       uniqueID: "0123456789ABCDEF", deviceName: "Orbit Test", serverCertificate: serverCertificate, identity: nil)
+        do {
+            _ = try await MoonlightClient.serverInfo(other, secure: true)
+            preconditionFailure("another device's certificate must be refused")
+        } catch {
+            precondition(MoonlightHostCoordinator.mayAnswerElsewhere(error) && error.localizedDescription == MoonlightTransport.refusedServerMessage,
+                         "a refused server certificate moves on to the other address: \(error)")
+        }
+
         await checkSecondaryAddress(port: port)
 
         print("PASS: Moonlight client certificate, 5-step Sunshine pairing, app list, box art, cancel, refused certificates, host records and the secondary address")
@@ -190,6 +201,26 @@ struct MoonlightClientTests {
         precondition(host.activeAddress == "127.0.0.1", "the secondary address goes first while the agent only answers there")
         host.configure(pcID: "secondary-test", address: "127.0.0.2", secondaryAddress: "", preferSecondary: true, httpPort: port, httpsPort: port)
         precondition(host.activeAddress == "127.0.0.2" && !host.isUsingSecondary, "without a secondary address only the LAN address is used")
+
+        // Away from home, the LAN address only answers through a Tailscale subnet router: the secondary address goes first.
+        let isDetour = MoonlightHostCoordinator.isDetour
+        defer { MoonlightHostCoordinator.isDetour = isDetour }
+        let away = MoonlightHostCoordinator()
+        away.configure(pcID: "leaving", address: "127.0.0.1", secondaryAddress: "localhost", httpPort: port, httpsPort: port)
+        await away.refresh()
+        precondition(away.reachable && !away.isUsingSecondary, "at home the LAN address goes first")
+        MoonlightHostCoordinator.isDetour = { address, secondary in address == "127.0.0.1" && !secondary.isEmpty }
+        await away.refresh()
+        precondition(away.reachable && away.isUsingSecondary, "leaving with the screen open: the next request goes to the secondary address")
+        // Nothing answers on 127.0.0.2: the LAN address serves meanwhile, and the secondary one is not first again at once.
+        away.configure(pcID: "detour", address: "127.0.0.1", secondaryAddress: "127.0.0.2", httpPort: port, httpsPort: port)
+        precondition(away.isUsingSecondary, "a detour prefers the secondary address without the agent saying so")
+        await away.refresh()
+        precondition(away.reachable && away.activeAddress == "127.0.0.1", "the LAN address is the fallback: \(away.lastError ?? "-")")
+        away.configure(pcID: "detour", address: "127.0.0.1", secondaryAddress: "127.0.0.2", httpPort: port, httpsPort: port)
+        precondition(!away.isUsingSecondary && !away.detachedCopy().isUsingSecondary, "an address that just failed is not first again")
+        away.configure(pcID: "detour", address: "127.0.0.1", secondaryAddress: "127.0.0.2", preferSecondary: true, httpPort: port, httpsPort: port)
+        precondition(away.isUsingSecondary && away.detachedCopy().isUsingSecondary, "unless the agent answers there")
 
         precondition(MoonlightHostCoordinator.cleanedSecondary("127.0.0.2", primary: "127.0.0.2").isEmpty, "the LAN address is no secondary address")
         for bad in ["https://100.64.0.1", "100.64.0.1:47989", "100.64.0.1/x", "fe80::1"] {

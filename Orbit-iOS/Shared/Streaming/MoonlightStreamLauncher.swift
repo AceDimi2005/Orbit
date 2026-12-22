@@ -127,7 +127,8 @@ extension MoonlightHostCoordinator {
         return MoonlightConnectionParameters(
             address: hostAddress, appVersion: info.appVersion, gfeVersion: info.gfeVersion, rtspSessionURL: result.rtspSessionURL,
             serverCodecModeSupport: Int32(truncatingIfNeeded: info.serverCodecModeSupport),
-            remoteInputKey: key, remoteInputKeyID: keyID, appName: app.title, hostName: hostDisplayName, streamSize: streamSize
+            remoteInputKey: key, remoteInputKeyID: keyID, appName: app.title, hostName: hostDisplayName, streamSize: streamSize,
+            narrowPath: OrbitNetworkPath(to: hostAddress)?.needsSmallPackets ?? false
         )
     }
 }

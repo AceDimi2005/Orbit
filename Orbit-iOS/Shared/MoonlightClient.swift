@@ -713,6 +713,8 @@ final class MoonlightTransport: NSObject, URLSessionDelegate, URLSessionTaskDele
     private let identity: SecIdentity?
     private let lock = NSLock()
     private var pinnedServerCertificate: Data?
+    private var refusedServer = false
+    static let refusedServerMessage = "The Sunshine certificate doesn't match this PC's. If you reinstalled Sunshine, pair again."
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -745,7 +747,14 @@ final class MoonlightTransport: NSObject, URLSessionDelegate, URLSessionTaskDele
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        let (data, response) = try await session.data(for: request)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: request) } catch {
+            // Another device answered: refusing its certificate only shows up as a cancelled request.
+            if !Task.isCancelled, lock.withLock({ refusedServer }) {
+                throw URLError(.serverCertificateUntrusted, userInfo: [NSLocalizedDescriptionKey: Self.refusedServerMessage])
+            }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else { throw MoonlightError(message: "Sunshine did not answer.") }
         guard http.statusCode == 200 else {
             if http.statusCode == 401 { throw MoonlightError.untrustedClient }
@@ -776,6 +785,7 @@ final class MoonlightTransport: NSObject, URLSessionDelegate, URLSessionTaskDele
             guard let trust = challenge.protectionSpace.serverTrust,
                   let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first,
                   let pinned = serverCertificate, SecCertificateCopyData(leaf) as Data == pinned else {
+                lock.withLock { refusedServer = true }
                 completionHandler(.cancelAuthenticationChallenge, nil); return
             }
             // Sunshine's certificate is self-signed; identity is the exact certificate obtained during pairing.
@@ -907,12 +917,19 @@ final class MoonlightHostCoordinator: ObservableObject {
     /// The PC's LAN address, which its pairing is saved under.
     private(set) var address = ""
     /// The PC's optional second address (its Tailscale IPv4 or MagicDNS name), tried when `address` does not
-    /// answer. Pairings are never stored under it, so switching paths needs no new pairing.
+    /// answer, and first when that is only reached by a detour (`prefersSecondary`). Pairings are never stored under
+    /// it, so switching paths needs no new pairing.
     private(set) var secondaryAddress = ""
     private var pcID = ""
     private var httpPort = 47989
     private var httpsPort = 47984
     private var generation = 0
+    /// The secondary address did not answer while the LAN address did: not first again before this.
+    private var secondaryRetry: Date = .distantPast
+    /// Whether an address is only reached by a detour, with the PC's secondary one; the tests answer for themselves.
+    static var isDetour: (_ address: String, _ secondary: String) -> Bool = {
+        OrbitNetworkPath.isDetour(OrbitNetworkPath(to: $0), primary: $0, secondary: $1)
+    }
     private var pairingTask: Task<Void, Never>?
     private var artworkTasks: Set<Int> = []
     /// The paired client identity, read from the Keychain once per pairing instead of before every request.
@@ -947,7 +964,8 @@ final class MoonlightHostCoordinator: ObservableObject {
     }
 
     /// `address` is the PC's LAN address (its pairing is saved under it). `secondaryAddress`, when set, is tried
-    /// whenever `address` does not answer; `preferSecondary` (the Orbit agent is only reachable there) tries it first.
+    /// whenever `address` does not answer; `preferSecondary` (the Orbit agent is only reachable there) or a detour to
+    /// `address` tries it first.
     func configure(pcID: String, address: String, secondaryAddress: String = "", preferSecondary: Bool = false,
                    httpPort: Int = 47989, httpsPort: Int = 47984) {
         let cleanAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -966,6 +984,7 @@ final class MoonlightHostCoordinator: ObservableObject {
         self.httpPort = httpPort
         self.httpsPort = httpsPort
         activeAddress = cleanAddress
+        secondaryRetry = .distantPast
         preferAddress(secondary: preferSecondary)
         cachedIdentity = nil
         info = nil; apps = []; artwork = [:]; lastError = nil; reachable = false; lastRefreshed = nil
@@ -978,10 +997,17 @@ final class MoonlightHostCoordinator: ObservableObject {
         apps = record?.apps ?? []
     }
 
-    /// The address to try first next time: the secondary address while the agent is only reachable there, else the LAN address.
+    /// The address to try first next time: the secondary address while the agent is only reachable there or the LAN
+    /// address takes a detour, else the LAN address.
     private func preferAddress(secondary: Bool) {
-        let wanted = secondary && !secondaryAddress.isEmpty ? secondaryAddress : address
+        let wanted = !secondaryAddress.isEmpty && (secondary || prefersSecondary) ? secondaryAddress : address
         if activeAddress != wanted { activeAddress = wanted }
+    }
+
+    /// Away from home, a Tailscale subnet router there can still pass requests on to the LAN address. Tailscale's own
+    /// address goes straight to the PC. Asked here too, because Sunshine may run on a PC whose agent doesn't.
+    private var prefersSecondary: Bool {
+        !secondaryAddress.isEmpty && Date() >= secondaryRetry && Self.isDetour(address, secondaryAddress)
     }
 
     /// A secondary host as the API clients accept it (letters, digits, dots, hyphens), different from `primary`; else "".
@@ -1002,6 +1028,8 @@ final class MoonlightHostCoordinator: ObservableObject {
         let copy = MoonlightHostCoordinator()
         copy.configure(pcID: pcID, address: address, secondaryAddress: secondaryAddress, preferSecondary: isUsingSecondary,
                        httpPort: httpPort, httpsPort: httpsPort)
+        copy.secondaryRetry = secondaryRetry
+        copy.activeAddress = activeAddress
         copy.info = info
         copy.apps = apps
         copy.reachable = reachable
@@ -1034,14 +1062,15 @@ final class MoonlightHostCoordinator: ObservableObject {
 
     /// The addresses to ask, the one that answered last (or the preferred one) first.
     private var candidateAddresses: [String] {
-        var list = activeAddress.isEmpty ? [] : [activeAddress]
+        let first = prefersSecondary ? secondaryAddress : activeAddress
+        var list = first.isEmpty ? [] : [first]
         for other in [address, secondaryAddress] where !other.isEmpty && !list.contains(other) { list.append(other) }
         return list
     }
 
     /// Server info from the first of the PC's addresses that answers; that address becomes `activeAddress`.
-    /// An address that does not answer at all hands over to the next one; an answer from Sunshine (an error,
-    /// a refused certificate) is final, since both addresses reach the same Sunshine.
+    /// An address where this PC does not answer hands over to the next one; an answer from Sunshine (an error,
+    /// this device's certificate refused) is final, since both addresses reach the same Sunshine.
     private func answeringHost(identity: MoonlightClientIdentity?, secure: Bool, version: Int,
                                uniqueID: String = MoonlightHostStore.uniqueID()) async throws
         -> (transport: MoonlightTransport, info: MoonlightServerInfo, address: String) {
@@ -1052,7 +1081,10 @@ final class MoonlightHostCoordinator: ObservableObject {
                 let transport = try makeTransport(identity: identity, uniqueID: uniqueID, host: candidate)
                 // With another address left to try (the PC's Tailscale one), a silent LAN address is given up sooner.
                 let info = try await MoonlightClient.serverInfo(transport, secure: secure, timeout: index + 1 < candidates.count ? 3.5 : 8)
-                if version == generation, activeAddress != candidate { activeAddress = candidate }
+                if version == generation {
+                    if activeAddress != candidate { activeAddress = candidate }
+                    if index > 0, candidate == address { secondaryRetry = Date().addingTimeInterval(OrbitAddressRoute.secondaryRetryInterval) }
+                }
                 return (transport, info, candidate)
             } catch {
                 guard Self.mayAnswerElsewhere(error) else { throw error }
@@ -1062,7 +1094,7 @@ final class MoonlightHostCoordinator: ObservableObject {
         throw firstError ?? MoonlightError(message: "Sunshine did not answer.")
     }
 
-    /// The request reached nobody (timeout, refused, unreachable, TLS failure): another address may work.
+    /// The request did not reach the PC (timeout, refused, unreachable, TLS failure, another device): another address may work.
     nonisolated static func mayAnswerElsewhere(_ error: Error) -> Bool {
         guard let urlError = error as? URLError else { return false }
         return urlError.code != .cancelled

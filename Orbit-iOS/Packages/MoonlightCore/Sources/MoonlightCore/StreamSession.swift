@@ -23,9 +23,12 @@ public struct MoonlightConnectionParameters: Equatable, Sendable {
     /// The `mode=` size the launch request asked the host for. The session's video configuration uses the
     /// same frame, so the two can never disagree.
     public var streamSize: MoonlightStreamSize
+    /// The way to `address` is a VPN tunnel or takes smaller packets than a home network, whatever the address looks like.
+    public var narrowPath: Bool
 
     public init(address: String, appVersion: String, gfeVersion: String = "", rtspSessionURL: String? = nil, serverCodecModeSupport: Int32,
-                remoteInputKey: Data, remoteInputKeyID: UInt32, appName: String, hostName: String, streamSize: MoonlightStreamSize) {
+                remoteInputKey: Data, remoteInputKeyID: UInt32, appName: String, hostName: String, streamSize: MoonlightStreamSize,
+                narrowPath: Bool = false) {
         self.address = address
         self.appVersion = appVersion
         self.gfeVersion = gfeVersion
@@ -36,6 +39,7 @@ public struct MoonlightConnectionParameters: Equatable, Sendable {
         self.appName = appName
         self.hostName = hostName
         self.streamSize = streamSize
+        self.narrowPath = narrowPath
     }
 }
 
@@ -159,7 +163,7 @@ public final class MoonlightStreamSession: ObservableObject {
         box.streamConfig.height = Int32(size.height)
         box.streamConfig.fps = Int32(settings.frameRate)
         box.streamConfig.bitrate = Int32(bitrateKbps)
-        let packetSize = settings.packetSize(for: parameters.address)
+        let packetSize = settings.packetSize(for: parameters.address, narrowPath: parameters.narrowPath)
         box.streamConfig.packetSize = packetSize.bytes
         switch packetSize {
         case .auto: box.streamConfig.streamingRemotely = STREAM_CFG_AUTO
@@ -326,7 +330,8 @@ public final class MoonlightStreamSession: ObservableObject {
     }
 
     func handleTermination(core ending: MoonlightSessionCore, code: Int32) {
-        let message = Self.terminationMessage(code)
+        let remote = parameters.map { settings.isRemote(address: $0.address, narrowPath: $0.narrowPath) } ?? false
+        let message = Self.terminationMessage(code, remote: remote)
         finishTeardown(core: ending, message: message, failed: code != 0 && phase != .streaming)
     }
 
@@ -367,10 +372,11 @@ public final class MoonlightStreamSession: ObservableObject {
         keepAwake = enabled ? MoonlightKeepAwake(reason: reason) : nil
     }
 
-    static func terminationMessage(_ code: Int32) -> String? {
+    static func terminationMessage(_ code: Int32, remote: Bool = false) -> String? {
         switch code {
         case 0: return nil
         case -100: return "No video arrived from the PC. Make sure UDP ports 47998–48000 reach it (firewall, router)."
+        case -101 where remote: return "Too much of the video got lost on the way. Reconnect, or lower the bitrate."
         case -101: return "Video arrived but no frame could be decoded. Try H.264 or a lower resolution."
         case -102: return "The PC ended the session before it started."
         case -103: return "The PC is showing protected content that cannot be streamed."

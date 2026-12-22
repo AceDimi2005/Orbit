@@ -139,35 +139,41 @@ enum OrbitPCSyncTests {
         // 8. Address route: the LAN address first, the secondary address while it does not answer, back to the LAN as soon as it does.
         let t0 = Date(timeIntervalSince1970: 10_000)
         var route = OrbitAddressRoute(primary: "192.168.1.80", secondary: " 100.101.102.103 ")
-        check(route.current == "192.168.1.80" && route.alternate == "100.101.102.103" && !route.usesSecondary, "starts on the LAN address")
-        check(!route.shouldRetryPrimary(now: t0), "nothing to retry while on the LAN address")
-        check(route.answered("100.101.102.103", now: t0) && route.current == "100.101.102.103" && route.alternate == "192.168.1.80", "fails over")
+        check(route.current == "192.168.1.80" && route.first == route.current && route.second == "100.101.102.103" && !route.usesSecondary,
+              "starts on the LAN address")
+        check(route.addressToRetry(now: t0) == nil, "nothing to retry while on the LAN address")
+        check(route.answered("100.101.102.103", now: t0) && route.current == "100.101.102.103" && route.first == route.current
+              && route.second == "192.168.1.80", "fails over")
         check(!route.answered("100.101.102.103", now: t0), "answering on the same path changes nothing")
-        check(!route.shouldRetryPrimary(now: t0.addingTimeInterval(10)), "the LAN address is not retried right after failing")
-        check(route.shouldRetryPrimary(now: t0.addingTimeInterval(31)), "the LAN address is retried after 30 s")
-        check(!route.shouldRetryPrimary(now: t0.addingTimeInterval(32)), "and then not again for 30 s")
+        check(route.addressToRetry(now: t0.addingTimeInterval(10)) == nil, "the LAN address is not retried right after failing")
+        check(route.addressToRetry(now: t0.addingTimeInterval(31)) == "192.168.1.80", "the LAN address is retried after 30 s")
+        check(route.addressToRetry(now: t0.addingTimeInterval(32)) == nil, "and then not again for 30 s")
         route.networkChanged()
-        check(route.shouldRetryPrimary(now: t0.addingTimeInterval(33)), "a network change retries the LAN address at once")
+        check(route.first == "100.101.102.103" && route.addressToRetry(now: t0.addingTimeInterval(33)) == "192.168.1.80", "a network change retries the LAN address at once")
         check(route.answered("192.168.1.80") && route.current == "192.168.1.80", "back on the LAN address")
         check(!route.answered("10.9.9.9") && route.current == "192.168.1.80", "an unknown host is ignored")
         route.answered("100.101.102.103", now: t0)
         route.update(primary: "192.168.1.80 ", secondary: "100.101.102.103")
         check(route.usesSecondary, "unchanged addresses keep the path in use")
         route.update(primary: "192.168.1.80", secondary: "gaming-pc.tail1234.ts.net")
-        check(!route.usesSecondary && route.alternate == "gaming-pc.tail1234.ts.net", "a new secondary address starts on the LAN address")
+        check(!route.usesSecondary && route.second == "gaming-pc.tail1234.ts.net", "a new secondary address starts on the LAN address")
         check(!OrbitAddressRoute(primary: "PC.local", secondary: "pc.LOCAL").hasSecondary, "the same host is no secondary address")
         check(OrbitAddressRoute(primary: "10.0.0.2", usesSecondary: true).current == "10.0.0.2", "no secondary address, no secondary path")
         check(OrbitAddressRoute(primary: "10.0.0.2", secondary: "100.64.1.2", usesSecondary: true).current == "100.64.1.2", "a saved secondary path is restored")
         for bad in ["https://100.64.1.2", "100.64.1.2:8766", "100.64.1.2/api", "pc name", "fe80::1", ""] {
             check(OrbitAddressRoute.cleanedSecondary(bad, primary: "10.0.0.2").isEmpty, "\(bad) is not a bare host")
         }
-        check(OrbitAddressRoute(primary: "10.0.0.2", secondary: "100.64.1.2").currentTimeout < 5
-              && OrbitAddressRoute(primary: "10.0.0.2", secondary: "100.64.1.2", usesSecondary: true).currentTimeout >= 6,
+        let twoAddresses = OrbitAddressRoute(primary: "10.0.0.2", secondary: "100.64.1.2")
+        check(twoAddresses.timeout(for: "10.0.0.2") < 5 && twoAddresses.timeout(for: "100.64.1.2") >= 6,
               "the LAN address is given up sooner than the remote one")
+        check(OrbitAddressRoute(primary: "10.0.0.2").second == nil, "one address: nothing else to try")
+
+        checkNetworkPaths()
+        checkDetour()
 
         // 9. The Tailscale address the PC reports becomes its secondary address by itself.
         typealias Tailscale = OrbitTailscaleAddress
-        for (host, expected) in [("100.64.0.1", true), ("100.127.255.254", true), ("100.63.0.1", false), ("100.128.0.1", false),
+        for (host, expected) in [("fd7a:115c:a1e0::12", true), ("fd7a:115c:a1e1::12", false), ("100.64.0.1", true), ("100.127.255.254", true), ("100.63.0.1", false), ("100.128.0.1", false),
                                  ("192.168.1.2", false), ("100.101.102", false), ("100.101.102.300", false), ("pc.tail1.ts.net", false), ("", false)] {
             check(Tailscale.isTailscale(host) == expected, "\(host) in the Tailscale range: \(expected)")
         }
@@ -194,6 +200,9 @@ enum OrbitPCSyncTests {
               && OrbitAddressRoute.mayAnswerElsewhere(URLError(.secureConnectionFailed)), "no answer: try the other address")
         check(!OrbitAddressRoute.mayAnswerElsewhere(URLError(.cancelled)) && !OrbitAddressRoute.mayAnswerElsewhere(CancellationError()),
               "cancellations stay put")
+        struct RequestError: OrbitRequestError { var statusCode: Int? }
+        check(OrbitAddressRoute.mayAnswerElsewhere(RequestError(statusCode: nil)), "another device's certificate: try the other address")
+        check(!OrbitAddressRoute.mayAnswerElsewhere(RequestError(statusCode: 401)), "a reply from the PC is final")
 
         // 7. Tokens live in iCloud Keychain, not in the key-value items (security review, Dec 2026).
         let vault = MemoryVault()
@@ -264,5 +273,87 @@ enum OrbitPCSyncTests {
         defaults.removePersistentDomain(forName: "orbit-pc-sync-tests")
 
         print("PASS: iCloud PC sync merge, .local → IPv4 normalisation, legacy payloads, fingerprint matching, token fill-in, no-op republish, removals, secondary addresses and the LAN/secondary route; tokens in iCloud Keychain")
+    }
+
+    private static let wifi = OrbitNetworkPath.Interface(name: "en0", addresses: ["192.168.1.40", "fe80::1%en0"], mtu: 1500)
+    private static let tailscale = OrbitNetworkPath.Interface(name: "utun4", addresses: ["100.89.236.7", "fd7a:115c:a1e0::e632:ec07"], isPointToPoint: true, mtu: 1280)
+
+    /// How this device reaches an address, from the local address the system picks and the interface that has it.
+    static func checkNetworkPaths() {
+        let cellular = OrbitNetworkPath.Interface(name: "pdp_ip0", addresses: ["100.72.14.3"], isPointToPoint: true, mtu: 1500)
+        let wireGuard = OrbitNetworkPath.Interface(name: "utun5", addresses: ["10.8.0.2"], isPointToPoint: true)
+        let pppoe = OrbitNetworkPath.Interface(name: "en7", addresses: ["10.0.0.9"], mtu: 1400)
+        let unknownMTU = OrbitNetworkPath.Interface(name: "en8", addresses: ["10.0.0.10"])
+        let all = [wifi, tailscale, cellular, wireGuard, pppoe, unknownMTU]
+        for (local, name, tunnel, viaTailscale, small) in [
+            ("192.168.1.40", "en0", false, false, false), ("100.89.236.7", "utun4", true, true, true),
+            ("fd7a:115c:a1e0::e632:ec07", "utun4", true, true, true),
+            // A carrier's own 100.64.0.0/10 address is not Tailscale's.
+            ("100.72.14.3", "pdp_ip0", true, false, true),
+            ("10.8.0.2", "utun5", true, false, true), ("10.0.0.9", "en7", false, false, true), ("10.0.0.10", "en8", false, false, false),
+        ] {
+            let path = OrbitNetworkPath(localAddress: local, among: all)
+            check(path?.interface.name == name && path?.isTunnel == tunnel && path?.isTailscale == viaTailscale && path?.needsSmallPackets == small,
+                  "\(local): \(String(describing: path))")
+        }
+        check(OrbitNetworkPath(localAddress: "10.1.1.1", among: all) == nil, "no interface has the address: unknown")
+
+        // The real thing, without the network: loopback always has a route, and names are never looked up.
+        check(OrbitNetworkPath(to: "127.0.0.1")?.localAddress == "127.0.0.1" && OrbitNetworkPath(to: "::1")?.localAddress == "::1", "loopback")
+        check((OrbitNetworkPath(to: "127.0.0.1")?.interface.mtu ?? 0) > 1500 && OrbitNetworkPath(to: "127.0.0.1")?.needsSmallPackets == false, "loopback's MTU")
+        for name in ["localhost", "PC2.local", "gaming-pc.tail1234.ts.net", "", "192.168.1"] {
+            check(OrbitNetworkPath(to: name) == nil, "\(name) is not a numeric address")
+        }
+    }
+
+    /// Away from home the LAN address may still answer, passed on by a Tailscale subnet router there.
+    static func checkDetour() {
+        let lan = "192.168.1.196", secondary = "100.123.3.26", t0 = Date(timeIntervalSince1970: 20_000)
+        let atHome = OrbitNetworkPath(localAddress: "192.168.1.40", among: [wifi, tailscale])
+        let away = OrbitNetworkPath(localAddress: "100.89.236.7", among: [wifi, tailscale])
+        check(OrbitNetworkPath.isDetour(away, primary: lan, secondary: "pc.tail1234.ts.net"), "a MagicDNS name goes straight too")
+        check(!OrbitNetworkPath.isDetour(atHome, primary: lan, secondary: secondary) && !OrbitNetworkPath.isDetour(nil, primary: lan, secondary: secondary),
+              "Wi-Fi, or an unknown way, is no detour")
+        check(!OrbitNetworkPath.isDetour(away, primary: lan, secondary: "10.8.0.2"), "another VPN's address may not answer over Tailscale")
+        check(!OrbitNetworkPath.isDetour(away, primary: "100.123.3.26", secondary: "pc.tail1234.ts.net"), "the PC's own Tailscale address is no detour")
+
+        // At home: as ever.
+        var route = OrbitAddressRoute(primary: lan, secondary: secondary)
+        route.follow(atHome)
+        check(route.first == lan && route.preferred == lan && route.addressToRetry(now: t0) == nil, "at home the LAN address goes first")
+
+        // Leaving: the secondary address first; other requests stay where the PC answered until it does.
+        route.follow(away)
+        check(route.isDetour && route.first == secondary && route.second == lan && route.current == lan, "away the secondary address goes first")
+        check(route.timeout(for: lan) >= 6, "the detour gets as long as the secondary address")
+        check(route.addressToRetry(now: t0) == nil, "no second request to the address the next poll asks anyway")
+        check(route.answered(secondary, now: t0) && route.current == secondary, "and stays in use")
+        for seconds in stride(from: 0.0, through: 300, by: 2) {
+            route.follow(away)
+            check(route.first == secondary && route.addressToRetry(now: t0.addingTimeInterval(seconds)) == nil, "nothing pulls it back to the detour")
+        }
+
+        // Home again: the LAN address is tried at once, in the background.
+        route.follow(atHome)
+        check(route.first == secondary && route.addressToRetry(now: t0) == lan && route.answered(lan, now: t0) && route.first == lan, "back home")
+
+        // The secondary address does not answer: the detour serves, and the secondary address gets a try a minute.
+        route.follow(away)
+        check(!route.answered(lan, now: t0) && route.current == lan && route.first == lan && route.second == secondary, "the LAN address answered instead")
+        route.follow(away)
+        check(route.first == lan && route.addressToRetry(now: t0.addingTimeInterval(59)) == nil, "not again on every poll")
+        check(route.addressToRetry(now: t0.addingTimeInterval(61)) == secondary && route.first == lan, "after a minute, in the background")
+        check(route.addressToRetry(now: t0.addingTimeInterval(63)) == nil, "once a minute")
+        route.networkChanged()
+        check(route.first == secondary, "a network change gives it another chance at once")
+        check(route.answered(secondary, now: t0) && route.current == secondary, "answered")
+
+        // Opened away from home with the path of last time.
+        var restored = OrbitAddressRoute(primary: lan, secondary: secondary, usesSecondary: true)
+        restored.follow(away)
+        check(restored.first == secondary && restored.addressToRetry(now: t0) == nil, "a restored secondary path stays")
+        var single = OrbitAddressRoute(primary: lan)
+        single.follow(away)
+        check(!single.isDetour && single.first == lan && single.second == nil, "without a secondary address nothing changes")
     }
 }

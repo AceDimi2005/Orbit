@@ -239,7 +239,7 @@ struct OrbitPCLink: Sendable {
     static func make(_ profile: SavedPC) -> OrbitPCLink? {
         let token = PCProfileStore.token(profile.id)
         guard !token.isEmpty,
-              let client = try? OrbitAPIClient(host: profile.address, port: profile.securePort, token: token, fingerprint: profile.certificateFingerprint) else { return nil }
+              let client = try? OrbitAPIClient(host: OrbitViewModel.lastHost(for: profile), port: profile.securePort, token: token, fingerprint: profile.certificateFingerprint) else { return nil }
         return OrbitPCLink(id: profile.id, name: profile.name, client: client)
     }
 
@@ -481,7 +481,7 @@ enum OrbitPushUnregisterQueue {
             }
             // A saved PC may have a new address or token since; a removed one only has what was kept.
             let liveToken = profile.map { PCProfileStore.token($0.id) } ?? ""
-            guard let client = try? OrbitAPIClient(host: profile?.address ?? entry.host, port: profile?.securePort ?? entry.port,
+            guard let client = try? OrbitAPIClient(host: profile.map(OrbitViewModel.lastHost) ?? entry.host, port: profile?.securePort ?? entry.port,
                                                    token: liveToken.isEmpty ? entry.token : liveToken,
                                                    fingerprint: profile?.certificateFingerprint ?? entry.fingerprint) else {
                 finished.append(entry); continue

@@ -229,7 +229,7 @@ struct TVPCDetailPage: View {
                         Task { await vm.wakePC(); router.show(vm.statusBanner) }
                     }
                     NavigationLink(value: TVSettingsRoute.secondaryIP(pc.id)) {
-                        TVSettingsRow(title: "Secondary IP", subtitle: "A Tailscale or other remote address, used when the main one doesn't answer.")
+                        TVSettingsRow(title: "Secondary IP", subtitle: "A Tailscale or other remote address, used away from home or when the main one doesn't answer.")
                     }
                 } header: {
                     Text(isCurrent ? (vm.metrics.isOnline ? "Online" : "Offline") : "Saved PC")
@@ -428,7 +428,7 @@ struct TVSecondaryIPEditor: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.system(.headline, design: .monospaced))
-            Text("Your PC's Tailscale or other remote address. Orbit uses it when the main address doesn't answer, for everything including streaming, and fills in the Tailscale address by itself when the PC has one. Wake-on-LAN always uses the local network.")
+            Text("Your PC's Tailscale or other remote address. Orbit uses it away from home or when the main address doesn't answer, for everything including streaming, and fills in the Tailscale address by itself when the PC has one. Wake-on-LAN always uses the local network.")
                 .font(.callout)
                 .foregroundStyle(palette.text2)
                 .fixedSize(horizontal: false, vertical: true)

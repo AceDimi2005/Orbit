@@ -7,6 +7,8 @@ import Security
 import SwiftUI
 import UIKit
 
+extension OrbitError: OrbitRequestError {}
+
 struct OrbitError: LocalizedError {
     let message: String
     /// HTTP status from the PC when the error is a reply (409 = name taken, 401 = token rejected…).
@@ -337,13 +339,13 @@ final class OrbitTVViewModel: ObservableObject {
     @Published var isPairingInProgress: Bool = false
     @Published var pairingErrorMessage: String?
 
-    // Secondary IP (for example Tailscale): requests go there while the PC's LAN address does not answer.
+    // Secondary IP (for example Tailscale): requests go there while the PC's LAN address does not answer, or only by a detour.
     @Published private(set) var usingSecondaryAddress: Bool = false
     /// Tailscale addresses the agent reported for the current PC; the first becomes its Secondary IP by itself.
     @Published private(set) var reportedTailscaleAddresses: [String] = []
     private var addressRoute = OrbitAddressRoute()
     private var addressRoutePCID = ""
-    private var lanProbeRunning = false
+    private var addressProbeRunning = false
     private let pathMonitor = NWPathMonitor()
 
     private var activeHandshake: OrbitPairingHandshake?
@@ -532,27 +534,30 @@ final class OrbitTVViewModel: ObservableObject {
         if addressRoutePCID != (pc?.id ?? "") || addressRoute.primary != primary || addressRoute.secondary != secondary {
             if addressRoutePCID != (pc?.id ?? "") { reportedTailscaleAddresses = [] }
             addressRoutePCID = pc?.id ?? ""
-            lanProbeRunning = false
+            addressProbeRunning = false
             let lastSecondary = UserDefaults.standard.string(forKey: Self.secondaryPathKey(addressRoutePCID)) ?? ""
             addressRoute = OrbitAddressRoute(primary: primary, secondary: secondary, usesSecondary: !secondary.isEmpty && lastSecondary == secondary)
         }
+        if addressRoute.hasSecondary { addressRoute.follow(OrbitNetworkPath(to: primary)) }
         if usingSecondaryAddress != addressRoute.usesSecondary { usingSecondaryAddress = addressRoute.usesSecondary }
     }
 
     /// `/api/status` over the route in use: an address that does not answer hands over to the other one, which is
-    /// then kept; while on the secondary address the LAN address is retried in the background (every 30 s and after network
-    /// changes) and wins as soon as it answers.
+    /// then kept; meanwhile the preferred one (the LAN address, see `OrbitAddressRoute`) is retried in the background and
+    /// wins as soon as it answers.
     private func fetchStatus(for pc: TVSavedPC) async throws -> TVPCMetrics {
         syncAddressRoute()
-        guard addressRoute.hasSecondary, addressRoutePCID == pc.id else { return try await client(for: pc).get("/api/status") }
-        retryLANAddressIfDue(for: pc)
-        let current = addressRoute.current
+        guard addressRoutePCID == pc.id else { return try await client(for: pc).get("/api/status") }
+        retryPreferredAddressIfDue(for: pc)
+        guard let second = addressRoute.second else { return try await client(for: pc).get("/api/status") }
+        let first = addressRoute.first, current = addressRoute.current
         do {
-            return try await status(of: pc, at: current, timeout: addressRoute.currentTimeout)
+            let fetched = try await status(of: pc, at: first, timeout: addressRoute.timeout(for: first))
+            if first != current { useAddress(first, for: pc.id) }
+            return fetched
         } catch where OrbitAddressRoute.mayAnswerElsewhere(error) {
-            guard let other = addressRoute.alternate, other != current,
-                  let fetched = try? await status(of: pc, at: other, timeout: 6) else { throw error }
-            useAddress(other, for: pc.id)
+            guard let fetched = try? await status(of: pc, at: second, timeout: 6) else { throw error }
+            useAddress(second, for: pc.id)
             return fetched
         }
     }
@@ -562,15 +567,15 @@ final class OrbitTVViewModel: ObservableObject {
         return try JSONDecoder().decode(TVPCMetrics.self, from: await api.data("/api/status", timeout: timeout))
     }
 
-    private func retryLANAddressIfDue(for pc: TVSavedPC) {
-        guard !lanProbeRunning, addressRoute.shouldRetryPrimary() else { return }
-        lanProbeRunning = true
-        let lan = addressRoute.primary
+    private func retryPreferredAddressIfDue(for pc: TVSavedPC) {
+        guard !addressProbeRunning, let preferred = addressRoute.addressToRetry() else { return }
+        addressProbeRunning = true
+        let timeout = addressRoute.timeout(for: preferred)
         Task { [weak self] in
-            let answered = (try? await self?.status(of: pc, at: lan, timeout: 3)) != nil
+            let answered = (try? await self?.status(of: pc, at: preferred, timeout: timeout)) != nil
             guard let self, self.addressRoutePCID == pc.id else { return }
-            self.lanProbeRunning = false
-            if answered, self.addressRoute.usesSecondary, self.addressRoute.primary == lan { self.useAddress(lan, for: pc.id) }
+            self.addressProbeRunning = false
+            if answered, self.addressRoute.preferred == preferred { self.useAddress(preferred, for: pc.id) }
         }
     }
 

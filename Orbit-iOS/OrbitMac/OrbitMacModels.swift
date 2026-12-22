@@ -3,6 +3,8 @@ import SwiftUI
 
 // MARK: - Errors
 
+extension OrbitError: OrbitRequestError {}
+
 struct OrbitError: LocalizedError {
     let message: String
     /// HTTP status from the PC when the error is a reply (409 = name taken, 401 = token rejected…).

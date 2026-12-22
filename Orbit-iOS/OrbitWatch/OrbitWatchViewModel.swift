@@ -415,8 +415,11 @@ final class OrbitWatchViewModel: NSObject, ObservableObject {
                     saveSnapshotForComplications()
                     return
                 }
-                // Nothing answered on this address: the next poll tries the PC's other one (LAN ↔ secondary).
-                if requestedTarget == target, canUseSecondaryAddress, (error as? URLError).map({ $0.code != .cancelled }) == true {
+                // The PC didn't answer on this address (nothing did, or another device): the next poll tries its other
+                // one (LAN ↔ secondary).
+                var refused = false
+                if case OrbitWatchHTTPError.certificateRejected = error { refused = true }
+                if requestedTarget == target, canUseSecondaryAddress, refused || (error as? URLError).map({ $0.code != .cancelled }) == true {
                     directUsesSecondary.toggle()
                 }
             }

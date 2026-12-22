@@ -29,11 +29,12 @@ struct OrbitWidgetConnection: Codable, Identifiable, Hashable {
         return bare && secondary.caseInsensitiveCompare(host) != .orderedSame ? [host, secondary] : [host]
     }
 
-    /// Whether a request that failed with `error` may work on the next host: nothing answered (timeout,
+    /// Whether a request that failed with `error` may work on the next host: the PC didn't answer (timeout,
     /// refused, unreachable, TLS failure), as opposed to a reply from the PC or a cancellation.
     static func reachedNobody(_ error: Error) -> Bool {
         guard let urlError = error as? URLError else { return false }
-        return urlError.code != .cancelled
+        // The certificate pin refuses another device by cancelling the request, not the task.
+        return urlError.code != .cancelled || !Task.isCancelled
     }
 }
 

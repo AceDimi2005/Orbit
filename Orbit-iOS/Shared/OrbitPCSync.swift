@@ -375,12 +375,16 @@ enum OrbitWakeTargets {
 /// A Secondary IP the user entered is never replaced, with one exception: a Tailscale IPv4 the PC no longer has
 /// follows the PC to its new one. Clearing the field on a device is remembered there (`setDeclined`).
 enum OrbitTailscaleAddress {
-    /// 100.64.0.0/10, the range Tailscale gives its devices.
+    /// 100.64.0.0/10 and fd7a:115c:a1e0::/48, the ranges Tailscale gives its devices.
     static func isTailscale(_ host: String) -> Bool {
+        if host.lowercased().hasPrefix("fd7a:115c:a1e0:") { return true }
         let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
         guard parts.count == 4, let first = parts[0], let second = parts[1], parts[2] != nil, parts[3] != nil else { return false }
         return first == 100 && (64...127).contains(second)
     }
+
+    /// An address or a full MagicDNS name on Tailscale.
+    static func isOnTailscale(_ host: String) -> Bool { isTailscale(host) || host.lowercased().hasSuffix(".ts.net") }
 
     /// The Secondary IP to save for a PC that reported `reported`, or nil to leave the profile as it is.
     static func secondaryToSave(current: String?, primary: String, reported: [String], declined: Bool = false) -> String? {
@@ -402,13 +406,128 @@ enum OrbitTailscaleAddress {
     }
 }
 
+/// How this device reaches an address: the network interface its packets leave through. Asking sends nothing.
+struct OrbitNetworkPath: Equatable, Sendable {
+    /// A network interface of this device, as `getifaddrs` lists it.
+    struct Interface: Equatable, Sendable {
+        var name: String
+        var addresses: [String] = []
+        var isPointToPoint = false
+        /// The largest packet it carries, when the system says.
+        var mtu: Int?
+    }
+
+    let interface: Interface
+    /// This device's own address on `interface`.
+    let localAddress: String
+
+    /// Nil when the way isn't known: `address` is a name (looking it up could block), or there is no route to it.
+    init?(to address: String) {
+        guard let local = Self.localAddress(towards: address) else { return nil }
+        self.init(localAddress: local, among: Self.interfaces())
+    }
+
+    init?(localAddress: String, among interfaces: [Interface]) {
+        guard let owner = interfaces.first(where: { $0.addresses.contains(localAddress) }) else { return nil }
+        interface = owner
+        self.localAddress = localAddress
+    }
+
+    /// A VPN. Cellular is a point-to-point link too, and as little a home network as a VPN is.
+    var isTunnel: Bool {
+        interface.isPointToPoint || ["utun", "ipsec", "ppp", "tun", "tap"].contains { interface.name.hasPrefix($0) }
+    }
+
+    /// Through Tailscale. Mobile carriers give out addresses from the same range, so cellular doesn't count.
+    var isTailscale: Bool {
+        isTunnel && !interface.name.hasPrefix("pdp_ip") && OrbitTailscaleAddress.isTailscale(localAddress)
+    }
+
+    /// A stream's full-size video packets (1392 bytes plus their headers) would not fit through.
+    var needsSmallPackets: Bool { isTunnel || (interface.mtu ?? 1500) < 1450 }
+
+    /// Whether a PC's LAN address is only reached through Tailscale, passed on by another device at home (a subnet
+    /// router), while its `secondary` address goes straight to the PC.
+    static func isDetour(_ path: OrbitNetworkPath?, primary: String, secondary: String) -> Bool {
+        path?.isTailscale == true && OrbitTailscaleAddress.isOnTailscale(secondary) && !OrbitTailscaleAddress.isOnTailscale(primary)
+    }
+
+    /// The address this device would send from. Connecting a UDP socket only picks the route, and unlike an
+    /// unconnected one it needs no server entitlement in the Mac sandbox.
+    private static func localAddress(towards address: String) -> String? {
+        func ask<Address>(_ target: Address) -> String? {
+            var target = target, own = sockaddr_storage(), length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            return withUnsafePointer(to: &target) { target in
+                target.withMemoryRebound(to: sockaddr.self, capacity: 1) { target in
+                    let descriptor = socket(Int32(target.pointee.sa_family), SOCK_DGRAM, 0)
+                    guard descriptor >= 0 else { return nil }
+                    defer { close(descriptor) }
+                    guard connect(descriptor, target, socklen_t(target.pointee.sa_len)) == 0 else { return nil }
+                    return withUnsafeMutablePointer(to: &own) { own in
+                        own.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(descriptor, $0, &length) == 0 ? text(of: $0) : nil }
+                    }
+                }
+            }
+        }
+        var v4 = sockaddr_in(), v6 = sockaddr_in6()
+        if inet_pton(AF_INET, address, &v4.sin_addr) == 1 {
+            v4.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            v4.sin_family = sa_family_t(AF_INET)
+            v4.sin_port = UInt16(9).bigEndian
+            return ask(v4)
+        }
+        guard inet_pton(AF_INET6, address, &v6.sin6_addr) == 1 else { return nil }
+        v6.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        v6.sin6_family = sa_family_t(AF_INET6)
+        v6.sin6_port = UInt16(9).bigEndian
+        return ask(v6)
+    }
+
+    private static func interfaces() -> [Interface] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(first) }
+        var found: [String: Interface] = [:]
+        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let address = entry.pointee.ifa_addr else { continue }
+            let name = String(cString: entry.pointee.ifa_name)
+            var item = found[name] ?? Interface(name: name, isPointToPoint: entry.pointee.ifa_flags & UInt32(IFF_POINTOPOINT) != 0)
+            switch Int32(address.pointee.sa_family) {
+            case AF_LINK: item.mtu = entry.pointee.ifa_data.map { Int($0.assumingMemoryBound(to: if_data.self).pointee.ifi_mtu) }
+            case AF_INET, AF_INET6: if let text = text(of: address) { item.addresses.append(text) }
+            default: break
+            }
+            found[name] = item
+        }
+        return Array(found.values)
+    }
+
+    private static func text(of address: UnsafePointer<sockaddr>) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(address, socklen_t(address.pointee.sa_len), &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
+        return buffer.withUnsafeBufferPointer { $0.baseAddress.map { String(cString: $0) } }
+    }
+}
+
+/// `OrbitError` in each app: a `statusCode` means the PC itself answered.
+protocol OrbitRequestError: Error {
+    var statusCode: Int? { get }
+}
+
 /// Which of a PC's two addresses requests go to: its LAN address whenever that answers, else its
 /// optional secondary address (for example the PC's Tailscale IPv4 or MagicDNS name). While the
 /// secondary address is in use the LAN address is tried again every `primaryRetryInterval` seconds and after
-/// every network change, so streaming at home stays on the fast local path. Certificate pinning works
-/// the same on either address. Wake-on-LAN never uses this: magic packets only go to the local network.
+/// every network change, so streaming at home stays on the fast local path.
+///
+/// Away from home the LAN address can still answer, passed on by a Tailscale subnet router there. That detour
+/// (`follow`) turns the order around: the secondary address first, the LAN address while that doesn't answer.
+///
+/// Certificate pinning works the same on either address. Wake-on-LAN never uses this: magic packets only go to the
+/// local network.
 struct OrbitAddressRoute: Equatable, Sendable {
     static let primaryRetryInterval: TimeInterval = 30
+    /// The same for the secondary address on a detour.
+    static let secondaryRetryInterval: TimeInterval = 60
     /// How long the LAN address may take when there is another one to try. It answers within milliseconds at home;
     /// away from home, waiting any longer only delays the other address.
     static let primaryTimeout: TimeInterval = 3.5
@@ -416,7 +535,10 @@ struct OrbitAddressRoute: Equatable, Sendable {
     private(set) var primary: String
     private(set) var secondary: String
     private(set) var usesSecondary: Bool
-    private(set) var nextPrimaryRetry: Date = .distantPast
+    /// The LAN address is only reached through Tailscale (`OrbitNetworkPath.isDetour`).
+    private(set) var isDetour = false
+    /// When to try the preferred address again while the other one is in use.
+    private var nextRetry: Date = .distantPast
 
     init(primary: String = "", secondary: String = "", usesSecondary: Bool = false) {
         self.primary = primary.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -443,10 +565,16 @@ struct OrbitAddressRoute: Equatable, Sendable {
     var hasSecondary: Bool { !secondary.isEmpty }
     /// Where requests go now.
     var current: String { usesSecondary ? secondary : primary }
-    /// How long to wait for `current` before trying the other address.
-    var currentTimeout: TimeInterval { usesSecondary ? 6 : Self.primaryTimeout }
-    /// The other address, tried when `current` does not answer; nil without a secondary address.
-    var alternate: String? { hasSecondary ? (usesSecondary ? primary : secondary) : nil }
+    /// The address to use whenever it answers.
+    var preferred: String { isDetour ? secondary : primary }
+    /// Where the next status request goes first: `current`, or the secondary address when a detour just began or the
+    /// network changed on one. Other requests stay on `current`, which answered last.
+    var first: String { isDetour && nextRetry == .distantPast ? secondary : current }
+    /// The other address, tried when `first` does not answer; nil without a secondary address.
+    var second: String? { hasSecondary ? (first == primary ? secondary : primary) : nil }
+
+    /// How long `host` may take when there is another address to try.
+    func timeout(for host: String) -> TimeInterval { host == primary && !isDetour ? Self.primaryTimeout : 6 }
 
     /// Follows edited addresses. Unchanged addresses keep the path in use; a changed one starts on the LAN.
     mutating func update(primary newPrimary: String, secondary newSecondary: String) {
@@ -456,37 +584,45 @@ struct OrbitAddressRoute: Equatable, Sendable {
         self = OrbitAddressRoute(primary: cleanPrimary, secondary: cleanSecondary)
     }
 
-    /// While on the secondary address: whether to try the LAN address again now. Saying yes schedules the next try.
-    mutating func shouldRetryPrimary(now: Date = Date()) -> Bool {
-        guard usesSecondary, now >= nextPrimaryRetry else { return false }
-        nextPrimaryRetry = now.addingTimeInterval(Self.primaryRetryInterval)
-        return true
+    /// Takes in how this device reaches the LAN address now.
+    mutating func follow(_ path: OrbitNetworkPath?) {
+        let detour = hasSecondary && OrbitNetworkPath.isDetour(path, primary: primary, secondary: secondary)
+        guard detour != isDetour else { return }
+        isDetour = detour
+        nextRetry = .distantPast
+    }
+
+    /// The preferred address, when the other one is in use and it is time to see (in the background) whether it answers
+    /// again. Returning it schedules the next try.
+    mutating func addressToRetry(now: Date = Date()) -> String? {
+        guard hasSecondary, usesSecondary != isDetour, first == current, now >= nextRetry else { return nil }
+        scheduleRetry(now: now)
+        return preferred
+    }
+
+    private mutating func scheduleRetry(now: Date) {
+        nextRetry = now.addingTimeInterval(isDetour ? Self.secondaryRetryInterval : Self.primaryRetryInterval)
     }
 
     /// `host` answered, so requests go there from now on. Returns whether the path changed.
     @discardableResult
     mutating func answered(_ host: String, now: Date = Date()) -> Bool {
-        let useSecondary: Bool
-        if host == primary {
-            useSecondary = false
-        } else if hasSecondary, host == secondary {
-            useSecondary = true
-        } else {
-            return false
-        }
-        guard useSecondary != usesSecondary else { return false }
-        usesSecondary = useSecondary
-        // The LAN address just failed: give it a while before trying it again.
-        nextPrimaryRetry = useSecondary ? now.addingTimeInterval(Self.primaryRetryInterval) : .distantPast
-        return true
+        guard host == primary || (hasSecondary && host == secondary) else { return false }
+        let changed = usesSecondary != (host != primary)
+        usesSecondary = host != primary
+        // The preferred address just failed: give it a while before trying it again.
+        if usesSecondary != isDetour { scheduleRetry(now: now) } else { nextRetry = .distantPast }
+        return changed
     }
 
-    /// Wi-Fi, cellular or a VPN came or went: try the LAN address again at the next chance.
-    mutating func networkChanged() { nextPrimaryRetry = .distantPast }
+    /// Wi-Fi, cellular or a VPN came or went: try the preferred address again at the next chance.
+    mutating func networkChanged() { nextRetry = .distantPast }
 
     /// Whether a request that failed with `error` may work on the other address: this one did not answer
-    /// (timeout, refused, unreachable, TLS failure). A reply from the PC (an HTTP status) or a cancellation would not.
+    /// (timeout, refused, unreachable, TLS failure), or another device did, with its own certificate. A reply from the PC
+    /// (an HTTP status) or a cancellation would not.
     static func mayAnswerElsewhere(_ error: Error) -> Bool {
+        if let error = error as? OrbitRequestError { return error.statusCode == nil }
         guard let urlError = error as? URLError else { return false }
         return urlError.code != .cancelled
     }
