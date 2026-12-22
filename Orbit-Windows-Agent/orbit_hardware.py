@@ -21,6 +21,8 @@ from pathlib import Path
 
 import psutil
 
+from orbit_not_games import is_known_app
+
 GIB = 1024 ** 3
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 SENSOR_FIELDS = ("cpuTemp", "liquidTemp", "cpuPowerWatts", "cpuFanRPM", "cpuClockMHz", "cpuClockSource")
@@ -481,18 +483,37 @@ def sensor_metrics():
     return result
 
 
+def hwinfo_fps(game):
+    """The frame rate HWiNFO shares, for a PC without RTSS. Only while a game is detected: HWiNFO measures
+    whatever draws in front, the desktop and a browser included."""
+    if not game or os.name != "nt":
+        return None
+    try:
+        import orbit_hwinfo
+        if orbit_hwinfo.current_choice() == "builtin":
+            return None
+        state = orbit_hwinfo.source().poll()
+        fps = orbit_hwinfo.game_fps(state.snapshot) if state.live else None
+    except Exception:
+        return None  # A HWiNFO problem must never take the other telemetry down with it.
+    return None if fps is None else {"fps": fps, "fpsSource": "HWiNFO · game FPS", "fpsUnavailableReason": None}
+
+
 def read_fps(game=None):
-    """Use RTSS automatically; a configured PresentMon capture is a fallback."""
+    """Use RTSS automatically; a configured PresentMon capture, then HWiNFO, are fallbacks."""
     from orbit_rtss import read_rtss
     rtss = read_rtss(game)
     if rtss.get("fps") is not None:
         return rtss
     path = os.getenv("ORBIT_PRESENTMON_CSV") or os.getenv("ORBIT_PRESENTATION_CSV")
     if not path:
-        return rtss
+        return hwinfo_fps(game) or rtss
     captured = read_presentmon(path, game)
     if captured.get("fps") is not None:
         return captured
+    shared = hwinfo_fps(game)
+    if shared is not None:
+        return shared
     return {"fps": None, "fpsSource": None,
             "fpsUnavailableReason": f"{rtss.get('fpsUnavailableReason', 'RTSS unavailable')} · PresentMon: {captured.get('fpsUnavailableReason', 'Capture unavailable')}"}
 
@@ -628,6 +649,14 @@ def _exe_name(value):
     return str(value or "").replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
 
 
+def process_path(process):
+    """The executable's full path, or None when Windows keeps it to itself."""
+    try:
+        return process.exe() or None
+    except (psutil.Error, OSError, AttributeError):
+        return None
+
+
 def _game_process_names():
     return {_exe_name(n): _exe_name(n).removesuffix(".exe")
             for n in os.getenv("ORBIT_GAME_PROCESSES", "").split(";") if n.strip()}
@@ -650,7 +679,7 @@ def detect_game(configured=None, roots=None):
             library = (any(part in path for part in ("/steamapps/common/", "/epic games/", "/gog games/"))
                        or (bool(roots) and path.startswith(roots)))
             helper = any(part in name for part in ("crash", "launcher", "unins", "helper", "webhelper", "setup", "anticheat"))
-            if name in configured or (library and not helper and name.endswith(".exe")):
+            if name in configured or (library and not helper and name.endswith(".exe") and not is_known_app(name, path)):
                 candidates.append({"name": configured.get(name) or name.removesuffix(".exe"),
                                    "process": info["name"], "pid": info["pid"], "exe": info.get("exe"),
                                    "foreground": info["pid"] == foreground, "created": info.get("create_time") or 0})
@@ -692,7 +721,8 @@ def _presentmon_game(rows):
         if not process.is_running() or name not in names:
             return None
         helper = any(part in name for part in ("launcher", "helper", "crash", "anticheat", "unins", "setup"))
-        if name not in configured and (name in _PRESENTMON_DESKTOP_PROCESSES or helper or not name.endswith(".exe")):
+        if name not in configured and (name in _PRESENTMON_DESKTOP_PROCESSES or helper or not name.endswith(".exe")
+                                       or is_known_app(name, process_path(process))):
             return None
         return {"name": configured.get(name) or name.removesuffix(".exe"),
                 "process": name, "pid": foreground, "foreground": True}

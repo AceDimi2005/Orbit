@@ -1,6 +1,6 @@
 # Orbit Agent pentru Windows
 
-Agentul **4.7.0** citește componentele PC-ului și oferă asociere automată prin cod, monitorizare, control, fișiere și transfer, clipboard text, mixer audio și istoric de sesiuni. Nu presupune un anumit procesor, GPU, cooler sau capacitate de memorie. Aplicația are taburile **Overview / Library / Files / Remote / Tools**; setările sunt în **Tools → Settings**.
+Agentul **4.8.0b1** citește componentele PC-ului și oferă asociere automată prin cod, monitorizare, control, fișiere și transfer, clipboard text, mixer audio și istoric de sesiuni. Nu presupune un anumit procesor, GPU, cooler sau capacitate de memorie. Aplicația are taburile **Overview / Library / Files / Remote / Tools**; setările sunt în **Tools → Settings**.
 
 ## Pornire, instalare și conectare
 
@@ -40,7 +40,7 @@ Login-ul web UI al Sunshine (`.orbit-sunshine-login`) este criptat cu **Windows 
 
 ## Actualizare și diagnosticare
 
-Această versiune a agentului raportează **4.7.0**. Poți verifica și aplica actualizări direct din:
+Această versiune a agentului raportează **4.8.0b1**. Poți verifica și aplica actualizări direct din:
 - **System Tray pe PC** → click pe pictograma Orbit → **Check for updates...**
 - **Aplicația iOS** → **Tools → Settings → PC Companion Update → Check for Updates on GitHub**
 - **Linie de comandă:** `OrbitCompanion.exe --check-updates` sau `python orbit_agent.py --check-updates`
@@ -198,13 +198,15 @@ HWiNFO vede mai mulți senzori decât celelalte surse (hotspot GPU, tensiuni, te
    - **Automatic** (implicit): HWiNFO când partajează date proaspete, altfel MSI Afterburner / LibreHardwareMonitor / senzorii sistemului, ca până acum.
    - **HWiNFO**: numai HWiNFO. Dacă HWiNFO nu partajează, citirile rămân goale și ecranul spune de ce, fără valori vechi.
    - **Standard**: nu folosește HWiNFO.
-4. **Settings → PC → Sensors & FPS → All sensors** listează toți senzorii din HWiNFO, grupați, cu valori live.
+4. **Settings → PC → Sensors & FPS → All sensors** listează toți senzorii din HWiNFO, grupați, cu valori live. Orice senzor de acolo poate deveni un inel sau un câmp în **PC → Readings** (până la 64 urmăriți odată).
+
+**FPS din HWiNFO:** dacă RTSS și PresentMon nu dau nimic, agentul ia FPS-ul din senzorul **Framerate** al HWiNFO, pentru jocul detectat.
 
 **Limita versiunii gratuite:** HWiNFO64 fără licență Pro oprește memoria partajată după aproximativ **12 ore** (apare o notificare în HWiNFO). Atunci Orbit afișează că HWiNFO nu mai partajează și, în modul Automatic, revine singur la celelalte surse. Pentru a continua: oprește și repornește **Shared Memory Support**, repornește HWiNFO sau folosește HWiNFO Pro. Citirile se consideră proaspete doar dacă HWiNFO și-a actualizat senzorii în ultimele ~10 secunde.
 
 **Cum se alege fiecare valoare:** temperatura CPU din **CPU Package** (sau Tctl/Tdie), puterea din **CPU Package Power** / **CPU PPT**, frecvența ca medie a **Core N Clock**, GPU-ul de pe o singură placă (discretă înaintea celei integrate, NVIDIA înaintea AMD/Intel). Senzorul „CPU” de pe placa de bază (temperatura soclului) nu devine temperatura procesorului, iar un ventilator generic nu devine CPU fan. Capacitatea totală a VRAM nu există în HWiNFO și nu este estimată. `nvidia-smi` rămâne sursa principală pentru GPU NVIDIA, ca la celelalte surse.
 
-**API:** `GET /api/sensors` (token + HTTPS) întoarce sursa activă, starea HWiNFO și toți senzorii pe grupuri; `GET`/`PUT /api/sensors/source` citește și schimbă setarea (`auto`, `hwinfo`, `builtin`, salvată pe PC în `settings.json`, secțiunea `sensors`). Capacitățile `sensors` și `hwinfo` apar în `GET /api/capabilities`. `python check_monitoring.py` sau `python orbit_hwinfo.py` arată pe PC-ul real ce vede agentul.
+**API:** `GET /api/sensors` (token + HTTPS) întoarce sursa activă, starea HWiNFO și toți senzorii pe grupuri; `GET /api/sensors/readings?ids=a,b` (agent 4.8.0b1+, capacitatea `sensorReadings`) întoarce numai senzorii ceruți, cu valoarea curentă, minimul, maximul și media, ca aplicația să nu descarce toată lista la fiecare citire; `GET`/`PUT /api/sensors/source` citește și schimbă setarea (`auto`, `hwinfo`, `builtin`, salvată pe PC în `settings.json`, secțiunea `sensors`). Capacitățile `sensors` și `hwinfo` apar în `GET /api/capabilities`. `python check_monitoring.py` sau `python orbit_hwinfo.py` arată pe PC-ul real ce vede agentul.
 
 **Licență HWiNFO:** Orbit nu distribuie fișiere sau antete HWiNFO; deschide doar memoria partajată a unui HWiNFO instalat de utilizator. HWiNFO este gratuit pentru uz personal, necomercial, cu limita de 12 ore pe Shared Memory; utilizarea comercială sau fără limită necesită HWiNFO Pro ([hwinfo.com/licenses](https://www.hwinfo.com/licenses/)). Verifică termenii de licență înainte de a distribui o versiune care activează HWiNFO implicit.
 
@@ -247,6 +249,8 @@ Variabila recomandată este **`ORBIT_PRESENTMON_CSV`**. Numele folosit anterior 
 Variabilele `$env:` se aplică numai acelei ferestre PowerShell și proceselor pornite din ea. La următoarea sesiune, repetă pasul 4. Dacă vrei configurare permanentă, adaugă `ORBIT_PRESENTMON_CSV` și, dacă este necesar, `ORBIT_GAME_PROCESSES` în **Windows → Edit environment variables for your account → User variables**, apoi deschide o fereastră nouă și repornește agentul. Calea trebuie să coincidă exact cu `--output_file`.
 
 `ORBIT_GAME_PROCESSES` este o listă de executabile separate prin `;`. Jocurile din directoare `steamapps/common`, `Epic Games` și `GOG Games` sunt recunoscute și automat. Aceasta este o euristică: pentru jocuri instalate în alte directoare sau procese cu nume neobișnuite, configurează lista explicit. Dintre mai multe jocuri active este preferat cel din prim-plan, apoi cel pornit cel mai recent. Un joc nu este considerat pornit doar pentru că ai apăsat Launch.
+
+**Ce nu este joc:** programele instalate prin Steam lângă jocuri (Wallpaper Engine, SteamVR, Lossless Scaling, Soundpad, OBS, Blender și altele) nu apar ca joc deschis, nu intră în FPS, în rezumat sau în istoricul de joc și nu sunt listate în bibliotecă. Agentul le recunoaște după executabil, după folder și după tipul pe care Steam însuși îl dă aplicației (`Application`, `Tool`, `Config`…). `ORBIT_NOT_GAME_PROCESSES` adaugă altele, separate prin `;`; dacă un executabil apare și în `ORBIT_GAME_PROCESSES`, rămâne joc.
 
 **Formate CSV acceptate**, fără diferențiere între majuscule și minuscule; toate cer `Application`, `ProcessID` și `SwapChainAddress`:
 
@@ -383,6 +387,7 @@ Variabilele de mediu trebuie setate înainte de pornirea agentului:
 | `ORBIT_LHM_URL` | Endpoint HTTP local LibreHardwareMonitor; implicit `http://127.0.0.1:8085/data.json` |
 | `ORBIT_NETWORK_INTERFACE` | Numele exact al adaptorului de trafic; implicit selecție automată |
 | `ORBIT_GAME_PROCESSES` | Executabilele de jocuri suplimentare, separate prin `;` |
+| `ORBIT_NOT_GAME_PROCESSES` | Executabile care nu sunt jocuri, separate prin `;` (pe lângă lista inclusă: Wallpaper Engine, SteamVR…) |
 | `ORBIT_SUNSHINE_APPS` | Calea explicită spre Sunshine `apps.json` |
 | `ORBIT_SUNSHINE_CONF` | Calea explicită spre `sunshine.conf` (porturi, nume) |
 | `ORBIT_SUNSHINE_LOGIN_FILE` | Altă locație pentru login-ul web UI Sunshine salvat (`.orbit-sunshine-login`) |

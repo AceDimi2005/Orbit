@@ -48,6 +48,7 @@ echo [2/3] Building OrbitCompanion.exe with embedded orbit.ico...
     --hidden-import "orbit_input" ^
     --hidden-import "orbit_library" ^
     --hidden-import "orbit_links" ^
+    --hidden-import "orbit_not_games" ^
     --hidden-import "orbit_notify" ^
     --hidden-import "orbit_settings" ^
     --hidden-import "orbit_files" ^

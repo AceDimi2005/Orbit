@@ -46,6 +46,8 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, quote
 from xml.etree import ElementTree
 
+import orbit_not_games
+
 SOURCES = ("steam", "epic", "gog", "xbox", "ea", "ubisoft", "battlenet", "sunshine")
 GAME_ID = re.compile(r"^(steam|epic|gog|xbox|ea|ubisoft|battlenet|sunshine):[A-Za-z0-9._:-]{1,128}$")
 COVER_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -438,8 +440,9 @@ class CoverRegistry:
 # MARK: - Registry access (winreg-compatible; tests inject a fake)
 
 class StoreScan:
-    def __init__(self, store, available, games=None):
+    def __init__(self, store, available, games=None, app_folders=None):
         self.store, self.available, self.games = store, available, games or []
+        self.app_folders = app_folders or []  # Installed software that isn't a game (Wallpaper Engine, SteamVR…).
 
 
 def _windows_registry(registry):
@@ -602,7 +605,7 @@ class SteamSource:
             return StoreScan(self.store, False)
         root = Path(root)
         last_played = self._last_played(root)
-        games = []
+        found, app_folders = [], []
         for library in self._libraries(root):
             steamapps = library / "steamapps"
             try:
@@ -617,17 +620,26 @@ class SteamSource:
                 name = _text(state.get("name"))
                 if not appid.isdigit() or not name or appid in STEAM_TOOLS or name.casefold().startswith(STEAM_TOOL_PREFIXES):
                     continue
-                flags = _int(state.get("StateFlags")) or 0
                 installdir = str(state.get("installdir") or "").strip()
-                folder = steamapps / "common" / installdir if installdir else None
-                played = _int(state.get("LastPlayed")) or last_played.get(appid)
-                games.append(_game(
-                    "steam", appid, name, steamAppID=appid, sizeBytes=_int(state.get("SizeOnDisk")),
-                    lastPlayedAt=_iso(played), installDir=str(folder) if folder else None,
-                    exe=cached_main_executable(folder, name) if folder else None,
-                    coverPath=self.covers(root, appid), coverURL=STEAM_CDN.format(appid=appid),
-                    canLaunch=bool(flags & 4), launch={"uri": f"steam://rungameid/{appid}"}))
-        return StoreScan(self.store, True, games)
+                found.append((appid, name, state, steamapps / "common" / installdir if installdir else None))
+        # Steam sells software too: what Steam calls an application or a tool is not a game.
+        types = orbit_not_games.steam_app_types(root / "appcache" / "appinfo.vdf", [row[0] for row in found])
+        games = []
+        for appid, name, state, folder in found:
+            if types.get(appid) in orbit_not_games.NOT_GAME_TYPES or (
+                    folder is not None and folder.name.casefold() in orbit_not_games.KNOWN_STEAM_FOLDERS):
+                if folder is not None:
+                    app_folders.append(str(folder))
+                continue
+            flags = _int(state.get("StateFlags")) or 0
+            played = _int(state.get("LastPlayed")) or last_played.get(appid)
+            games.append(_game(
+                "steam", appid, name, steamAppID=appid, sizeBytes=_int(state.get("SizeOnDisk")),
+                lastPlayedAt=_iso(played), installDir=str(folder) if folder else None,
+                exe=cached_main_executable(folder, name) if folder else None,
+                coverPath=self.covers(root, appid), coverURL=STEAM_CDN.format(appid=appid),
+                canLaunch=bool(flags & 4), launch={"uri": f"steam://rungameid/{appid}"}))
+        return StoreScan(self.store, True, games, app_folders)
 
 
 # MARK: - Epic Games
@@ -1239,7 +1251,7 @@ class GameLibrary:
                 return
             if force:
                 clear_executable_cache()
-            stores, games, ids = [], [], set()
+            stores, games, ids, app_folders = [], [], set(), []
             try:
                 sunshine = [entry for entry in (self.sunshine_entries() if self.sunshine_entries else []) if isinstance(entry, dict)]
                 sunshine_ok = self.sunshine_entries is not None
@@ -1251,6 +1263,7 @@ class GameLibrary:
                     result = source.scan()
                 except Exception:
                     result = StoreScan(getattr(source, "store", "unknown"), False)
+                app_folders.extend(result.app_folders)
                 count = 0
                 for game in result.games[:MAX_GAMES_PER_SOURCE]:
                     if not GAME_ID.fullmatch(game.get("id") or "") or game["id"] in ids or not game.get("title"):
@@ -1269,6 +1282,7 @@ class GameLibrary:
             for game in games:
                 game["coverID"] = self.covers.register(game.get("coverPath")) if game.get("coverPath") else None
                 game["iconID"] = self.icons.register(game["exe"]) if game.get("exe") else None
+            orbit_not_games.set_app_folders(app_folders)
             with self._lock:
                 self._games, self._stores, self._scanned_at = games, stores, self.clock()
 

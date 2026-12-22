@@ -12,7 +12,8 @@ import time
 
 import psutil
 
-from orbit_hardware import foreground_pid
+from orbit_hardware import foreground_pid, process_path
+from orbit_not_games import is_known_app
 from orbit_shared_memory import read_mapping
 
 MAPPING_NAME = "RTSSSharedMemoryV2"
@@ -122,6 +123,13 @@ def _live_identity(entry):
         return None
 
 
+def _entry_path(entry):
+    try:
+        return process_path(psutil.Process(entry["pid"]))
+    except (psutil.Error, OSError):
+        return None
+
+
 def _foreground_game(entries):
     foreground = foreground_pid()
     configured = {_exe_name(name) for name in os.getenv("ORBIT_GAME_PROCESSES", "").split(";") if name.strip()}
@@ -130,11 +138,12 @@ def _foreground_game(entries):
         if entry["pid"] != foreground:
             continue
         helper = any(part in name for part in ("launcher", "helper", "crash", "anticheat", "unins", "setup"))
-        if name not in configured and (name in _DESKTOP_PROCESSES or helper or not name.endswith(".exe")):
+        if name not in configured and (name in _DESKTOP_PROCESSES or helper or not name.endswith(".exe") or is_known_app(name)):
             continue
         identity = _live_identity(entry)
-        if identity is not None:
-            return entry, identity
+        if identity is None or (name not in configured and is_known_app(name, _entry_path(entry))):
+            continue
+        return entry, identity
     return None
 
 

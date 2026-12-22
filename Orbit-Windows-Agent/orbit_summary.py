@@ -44,6 +44,7 @@ import orbit_energy
 import orbit_events
 import orbit_settings
 from orbit_energy import _number, game_key, month_day_range, month_text, parse_month, prettify_game_name, shift_month
+from orbit_not_games import history_filter
 
 LOGGER = logging.getLogger("orbit.summary")
 
@@ -496,8 +497,9 @@ class GameTracker:
             self._ready_checked = previous
             return None
         first, after = month_day_range(*shift_month(year, month, -1))
-        rows = self.ledger.query("""SELECT game, MAX(display_name) AS name, SUM(play_seconds) AS seconds FROM game_daily
-                                    WHERE day >= ? AND day < ? GROUP BY game ORDER BY seconds DESC""", (first, after))
+        rows = self.ledger.query(f"""SELECT game, MAX(display_name) AS name, SUM(play_seconds) AS seconds FROM game_daily
+                                     WHERE day >= ? AND day < ? AND {history_filter()}
+                                     GROUP BY game ORDER BY seconds DESC""", (first, after))
         total = sum(row["seconds"] or 0.0 for row in rows)
         if total < MIN_DAY_PLAY_SECONDS:
             self._ready_checked = previous
@@ -543,7 +545,7 @@ def month_summary(ledger, year, month, price, *, day_of=orbit_energy.local_day):
     """The `GET /api/summary` object (flush the ledger first)."""
     first, after = month_day_range(year, month)
     label = month_text(year, month)
-    daily = ledger.query("SELECT * FROM game_daily WHERE day >= ? AND day < ? ORDER BY day", (first, after))
+    daily = ledger.query(f"SELECT * FROM game_daily WHERE day >= ? AND day < ? AND {history_filter()} ORDER BY day", (first, after))
     energy_rows = ledger.query("SELECT * FROM energy_daily WHERE day >= ? AND day < ?", (first, after))
     currency, unit = orbit_energy._month_costing(energy_rows, price)
 
@@ -603,7 +605,8 @@ def month_summary(ledger, year, month, price, *, day_of=orbit_energy.local_day):
     start = calendar.timegm((year, month, 1, 0, 0, 0)) - 2 * 86400
     next_year, next_month = shift_month(year, month, 1)
     end = calendar.timegm((next_year, next_month, 1, 0, 0, 0)) + 2 * 86400
-    spans = [row for row in ledger.query("SELECT * FROM game_spans WHERE started_at >= ? AND started_at < ?", (start, end))
+    spans = [row for row in ledger.query(f"SELECT * FROM game_spans WHERE started_at >= ? AND started_at < ? AND {history_filter()}",
+                                         (start, end))
              if day_of(row["started_at"])[:7] == label]
     sessions = [row for row in spans if row["ended_at"] - row["started_at"] >= MIN_SESSION_SECONDS]
     longest = max(spans, key=lambda row: (row["ended_at"] - row["started_at"], -row["started_at"]), default=None)
@@ -612,7 +615,8 @@ def month_summary(ledger, year, month, price, *, day_of=orbit_energy.local_day):
 
     previous_year, previous_month = shift_month(year, month, -1)
     previous_first, previous_after = month_day_range(previous_year, previous_month)
-    previous_play = ledger.query("SELECT COALESCE(SUM(play_seconds), 0) AS seconds FROM game_daily WHERE day >= ? AND day < ?",
+    previous_play = ledger.query(f"""SELECT COALESCE(SUM(play_seconds), 0) AS seconds FROM game_daily
+                                     WHERE day >= ? AND day < ? AND {history_filter()}""",
                                  (previous_first, previous_after))[0]["seconds"]
     previous_wh = ledger.query("SELECT COALESCE(SUM(wall_wh), 0) AS wh FROM energy_daily WHERE day >= ? AND day < ?",
                                (previous_first, previous_after))[0]["wh"]

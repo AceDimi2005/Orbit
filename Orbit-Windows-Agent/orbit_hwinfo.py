@@ -42,7 +42,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 import orbit_settings
 
@@ -76,6 +76,8 @@ _NONE, _TEMP, _VOLT, _FAN, _CURRENT, _POWER, _CLOCK, _USAGE, _OTHER = range(9)
 CPU_FIELDS = ("cpuTemp", "liquidTemp", "cpuPowerWatts", "cpuFanRPM", "cpuClockMHz", "cpuClockSource")
 GPU_FIELDS = ("gpuTemp", "gpuUsage", "gpuPowerWatts", "gpuFanPercent", "vramUsedGB", "vramTotalGB")
 RESULT_FIELDS = CPU_FIELDS + GPU_FIELDS + ("gpuSensorName", "gpuSensorSource", "sensorSource", "sensorStatus")
+
+_READING_ID = re.compile(r"[0-9a-f]{1,8}:\d{1,10}:[0-9a-f]{1,8}")
 
 STATES = ("live", "notRunning", "inactive", "stale", "error", "unavailable")
 
@@ -618,6 +620,48 @@ def groups_from(snapshot):
     return groups
 
 
+MAX_READING_IDS = 64
+
+
+def readings_from(snapshot, ids):
+    """Only the readings with these IDs (the ones `groups_from` gives), in the order asked, each with its sensor's
+    name and kind. Phones poll the few readings pinned to their PC page this way instead of every sensor."""
+    wanted = list(dict.fromkeys(ids))
+    remaining, found = set(wanted), {}
+    sensors = {sensor.index: sensor for sensor in snapshot.sensors}
+    for r in snapshot.readings:
+        sensor = sensors.get(r.sensor_index)
+        if sensor is None:
+            continue
+        identity = f"{sensor.sensor_id:x}:{sensor.instance}:{r.reading_id:x}"
+        if identity in remaining:
+            remaining.discard(identity)
+            found[identity] = {"id": identity, "label": r.label, "type": r.type_name, "unit": r.unit,
+                               "value": _round(r.value), "min": _round(r.minimum), "max": _round(r.maximum),
+                               "avg": _round(r.average), "sensor": sensor.name, "kind": sensor.kind}
+            if not remaining:
+                break
+    return [found[identity] for identity in wanted if identity in found]
+
+
+_FPS_NAMES = re.compile(r"^frame ?rate\b")
+_FPS_SKIP = re.compile(r"\b(?:min|max|minimum|maximum|low|1%|0\.1%|limit|target)\b|1% low|0\.1%")
+
+
+def game_fps(snapshot):
+    """The running game's frame rate as HWiNFO reports it (from its PresentMon support or from RTSS), or None.
+    Presented frames before displayed ones; averages before single values; never a "1% low"."""
+    best = None
+    for r in snapshot.readings:
+        label = _norm(r.original)
+        if _unit(r) != "fps" or not _FPS_NAMES.match(label) or _FPS_SKIP.search(label) or not 0 < r.value <= 1000:
+            continue
+        rank = (0 if "present" in label else 1 if "display" in label else 2, 0 if "avg" in label or "average" in label else 1)
+        if best is None or rank < best[0]:
+            best = (rank, r.value)
+    return round(best[1], 1) if best else None
+
+
 def source_status(state, choice, active_name=None):
     """What the Settings screen shows: the setting, the source in use and why HWiNFO is or isn't live."""
     live = state.live
@@ -653,7 +697,7 @@ def sensors_payload(state, choice, active_name=None, timestamp=None):
 
 
 def create_sensors_router(verify_token, require_https, store_provider=None, active_name=None, timestamp=None):
-    """`GET /api/sensors`, `GET /api/sensors/source`, `PUT /api/sensors/source` behind the main token and HTTPS.
+    """`GET /api/sensors`, `GET /api/sensors/readings?ids=`, `GET` and `PUT /api/sensors/source` behind the main token and HTTPS.
 
     `active_name()` gives the sensor source the status currently reports (for example "HWiNFO" or
     "MSI Afterburner"); `source()` is looked up per request so tests can swap it.
@@ -669,6 +713,16 @@ def create_sensors_router(verify_token, require_https, store_provider=None, acti
     @router.get("")
     def get_sensors():
         return sensors_payload(source().poll(), current_choice(store()), name(), timestamp() if timestamp else None)
+
+    @router.get("/readings")
+    def get_readings(ids: str = Query(..., min_length=1, max_length=4096)):
+        wanted = [part.strip() for part in ids.split(",") if part.strip()]
+        if not wanted or len(wanted) > MAX_READING_IDS or not all(_READING_ID.fullmatch(part) for part in wanted):
+            raise HTTPException(422, f"Send up to {MAX_READING_IDS} reading IDs from /api/sensors, separated by commas.")
+        state = source().poll()
+        return {"available": state.live, "state": state.code, "message": state.message,
+                "readings": readings_from(state.snapshot, wanted) if state.live else [],
+                "updatedAt": timestamp() if timestamp else None}
 
     @router.get("/source")
     def get_source():

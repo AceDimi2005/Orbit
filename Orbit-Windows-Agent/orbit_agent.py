@@ -80,7 +80,7 @@ try:
 except (ImportError, OSError):
     HAS_PYCAW = False
 
-AGENT_VERSION = "4.7.0"
+AGENT_VERSION = "4.8.0b1"
 set_agent_version(AGENT_VERSION)
 LOGGER = logging.getLogger("orbit")
 API_TOKEN = ""
@@ -1536,6 +1536,7 @@ import orbit_hwinfo
 app.include_router(orbit_hwinfo.create_sensors_router(
     verify_token, require_https, active_name=lambda: status_snapshot().get("sensorSource"), timestamp=timestamp))
 register_feature("sensors")
+register_feature("sensorReadings")
 if os.name == "nt":
     register_feature("hwinfo")
 

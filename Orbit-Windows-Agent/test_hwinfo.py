@@ -521,9 +521,34 @@ class EndpointTests(StoreCase):
             reader=lambda: build(SENSORS[:1], [(TEMP, 0, 1, "CPU Package", "°C", 1e308)]), clock=lambda: NOW, platform_ok=True))
         self.assertEqual(self.client.get("/api/sensors", headers=self.HEADERS).status_code, 200)
 
+    def test_only_the_asked_readings_in_the_order_asked(self):
+        hwinfo.set_source(live_source())
+        body = self.client.get("/api/sensors/readings?ids=70000000:0:2b,50000001:1:1f,ffff:0:1,70000000:0:2b", headers=self.HEADERS).json()
+        self.assertEqual((body["available"], body["state"]), (True, "live"))
+        self.assertEqual([(r["id"], r["value"], r["unit"], r["type"]) for r in body["readings"]],
+                         [("70000000:0:2b", 1450.0, "RPM", "fan"), ("50000001:1:1f", 78.0, "°C", "temperature")])
+        self.assertEqual((body["readings"][1]["kind"], body["readings"][1]["min"], body["readings"][1]["max"]), ("gpu", 77.0, 79.0))
+        self.assertIn("RTX 4080", body["readings"][1]["sensor"])
+        # The IDs are the ones the full list gives.
+        everything = self.client.get("/api/sensors", headers=self.HEADERS).json()
+        listed = {r["id"]: r["label"] for group in everything["groups"] for r in group["readings"]}
+        self.assertEqual(listed["50000001:1:1f"], body["readings"][1]["label"])
+
+    def test_readings_while_hwinfo_is_not_sharing(self):
+        hwinfo.set_source(dead_source())
+        body = self.client.get("/api/sensors/readings?ids=70000000:0:2b", headers=self.HEADERS).json()
+        self.assertEqual((body["available"], body["state"], body["readings"]), (False, "notRunning", []))
+
+    def test_bad_reading_ids_are_refused(self):
+        for ids in ("", ",", "x", "1:2", "1:2:3:4", "zz:0:1", "../a:0:1", ",".join(f"{i:x}:0:1" for i in range(hwinfo.MAX_READING_IDS + 1))):
+            with self.subTest(ids=ids[:20]):
+                self.assertEqual(self.client.get("/api/sensors/readings", params={"ids": ids}, headers=self.HEADERS).status_code, 422)
+        self.assertEqual(self.client.get("/api/sensors/readings", headers=self.HEADERS).status_code, 422)
+
     def test_requires_the_token_and_https(self):
         hwinfo.set_source(live_source())
         for method, path, kwargs in (("get", "/api/sensors", {}), ("get", "/api/sensors/source", {}),
+                                     ("get", "/api/sensors/readings?ids=1:0:1", {}),
                                      ("put", "/api/sensors/source", {"json": {"source": "hwinfo"}})):
             with self.subTest(path=path, method=method):
                 self.assertEqual(getattr(self.client, method)(path, **kwargs).status_code, 401)
@@ -571,6 +596,54 @@ class AgentWiringTests(StoreCase):
             self.assertEqual(client.get("http://pc.local/api/sensors", headers=headers).status_code, 426)
         import orbit_capabilities
         self.assertTrue(orbit_capabilities.has_feature("sensors"))
+        self.assertTrue(orbit_capabilities.has_feature("sensorReadings"))
+
+
+class GameFPSTests(StoreCase):
+    PRESENTMON = [
+        (OTHER, 0, 1, "Frame Time", "ms", 6.9), (OTHER, 0, 2, "Framerate Displayed (avg)", "FPS", 118.0),
+        (OTHER, 0, 3, "Framerate Presented (1% Low)", "FPS", 61.0), (OTHER, 0, 4, "Framerate Presented (0.1% Low)", "FPS", 40.0),
+        (OTHER, 0, 5, "Framerate Presented", "FPS", 143.0), (OTHER, 0, 6, "Framerate Presented (avg)", "FPS", 144.24),
+    ]
+
+    def fps(self, readings):
+        return hwinfo.game_fps(hwinfo._parse(build([(0xF000F000, 0, "PresentMon")], readings)))
+
+    def test_presented_average_wins_and_lows_never_count(self):
+        self.assertEqual(self.fps(self.PRESENTMON), 144.2)
+        self.assertEqual(self.fps(self.PRESENTMON[:2]), 118.0)
+        self.assertIsNone(self.fps(self.PRESENTMON[2:4]))
+        self.assertEqual(self.fps([(OTHER, 0, 1, "Framerate", "FPS", 60.0)]), 60.0)  # HWiNFO's RTSS sensor
+        for reading in ((OTHER, 0, 1, "Framerate", "FPS", 0.0), (OTHER, 0, 1, "GPU Video Decode", "%", 50.0),
+                        (OTHER, 0, 1, "Framerate Limit", "FPS", 120.0), (OTHER, 0, 1, "Max Framerate", "FPS", 240.0)):
+            with self.subTest(reading=reading[3]):
+                self.assertIsNone(self.fps([reading]))
+
+    def test_hwinfo_fills_in_when_rtss_has_no_fps(self):
+        source = hwinfo.HWiNFOSource(reader=lambda: build([(1, 0, "PresentMon")], self.PRESENTMON), clock=lambda: NOW, platform_ok=True)
+        hwinfo.set_source(source)
+        game = {"name": "Game", "process": "game.exe", "pid": 4, "foreground": True}
+        missing = {"fps": None, "fpsSource": None, "fpsUnavailableReason": "RTSS is not running"}
+        with patch("orbit_rtss.read_rtss", return_value=missing), patch.dict("os.environ", {"ORBIT_PRESENTMON_CSV": ""}):
+            with patch.object(hardware, "os", FakeWindows()):
+                self.assertEqual(hardware.read_fps(game), {"fps": 144.2, "fpsSource": "HWiNFO · game FPS", "fpsUnavailableReason": None})
+                self.assertEqual(hardware.read_fps(None), missing)  # HWiNFO measures the desktop too
+                hwinfo.save_choice("builtin")
+                self.assertEqual(hardware.read_fps(game), missing)
+                hwinfo.save_choice("auto")
+                hwinfo.set_source(dead_source())
+                self.assertEqual(hardware.read_fps(game), missing)
+        with patch("orbit_rtss.read_rtss", return_value={"fps": 99, "fpsSource": "RTSS"}), patch.object(hardware, "os", FakeWindows()):
+            self.assertEqual(hardware.read_fps(game)["fps"], 99)
+
+
+class FakeWindows:
+    """`os` as orbit_hardware sees it on Windows."""
+    name = "nt"
+
+    def __getattr__(self, attribute):
+        import os
+        return getattr(os, attribute)
 
 
 if __name__ == "__main__":

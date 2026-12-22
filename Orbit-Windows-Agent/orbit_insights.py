@@ -44,6 +44,7 @@ import orbit_energy
 import orbit_events
 import orbit_settings
 from orbit_energy import _number, prettify_game_name
+from orbit_not_games import history_filter
 
 LOGGER = logging.getLogger("orbit.insights")
 
@@ -321,7 +322,7 @@ def _totals(ledger, first, last, price):
         if value is not None:
             cost += value
             costed = True
-    play_rows = ledger.query("SELECT * FROM game_daily WHERE day >= ? AND day <= ?", (first, last))
+    play_rows = ledger.query(f"SELECT * FROM game_daily WHERE day >= ? AND day <= ? AND {history_filter()}", (first, last))
     return {"on": on, "wh": wh, "cost": cost if costed else (0.0 if currency else None), "currency": currency,
             "perDayOn": per_day_on, "playRows": play_rows}
 
@@ -368,8 +369,8 @@ def range_summary(ledger, range_name, anchor, price, *, now, day_of=orbit_energy
 
     start_at = day_start(first_text)
     end_at = day_start((last + timedelta(days=1)).isoformat())
-    spans = ledger.query("SELECT * FROM game_spans WHERE ended_at >= ? AND started_at < ? ORDER BY started_at",
-                         (start_at, end_at))
+    spans = ledger.query(f"""SELECT * FROM game_spans WHERE ended_at >= ? AND started_at < ? AND {history_filter()}
+                             ORDER BY started_at""", (start_at, end_at))
     sessions = sum(1 for row in spans if row["ended_at"] - row["started_at"] >= MIN_SESSION_SECONDS
                    and start_at <= row["started_at"] < end_at)
 
