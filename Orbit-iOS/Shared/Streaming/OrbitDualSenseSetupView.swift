@@ -212,4 +212,87 @@ struct OrbitDualSenseSetupView: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// Stream quality › Game controller › Test controller: vibration, trigger effects and light straight from this device,
+/// with no PC in between.
+struct OrbitControllerCheckView: View {
+    let accent: Color
+    @StateObject private var check = MoonlightControllerCheck()
+
+    var body: some View {
+        Form {
+            Section {
+                if let name = check.name {
+                    LabeledContent("Controller", value: name)
+                    Button(check.isRunning ? "Testing…" : "Start test") { check.start() }
+                        .disabled(check.isRunning)
+                } else {
+                    Text("Connect a controller to this device first.").foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Hold the controller. Orbit shakes its left side, then its right, makes R2 and L2 push back, and changes the light. Nothing goes through the PC, so what you feel here is what this device can do with the controller.")
+            }
+            if check.name != nil {
+                Section {
+                    ForEach(MoonlightControllerCheck.Part.allCases) { part in row(part) }
+                } footer: {
+                    Text("Works here but not in a game? Turn on Vibration and haptics in Stream quality, and check the vibration settings in the game. Doesn't work here? On an iPhone or iPad, look in Settings › General › Game Controller, and in Accessibility › Touch › Vibration.")
+                }
+            }
+        }
+        #if os(macOS)
+        .formStyle(.grouped)
+        #endif
+        .navigationTitle("Test controller")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .tint(accent)
+        .onDisappear { check.stop() }
+    }
+
+    private func row(_ part: MoonlightControllerCheck.Part) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title(part))
+                if check.playing == part, let hint = hint(part) {
+                    Text(hint).font(.caption).foregroundStyle(accent)
+                } else if case .failed(let message)? = check.outcomes[part] {
+                    Text(message).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            if check.playing == part {
+                ProgressView().controlSize(.small)
+            } else {
+                switch check.outcomes[part] {
+                case nil: EmptyView()
+                case .played: Text("Sent").foregroundStyle(.secondary)
+                case .missing: Text("Not on this controller").foregroundStyle(.secondary)
+                case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Failed")
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func title(_ part: MoonlightControllerCheck.Part) -> String {
+        switch part {
+        case .left: "Vibration, left"
+        case .right: "Vibration, right"
+        case .rightTrigger: "R2 effect"
+        case .leftTrigger: "L2 effect"
+        case .light: "Light"
+        }
+    }
+
+    private func hint(_ part: MoonlightControllerCheck.Part) -> String? {
+        switch part {
+        case .left, .right: nil
+        case .rightTrigger: "Press R2 now: it should push back, then give way."
+        case .leftTrigger: "Press L2 now: it should push back, then give way."
+        case .light: "Red, green, blue."
+        }
+    }
+}
 #endif

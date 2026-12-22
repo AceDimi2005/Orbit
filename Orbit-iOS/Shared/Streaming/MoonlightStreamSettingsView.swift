@@ -568,6 +568,7 @@ struct MoonlightStreamSettingsView: View {
                     Toggle("DualSense only", isOn: settings.dualSenseOnly)
                 }
             }
+            NavigationLink("Test controller") { OrbitControllerCheckView(accent: accent) }
         } header: {
             sectionHeader("Game controller")
         } footer: {

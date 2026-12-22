@@ -159,6 +159,11 @@ final class MoonlightControllerHaptics {
         }
     }
 
+    /// What the system said when the grips would not shake, or nil.
+    func problem() async -> String? {
+        await withCheckedContinuation { answer in queue.async { [self] in answer.resume(returning: left?.problem ?? right?.problem) } }
+    }
+
     func stop() {
         queue.async { [self] in
             waveformGeneration += 1
@@ -171,23 +176,30 @@ final class MoonlightControllerHaptics {
     func rumble(low: UInt16, high: UInt16) {}
     func rumbleTriggers(left: UInt16, right: UInt16) {}
     func waveform(left: MoonlightHapticLevel, right: MoonlightHapticLevel) {}
+    func problem() async -> String? { nil }
     func stop() {}
     #endif
 }
 
 #if canImport(CoreHaptics)
-/// One actuator: an endless haptic event whose strength and sharpness follow `set`. Used on its owner's queue.
+/// One actuator: an endless haptic event whose strength follows `set`. Used on its owner's queue.
+///
+/// Built the way controllers are known to accept it: a plain player and `GCHapticDurationInfinite`. A length of its own
+/// ends the event after a while, for good in a game that never falls silent. Controllers only take a strength; what
+/// was sharp or dull is already in which side shakes.
 private final class MoonlightHapticVoice {
     private let haptics: GCDeviceHaptics
     private let locality: GCHapticsLocality
     private let queue: DispatchQueue
     private var engine: CHHapticEngine?
-    private var player: CHHapticAdvancedPatternPlayer?
+    private var player: CHHapticPatternPlayer?
     private var playing = false
-    private var current = MoonlightHapticLevel()
+    private var current: Float = 0
     private var silence = 0
     private var closed = false
     private var retry = DispatchTime.now()
+    /// Why this actuator can't shake, from the system. Nil once it does.
+    private(set) var problem: String?
 
     init(_ haptics: GCDeviceHaptics, _ locality: GCHapticsLocality, _ queue: DispatchQueue) {
         self.haptics = haptics
@@ -197,15 +209,16 @@ private final class MoonlightHapticVoice {
 
     func set(_ level: MoonlightHapticLevel) {
         guard !closed else { return }
-        let wanted = level.intensity <= 0.02 ? MoonlightHapticLevel(intensity: 0, sharpness: current.sharpness) : level
-        guard wanted != current else { return }
+        let wanted = level.intensity <= 0.02 ? 0 : min(1, level.intensity)
+        // A waveform asks a hundred times a second: only what a hand can tell apart goes to the controller.
+        guard wanted != current, wanted == 0 || current == 0 || abs(wanted - current) >= 0.02 else { return }
         current = wanted
         play()
     }
 
     private func play() {
         silence += 1
-        if current.intensity == 0 {
+        if current == 0 {
             guard playing else { return }
             send()
             // Leave the player running for a moment: starting it again costs more than silence does.
@@ -218,57 +231,71 @@ private final class MoonlightHapticVoice {
             return
         }
         guard prepare() else { return }
-        if !playing {
-            do {
-                try engine?.start()
-                try player?.start(atTime: CHHapticTimeImmediate)
-                playing = true
-            } catch {
-                discard()
-                retry = .now() + 1
-                return
-            }
-        }
         send()
+        guard !playing else { return }
+        do {
+            try player?.start(atTime: CHHapticTimeImmediate)
+            playing = true
+            send()
+        } catch {
+            failed(error)
+        }
     }
 
     private func send() {
-        try? player?.sendParameters([
-            CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: current.intensity, relativeTime: 0),
-            // Added to the event's own 0.5.
-            CHHapticDynamicParameter(parameterID: .hapticSharpnessControl, value: current.sharpness - 0.5, relativeTime: 0),
-        ], atTime: CHHapticTimeImmediate)
+        do {
+            try player?.sendParameters([CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: current, relativeTime: 0)],
+                                       atTime: CHHapticTimeImmediate)
+        } catch where playing {
+            failed(error)
+        } catch {
+            // Before the first start some systems take no parameters yet; they are sent again right after it.
+        }
     }
 
     private func prepare() -> Bool {
         if player != nil { return true }
         // An engine that would not start is not asked again for every haptic update.
         guard DispatchTime.now() >= retry else { return false }
-        guard let engine = engine ?? haptics.createEngine(withLocality: locality) else { return false }
-        self.engine = engine
-        // The controller slept or the haptic server restarted: build everything again and carry on.
-        engine.resetHandler = { [weak self, weak engine] in self?.lost(engine, resume: true) }
-        engine.stoppedHandler = { [weak self, weak engine] _ in self?.lost(engine, resume: false) }
-        let event = CHHapticEvent(eventType: .hapticContinuous,
-                                  parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
-                                               CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)],
-                                  relativeTime: 0, duration: 3600)
-        do {
-            try engine.start()
-            player = try engine.makeAdvancedPlayer(with: CHHapticPattern(events: [event], parameters: []))
-            return true
-        } catch {
-            discard()
+        guard let engine = haptics.createEngine(withLocality: locality) else {
+            problem = "This controller has no haptics here."
             retry = .now() + 1
             return false
         }
+        self.engine = engine
+        // The controller slept or the haptic server restarted: build everything again and carry on.
+        engine.resetHandler = { [weak self, weak engine] in self?.lost(engine, resume: true) }
+        engine.stoppedHandler = { [weak self, weak engine] _ in self?.lost(engine, resume: true) }
+        let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: 1)],
+                                  relativeTime: 0, duration: TimeInterval(GCHapticDurationInfinite))
+        do {
+            try engine.start()
+            player = try engine.makePlayer(with: CHHapticPattern(events: [event], parameters: []))
+            problem = nil
+            return true
+        } catch {
+            failed(error)
+            return false
+        }
+    }
+
+    private func failed(_ error: Error) {
+        let error = error as NSError
+        problem = "\(error.localizedDescription) (\(error.domain) \(error.code))"
+        discard()
+        retry = .now() + 1
     }
 
     private func lost(_ lost: CHHapticEngine?, resume: Bool) {
         queue.async { [weak self] in
             guard let self, !self.closed, let lost, lost === self.engine else { return }
             self.discard()
-            if resume, self.current.intensity > 0 { self.play() }
+            self.retry = .now() + 0.2
+            guard resume, self.current > 0 else { return }
+            self.queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                guard let self, !self.closed, self.current > 0, self.player == nil else { return }
+                self.play()
+            }
         }
     }
 
