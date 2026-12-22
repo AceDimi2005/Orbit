@@ -173,7 +173,7 @@ final class StreamSettingsTests: XCTestCase {
             XCTAssertFalse(settings.isRemote(address: address, narrowPath: false), address)
             XCTAssertTrue(settings.isRemote(address: address, narrowPath: true), address)
         }
-        for address in ["100.123.3.26", "pc.tail1234.ts.net", "203.0.113.7", "172.32.0.1"] {
+        for address in ["100.101.102.103", "pc.tail1234.ts.net", "203.0.113.7", "172.32.0.1"] {
             XCTAssertTrue(settings.isRemote(address: address, narrowPath: false), address)
         }
         XCTAssertTrue(MoonlightStreamSession.terminationMessage(-101)?.contains("H.264") == true)

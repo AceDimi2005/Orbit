@@ -276,7 +276,7 @@ enum OrbitPCSyncTests {
     }
 
     private static let wifi = OrbitNetworkPath.Interface(name: "en0", addresses: ["192.168.1.40", "fe80::1%en0"], mtu: 1500)
-    private static let tailscale = OrbitNetworkPath.Interface(name: "utun4", addresses: ["100.89.236.7", "fd7a:115c:a1e0::e632:ec07"], isPointToPoint: true, mtu: 1280)
+    private static let tailscale = OrbitNetworkPath.Interface(name: "utun4", addresses: ["100.101.102.104", "fd7a:115c:a1e0::104"], isPointToPoint: true, mtu: 1280)
 
     /// How this device reaches an address, from the local address the system picks and the interface that has it.
     static func checkNetworkPaths() {
@@ -286,8 +286,8 @@ enum OrbitPCSyncTests {
         let unknownMTU = OrbitNetworkPath.Interface(name: "en8", addresses: ["10.0.0.10"])
         let all = [wifi, tailscale, cellular, wireGuard, pppoe, unknownMTU]
         for (local, name, tunnel, viaTailscale, small) in [
-            ("192.168.1.40", "en0", false, false, false), ("100.89.236.7", "utun4", true, true, true),
-            ("fd7a:115c:a1e0::e632:ec07", "utun4", true, true, true),
+            ("192.168.1.40", "en0", false, false, false), ("100.101.102.104", "utun4", true, true, true),
+            ("fd7a:115c:a1e0::104", "utun4", true, true, true),
             // A carrier's own 100.64.0.0/10 address is not Tailscale's.
             ("100.72.14.3", "pdp_ip0", true, false, true),
             ("10.8.0.2", "utun5", true, false, true), ("10.0.0.9", "en7", false, false, true), ("10.0.0.10", "en8", false, false, false),
@@ -308,14 +308,14 @@ enum OrbitPCSyncTests {
 
     /// Away from home the LAN address may still answer, passed on by a Tailscale subnet router there.
     static func checkDetour() {
-        let lan = "192.168.1.196", secondary = "100.123.3.26", t0 = Date(timeIntervalSince1970: 20_000)
+        let lan = "192.168.1.196", secondary = "100.101.102.103", t0 = Date(timeIntervalSince1970: 20_000)
         let atHome = OrbitNetworkPath(localAddress: "192.168.1.40", among: [wifi, tailscale])
-        let away = OrbitNetworkPath(localAddress: "100.89.236.7", among: [wifi, tailscale])
+        let away = OrbitNetworkPath(localAddress: "100.101.102.104", among: [wifi, tailscale])
         check(OrbitNetworkPath.isDetour(away, primary: lan, secondary: "pc.tail1234.ts.net"), "a MagicDNS name goes straight too")
         check(!OrbitNetworkPath.isDetour(atHome, primary: lan, secondary: secondary) && !OrbitNetworkPath.isDetour(nil, primary: lan, secondary: secondary),
               "Wi-Fi, or an unknown way, is no detour")
         check(!OrbitNetworkPath.isDetour(away, primary: lan, secondary: "10.8.0.2"), "another VPN's address may not answer over Tailscale")
-        check(!OrbitNetworkPath.isDetour(away, primary: "100.123.3.26", secondary: "pc.tail1234.ts.net"), "the PC's own Tailscale address is no detour")
+        check(!OrbitNetworkPath.isDetour(away, primary: "100.101.102.103", secondary: "pc.tail1234.ts.net"), "the PC's own Tailscale address is no detour")
 
         // At home: as ever.
         var route = OrbitAddressRoute(primary: lan, secondary: secondary)
