@@ -1799,7 +1799,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1838,7 +1838,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1867,7 +1867,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1897,7 +1897,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1930,7 +1930,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1964,7 +1964,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1994,7 +1994,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.watchkitapp.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2024,7 +2024,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.watchkitapp.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2058,7 +2058,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2091,7 +2091,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2130,7 +2130,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit;
 				PRODUCT_MODULE_NAME = OrbitMac;
 				PRODUCT_NAME = Orbit;
@@ -2167,7 +2167,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit;
 				PRODUCT_MODULE_NAME = OrbitMac;
 				PRODUCT_NAME = Orbit;
@@ -2196,7 +2196,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2228,7 +2228,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2259,7 +2259,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.notificationservice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -2289,7 +2289,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				ORBIT_APP_GROUP_IDENTIFIER = group.com.dimitrie.orbit;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dimitrie.orbit.notificationservice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
