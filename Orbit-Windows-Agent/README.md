@@ -364,6 +364,8 @@ Sunshine dă jocurilor un controller fără placă de sunet, așa că ele nu îi
 
 Serverul USB/IP ascultă doar pe `127.0.0.1`. După conectare, agentul pune la loc dispozitivele de sunet implicite, dacă Windows le mută pe controller. Eliminare manuală: **Settings → Apps → USBip**.
 
+Proba pe un PC adevărat, din folderul repo-ului, cu Python-ul agentului: `python tools\check_dualsense_on_pc.py` conectează controllerul software cam 20 de secunde și verifică butoanele, efectele triggerelor, haptic feedback-ul și sunetul prin API-urile Windows pe care le folosesc jocurile.
+
 ## Costul curentului și rezumatul lunar
 
 Agentul estimează energia consumată de PC și costul ei (funcția `energy`) și ține evidența jocurilor pentru rezumatul lunar (`summary`). În aplicație (Orbit Pro): **Tools → Electricity Cost** și **Tools → Monthly Summary** pe iPhone și iPad, cardul **This Month** din **Sessions** pe Mac. Pe PC, meniul din tray **Electricity price...** arată țara, prețul și sursa lui.
