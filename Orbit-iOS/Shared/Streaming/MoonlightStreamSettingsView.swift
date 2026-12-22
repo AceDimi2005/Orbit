@@ -51,6 +51,24 @@ enum MoonlightStreamSettingsCopy {
     }
 
     static let framePacing = "Frame pacing smooths jitter for a little more latency."
+
+    /// The Controller section's note.
+    static var controller: String {
+        var text = "PlayStation features give the PC your controller's touchpad, motion and light. Turn them off for a game that only knows Xbox controllers."
+        text += " Adaptive triggers and DualSense haptics also need a host that creates a DualSense on the PC: Vibepollo, or Sunshine with its virtual HID driver. In Steam, turn Steam Input off for that game."
+        #if os(macOS)
+        text += " Controller (USB) plays the speaker's sounds on the DualSense itself, connected with a cable."
+        #else
+        text += " The controller's own speaker can't be reached from this device, so its sounds play with the stream."
+        #endif
+        return text
+    }
+
+    /// "Controller speaker sounds" where the only choice is whether they play.
+    static func speakerSounds(_ settings: Binding<MoonlightStreamSettings>) -> Binding<Bool> {
+        Binding(get: { settings.wrappedValue.effectiveControllerSpeaker != .off },
+                set: { settings.wrappedValue.controllerSpeaker = $0 ? .device : .off })
+    }
 }
 
 #if os(tvOS)
@@ -123,6 +141,19 @@ struct MoonlightStreamSettingsView: View {
                     Text("Controls")
                 } footer: {
                     Text("The Siri Remote's touch surface moves the PC's pointer and a click selects. Game controllers paired with Apple TV work in every game. Press Menu during a stream for the controls.")
+                }
+
+                Section {
+                    Toggle("PlayStation features", isOn: settings.playStationFeatures)
+                    Toggle("Vibration and haptics", isOn: settings.controllerVibration)
+                    if store.settings.playStationFeatures {
+                        Toggle("Adaptive triggers", isOn: settings.adaptiveTriggers)
+                        Toggle("Controller speaker sounds", isOn: MoonlightStreamSettingsCopy.speakerSounds(settings))
+                    }
+                } header: {
+                    Text("Game controller")
+                } footer: {
+                    Text(MoonlightStreamSettingsCopy.controller)
                 }
 
                 Section {
@@ -311,6 +342,7 @@ struct MoonlightStreamSettingsView: View {
                 qualitySection
                 pictureSection
                 controlsSection
+            controllerSection
                 audioSection
                 pcSection
                 networkSection
@@ -496,6 +528,28 @@ struct MoonlightStreamSettingsView: View {
             #else
             footnote("Click the video to capture the mouse and keyboard. ⌃⌥⇧Z releases them, ⌃⌥⇧F switches full screen and ⌃⌥⇧Q ends the stream. Game controllers work automatically.")
             #endif
+        }
+        .modifier(OrbitStreamSettingsRowBackground())
+    }
+
+    private var controllerSection: some View {
+        Section {
+            Toggle("PlayStation features", isOn: settings.playStationFeatures)
+            Toggle("Vibration and haptics", isOn: settings.controllerVibration)
+            if store.settings.playStationFeatures {
+                Toggle("Adaptive triggers", isOn: settings.adaptiveTriggers)
+                #if os(macOS)
+                Picker("Controller speaker", selection: settings.controllerSpeaker) {
+                    ForEach(MoonlightStreamSettings.ControllerSpeaker.available) { choice in Text(choice.title).tag(choice) }
+                }
+                #else
+                Toggle("Controller speaker sounds", isOn: MoonlightStreamSettingsCopy.speakerSounds(settings))
+                #endif
+            }
+        } header: {
+            sectionHeader("Game controller")
+        } footer: {
+            footnote(MoonlightStreamSettingsCopy.controller)
         }
         .modifier(OrbitStreamSettingsRowBackground())
     }

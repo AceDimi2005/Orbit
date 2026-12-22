@@ -13,6 +13,9 @@ final class MoonlightAudioRenderer {
     private var samplesPerFrame = 240
     private var decodeBuffer: [Float] = []
     private let ring = MoonlightAudioRing()
+    /// What the game plays through the controller's speaker, mixed into the stream's own sound.
+    private let speakerRing = MoonlightAudioRing()
+    private var speakerNode: AVAudioSourceNode?
 
     func initialize(_ configuration: OPUS_MULTISTREAM_CONFIGURATION) -> Int32 {
         cleanup()
@@ -47,6 +50,17 @@ final class MoonlightAudioRenderer {
         let engine = AVAudioEngine()
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
+        if let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: MoonlightControllerAudio.sampleRate, channels: 2) {
+            let speakerRing = self.speakerRing
+            speakerRing.configure(channels: 2, capacityFrames: 3840, prerollFrames: 960)
+            let speaker = AVAudioSourceNode(format: speakerFormat) { _, _, frameCount, audioBufferList -> OSStatus in
+                speakerRing.read(frames: Int(frameCount), into: UnsafeMutableAudioBufferListPointer(audioBufferList))
+                return noErr
+            }
+            engine.attach(speaker)
+            engine.connect(speaker, to: engine.mainMixerNode, format: speakerFormat)
+            speakerNode = speaker
+        }
         engine.prepare()
         do {
             try engine.start()
@@ -71,9 +85,12 @@ final class MoonlightAudioRenderer {
         if let engine {
             engine.stop()
             if let sourceNode { engine.detach(sourceNode) }
+            if let speakerNode { engine.detach(speakerNode) }
         }
         engine = nil
         sourceNode = nil
+        speakerNode = nil
+        speakerRing.clear()
         if let decoder { opus_multistream_decoder_destroy(decoder) }
         decoder = nil
         ring.clear()
@@ -93,6 +110,12 @@ final class MoonlightAudioRenderer {
         guard decoded > 0 else { return }
         ring.write(decodeBuffer, frames: Int(decoded))
     }
+
+    /// Stereo samples for the controller's speaker, played here. Called on the control stream's thread.
+    func playControllerSpeaker(_ samples: [Float], restart: Bool) {
+        if restart { speakerRing.clear() }
+        speakerRing.write(samples, frames: samples.count / 2)
+    }
 }
 
 /// Interleaved float ring buffer shared between the decode thread and the audio render callback.
@@ -103,10 +126,16 @@ final class MoonlightAudioRing {
     private var readIndex = 0
     private var writeIndex = 0
     private var availableFrames = 0
+    /// Frames to collect before playing starts, and again after running dry: samples that arrive in small packets
+    /// over the network would crackle otherwise.
+    private var prerollFrames = 0
+    private var filling = false
     private let lock = OSAllocatedUnfairLock()
 
-    func configure(channels: Int, capacityFrames: Int) {
+    func configure(channels: Int, capacityFrames: Int, prerollFrames: Int = 0) {
         lock.withLock {
+            self.prerollFrames = prerollFrames
+            filling = prerollFrames > 0
             self.channels = max(1, channels)
             self.capacityFrames = max(256, capacityFrames)
             storage = [Float](repeating: 0, count: self.capacityFrames * self.channels)
@@ -115,7 +144,7 @@ final class MoonlightAudioRing {
     }
 
     func clear() {
-        lock.withLock { readIndex = 0; writeIndex = 0; availableFrames = 0 }
+        lock.withLock { readIndex = 0; writeIndex = 0; availableFrames = 0; filling = prerollFrames > 0 }
     }
 
     func write(_ samples: [Float], frames: Int) {
@@ -144,24 +173,49 @@ final class MoonlightAudioRing {
         }
     }
 
+    /// Frames that may be played now. Called with the lock held.
+    private func playable(_ frames: Int) -> Int {
+        if filling, availableFrames >= max(prerollFrames, 1) { filling = false }
+        guard !filling else { return 0 }
+        if availableFrames < frames { filling = prerollFrames > 0 }
+        return min(frames, availableFrames)
+    }
+
+    private func consume(_ frames: Int) {
+        if capacityFrames > 0 { readIndex = (readIndex + frames) % capacityFrames }
+        availableFrames -= frames
+    }
+
+    /// Fills this ring's channels of an interleaved buffer that has `stride` channels; missing data becomes silence.
+    func read(frames: Int, interleaved output: UnsafeMutablePointer<Float>, stride: Int) {
+        lock.withLockUnchecked {
+            let ready = playable(frames)
+            for frame in 0..<frames {
+                for channel in 0..<channels {
+                    output[frame * stride + channel] = frame < ready ? storage[((readIndex + frame) % capacityFrames) * channels + channel] : 0
+                }
+            }
+            consume(ready)
+        }
+    }
+
     /// Fills a deinterleaved buffer list; missing data becomes silence.
     func read(frames: Int, into buffers: UnsafeMutableAudioBufferListPointer) {
         lock.withLock {
+            let ready = playable(frames)
             let channelBuffers = buffers.count
             for channel in 0..<channelBuffers {
                 guard let data = buffers[channel].mData else { continue }
                 let output = data.assumingMemoryBound(to: Float.self)
                 for frame in 0..<frames {
-                    if frame < availableFrames, channel < channels {
+                    if frame < ready, channel < channels {
                         output[frame] = storage[((readIndex + frame) % capacityFrames) * channels + channel]
                     } else {
                         output[frame] = 0
                     }
                 }
             }
-            let consumed = min(frames, availableFrames)
-            if capacityFrames > 0 { readIndex = (readIndex + consumed) % capacityFrames }
-            availableFrames -= consumed
+            consume(ready)
         }
     }
 }

@@ -155,8 +155,9 @@ public final class MoonlightStreamSession: ObservableObject {
         box.streamConfig.height = Int32(size.height)
         box.streamConfig.fps = Int32(settings.frameRate)
         box.streamConfig.bitrate = Int32(bitrateKbps)
-        box.streamConfig.packetSize = settings.packetSize.bytes
-        switch settings.packetSize {
+        let packetSize = settings.packetSize(for: parameters.address)
+        box.streamConfig.packetSize = packetSize.bytes
+        switch packetSize {
         case .auto: box.streamConfig.streamingRemotely = STREAM_CFG_AUTO
         case .home: box.streamConfig.streamingRemotely = STREAM_CFG_LOCAL
         case .remote: box.streamConfig.streamingRemotely = STREAM_CFG_REMOTE
@@ -206,6 +207,23 @@ public final class MoonlightStreamSession: ObservableObject {
         box.connectionCallbacks.connectionStarted = { MoonlightSessionCore.current?.connectionStarted() }
         box.connectionCallbacks.connectionTerminated = { code in MoonlightSessionCore.current?.connectionTerminated(code) }
         box.connectionCallbacks.rumble = { number, low, high in MoonlightSessionCore.current?.controllers.rumble(controller: number, low: low, high: high) }
+        box.connectionCallbacks.rumbleTriggers = { number, left, right in
+            MoonlightSessionCore.current?.controllers.rumbleTriggers(controller: number, left: left, right: right)
+        }
+        box.connectionCallbacks.setMotionEventState = { number, type, rate in
+            MoonlightSessionCore.current?.controllers.setMotion(controller: number, type: type, rate: rate)
+        }
+        box.connectionCallbacks.setControllerLED = { number, red, green, blue in
+            MoonlightSessionCore.current?.controllers.setLight(controller: number, red: red, green: green, blue: blue)
+        }
+        box.connectionCallbacks.setAdaptiveTriggers = { number, flags, typeLeft, typeRight, left, right in
+            func effect(_ flag: Int32, _ type: UInt8, _ bytes: UnsafeMutablePointer<UInt8>?) -> MoonlightTriggerEffect? {
+                guard Int32(flags) & flag != 0, let bytes else { return nil }
+                return MoonlightTriggerEffect(type: type, parameters: Array(UnsafeBufferPointer(start: bytes, count: Int(DS_EFFECT_PAYLOAD_SIZE))))
+            }
+            MoonlightSessionCore.current?.controllers.setTriggers(controller: number, left: effect(DS_EFFECT_LEFT_TRIGGER, typeLeft, left),
+                                                                  right: effect(DS_EFFECT_RIGHT_TRIGGER, typeRight, right))
+        }
         box.connectionCallbacks.connectionStatusUpdate = { status in MoonlightSessionCore.current?.connectionStatus(status) }
         box.connectionCallbacks.setHdrMode = { enabled in MoonlightSessionCore.current?.hdrChanged(enabled) }
         OrbitMoonlightInstallLogCallback(&box.connectionCallbacks)
@@ -215,7 +233,7 @@ public final class MoonlightStreamSession: ObservableObject {
         }
 
         let core = MoonlightSessionCore(session: self, renderer: renderer, box: box, framePacing: settings.framePacing, headless: headless,
-                                        silent: headless || settings.muteLocalAudio)
+                                        silent: headless || settings.muteLocalAudio, controllers: settings.controllerOptions)
         self.core = core
         MoonlightSessionCore.setCurrent(core)
         if !headless {
@@ -230,9 +248,14 @@ public final class MoonlightStreamSession: ObservableObject {
             setKeepAwake(true, reason: "Orbit is streaming \(parameters.appName) from \(parameters.hostName)")
         }
 
+        let audioFeatures = headless ? 0 : settings.controllerOptions.featureFlags
         let thread = Thread {
             // The library is a singleton: make sure any previous connection is fully torn down.
             LiStopConnection()
+            OrbitSetControllerAudioHandler(audioFeatures == 0 ? nil : { type, payload, length in
+                guard let payload, length > 0 else { return }
+                MoonlightSessionCore.current?.controllers.audio.receive(type: type, bytes: UnsafeRawBufferPointer(start: payload, count: Int(length)))
+            }, audioFeatures)
             let result = LiStartConnection(&box.serverInfo, &box.streamConfig, &box.connectionCallbacks,
                                            &box.videoCallbacks, &box.audioCallbacks, nil, 0, nil, 0)
             core.startFinished(result)
@@ -280,6 +303,7 @@ public final class MoonlightStreamSession: ObservableObject {
 
     func handleStarted() {
         phase = .streaming
+        core?.controllers.connectionEstablished()
         statisticsTimer?.invalidate()
         statisticsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tickStatistics() }
@@ -510,7 +534,7 @@ final class MoonlightSessionCore: @unchecked Sendable {
     weak var session: MoonlightStreamSession?
     let renderer: MoonlightVideoRenderer
     let audio = MoonlightAudioRenderer()
-    let controllers = MoonlightControllerBridge()
+    let controllers: MoonlightControllerBridge
     let counters = MoonlightFrameCounters()
     let box: MoonlightConnectionBox
     let framePacing: Bool
@@ -523,13 +547,16 @@ final class MoonlightSessionCore: @unchecked Sendable {
     private var failureMessage: String?
 
     init(session: MoonlightStreamSession, renderer: MoonlightVideoRenderer, box: MoonlightConnectionBox, framePacing: Bool, headless: Bool = false,
-         silent: Bool = false) {
+         silent: Bool = false, controllers options: MoonlightControllerOptions = MoonlightControllerOptions()) {
         self.session = session
         self.renderer = renderer
         self.box = box
         self.framePacing = framePacing
         self.headless = headless
         self.silent = headless || silent
+        controllers = MoonlightControllerBridge(options: options)
+        let audio = self.audio
+        controllers.audio.configure(speaker: options.speaker) { samples, restart in audio.playControllerSpeaker(samples, restart: restart) }
     }
 
     private func onMain(_ body: @escaping @MainActor (MoonlightStreamSession) -> Void) {

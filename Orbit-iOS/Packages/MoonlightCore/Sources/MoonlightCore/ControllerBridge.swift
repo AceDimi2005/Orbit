@@ -1,7 +1,8 @@
+import CMoonlight
 import Foundation
 import GameController
-#if canImport(CoreHaptics)
-import CoreHaptics
+#if os(macOS)
+import CoreAudio
 #endif
 
 /// One moment of a gamepad as the host sees it: Xbox button flags (A_FLAG…), triggers 0…255 and sticks
@@ -30,7 +31,11 @@ public struct MoonlightGamepadState: Equatable, Sendable {
     }
 }
 
-/// Forwards connected game controllers (and the Siri Remote on tvOS) to the host and plays rumble.
+/// Forwards connected game controllers (and the Siri Remote on tvOS) to the host and plays back what games do to
+/// them: rumble, and on a DualSense its haptics, adaptive triggers, light and speaker.
+///
+/// A controller is announced to the host once the connection is up (`connectionEstablished`): the host ignores
+/// anything sent earlier, and a button pressed before the announcement would make it guess an Xbox controller.
 ///
 /// The value handlers live on the shared `GCController` objects, so only one bridge can own them. A stream
 /// that starts while the previous one is still being torn down takes them over (`start`), and the older
@@ -39,11 +44,22 @@ final class MoonlightControllerBridge {
     private var observers: [NSObjectProtocol] = []
     private var slots: [ObjectIdentifier: Int] = [:]
     private var controllers: [Int: GCController] = [:]
+    private var pads: [Int: Pad] = [:]
     /// Siri Remotes (micro gamepads): they move the pointer and take no gamepad slot.
     private var remotes: [ObjectIdentifier: GCController] = [:]
-    private var rumblers: [Int: MoonlightRumble] = [:]
     private var remoteLastPoint: CGPoint?
     private var active = false
+    /// The host takes input now.
+    private var connected = false
+    /// Controllers the host has been told about (for tests).
+    private(set) var announced = 0
+    private var batteryTimer: Timer?
+    #if os(macOS)
+    private var usbOutputs: [Int: MoonlightControllerUSBAudio] = [:]
+    private var usbListener: AudioObjectPropertyListenerBlock?
+    #endif
+    let audio = MoonlightControllerAudio()
+    var options: MoonlightControllerOptions
     /// The on-screen controller's slot while it is shown; it never shares a slot with a physical controller.
     private(set) var virtualSlot: Int?
     /// The on-screen controller steps aside when a physical controller connects (its Automatic mode): it lets go of
@@ -54,6 +70,52 @@ final class MoonlightControllerBridge {
     var onPhysicalControllersChanged: ((Int) -> Void)?
     /// The on-screen controller let go of its slot for a physical controller.
     var onVirtualYielded: (() -> Void)?
+
+    init(options: MoonlightControllerOptions = MoonlightControllerOptions()) {
+        self.options = options
+    }
+
+    /// What a gamepad in a slot has besides its buttons, and what it looked like before the stream.
+    private final class Pad {
+        let controller: GCController
+        let gamepad: GCExtendedGamepad
+        let profile: MoonlightControllerProfile
+        var haptics: MoonlightControllerHaptics?
+        var motion: MoonlightMotionForwarder?
+        var touches = [MoonlightControllerSensors.Touch(), MoonlightControllerSensors.Touch()]
+        var battery: (state: UInt8, percentage: UInt8)?
+        private let color: GCColor?
+        private var gestures: [(GCControllerElement, GCControllerElement.SystemGestureState)] = []
+
+        init(controller: GCController, gamepad: GCExtendedGamepad, profile: MoonlightControllerProfile) {
+            self.controller = controller
+            self.gamepad = gamepad
+            self.profile = profile
+            color = controller.light?.color
+            #if !os(tvOS)
+            // The PS (Xbox) and Create (Share) buttons belong to the game while it streams. Not on Apple TV, where
+            // they are the way back to the system.
+            for button in [gamepad.buttonHome, gamepad.buttonOptions].compactMap({ $0 }) {
+                gestures.append((button, button.preferredSystemGestureState))
+                button.preferredSystemGestureState = .disabled
+            }
+            #endif
+        }
+
+        func has(_ capability: Int32) -> Bool { profile.capabilities & capability != 0 }
+
+        /// Leaves the controller as it was found.
+        func restore() {
+            haptics?.stop()
+            motion?.stop()
+            if let dualSense = gamepad as? GCDualSenseGamepad {
+                dualSense.leftTrigger.setModeOff()
+                dualSense.rightTrigger.setModeOff()
+            }
+            if let color, has(LI_CCAP_RGB_LED) { controller.light?.color = color }
+            for (button, state) in gestures { button.preferredSystemGestureState = state }
+        }
+    }
 
     /// The bridge whose handlers are installed on the controllers right now.
     @MainActor private static weak var owner: MoonlightControllerBridge?
@@ -113,8 +175,15 @@ final class MoonlightControllerBridge {
                 controller.microGamepad?.buttonX.pressedChangedHandler = nil
             }
         }
-        rumblers.values.forEach { $0.stop() }
-        rumblers.removeAll()
+        batteryTimer?.invalidate()
+        batteryTimer = nil
+        #if os(macOS)
+        stopUSBOutputs()
+        #endif
+        pads.keys.forEach { audio.detach(slot: $0) }
+        pads.values.forEach { $0.restore() }
+        pads.removeAll()
+        connected = false
         controllers.removeAll()
         remotes.removeAll()
         slots.removeAll()
@@ -138,11 +207,15 @@ final class MoonlightControllerBridge {
         guard let slot = (0..<4).first(where: { controllers[$0] == nil }) else { return false }
         virtualSlot = slot
         virtualState = MoonlightGamepadState()
-        let supported = A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG | RB_FLAG
-            | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG
-        LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(LI_CTYPE_XBOX), UInt32(supported), UInt16(LI_CCAP_ANALOG_TRIGGERS))
-        sendVirtual()
+        announceVirtual()
         return true
+    }
+
+    private func announceVirtual() {
+        guard connected, let slot = virtualSlot else { return }
+        LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(LI_CTYPE_XBOX),
+                                     UInt32(MoonlightControllerProfile.standardButtons), UInt16(LI_CCAP_ANALOG_TRIGGERS))
+        sendVirtual()
     }
 
     /// The on-screen controller's new state; ignored while it has no slot.
@@ -154,7 +227,7 @@ final class MoonlightControllerBridge {
     }
 
     private func sendVirtual() {
-        guard let slot = virtualSlot else { return }
+        guard connected, let slot = virtualSlot else { return }
         let state = virtualState
         LiSendMultiControllerEvent(Int16(slot), activeMask, state.buttons, state.leftTrigger, state.rightTrigger,
                                    state.leftStickX, state.leftStickY, state.rightStickX, state.rightStickY)
@@ -165,17 +238,139 @@ final class MoonlightControllerBridge {
         virtualSlot = nil
         virtualState = MoonlightGamepadState()
         // Zeroed state with the updated mask tells the host the pad is gone (as for a physical controller).
-        LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0)
+        if connected { LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0) }
     }
 
-    /// Called from a library thread.
-    func rumble(controller index: UInt16, low: UInt16, high: UInt16) {
+    // MARK: Connection
+
+    /// The host is ready for input: tell it about every controller that was waiting.
+    @MainActor
+    func connectionEstablished() {
+        guard active, !connected else { return }
+        connected = true
+        pads.keys.sorted().forEach(announce)
+        announceVirtual()
+        batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.sendBatteries() }
+        #if os(macOS)
+        watchUSBOutputs()
+        #endif
+    }
+
+    private func announce(_ slot: Int) {
+        guard connected, let pad = pads[slot] else { return }
+        announced += 1
+        let owner = MoonlightControllerAudio.newOwner()
+        if pad.has(Int32(ORBIT_CCAP_CONTROLLER_HAPTICS)) || pad.has(Int32(ORBIT_CCAP_CONTROLLER_SPEAKER)) {
+            let haptics = pad.haptics
+            audio.attach(slot: slot, owner: owner) { left, right in haptics?.waveform(left: left, right: right) }
+        }
+        // Right before the arrival, on the same channel, so the host knows the name when it makes the controller.
+        if pad.has(Int32(ORBIT_CCAP_CONTROLLER_SPEAKER)) { _ = OrbitSendControllerSpeakerBinding(UInt8(slot), owner) }
+        LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(pad.profile.type), UInt32(pad.profile.buttons),
+                                     UInt16(truncatingIfNeeded: pad.profile.capabilities))
+        send(pad.gamepad, slot: slot)
+        sendBattery(slot)
+    }
+
+    private func sendBatteries() { pads.keys.forEach(sendBattery) }
+
+    private func sendBattery(_ slot: Int) {
+        guard connected, let pad = pads[slot], pad.has(LI_CCAP_BATTERY_STATE), let battery = pad.controller.battery else { return }
+        let reading = MoonlightControllerSensors.battery(battery)
+        guard pad.battery == nil || pad.battery! != reading else { return }
+        pad.battery = reading
+        LiSendControllerBatteryEvent(UInt8(slot), reading.state, reading.percentage)
+    }
+
+    // MARK: What the game does to the controller (called from library threads)
+
+    private func onPad(_ index: UInt16, _ body: @escaping (Pad) -> Void) {
         DispatchQueue.main.async { [self] in
-            guard active, let controller = controllers[Int(index)] else { return }
-            if rumblers[Int(index)] == nil { rumblers[Int(index)] = MoonlightRumble(controller: controller) }
-            rumblers[Int(index)]?.set(intensity: Float(max(low, high)) / 65535)
+            guard active, let pad = pads[Int(index)] else { return }
+            body(pad)
         }
     }
+
+    func rumble(controller index: UInt16, low: UInt16, high: UInt16) {
+        guard options.vibration else { return }
+        onPad(index) { $0.haptics?.rumble(low: low, high: high) }
+    }
+
+    func rumbleTriggers(controller index: UInt16, left: UInt16, right: UInt16) {
+        guard options.vibration else { return }
+        onPad(index) { $0.haptics?.rumbleTriggers(left: left, right: right) }
+    }
+
+    func setMotion(controller index: UInt16, type: UInt8, rate: UInt16) {
+        onPad(index) { $0.motion?.set(type: type, rate: Int(rate)) }
+    }
+
+    func setLight(controller index: UInt16, red: UInt8, green: UInt8, blue: UInt8) {
+        onPad(index) { pad in
+            guard pad.has(LI_CCAP_RGB_LED) else { return }
+            pad.controller.light?.color = GCColor(red: Float(red) / 255, green: Float(green) / 255, blue: Float(blue) / 255)
+        }
+    }
+
+    /// nil leaves that trigger as it is.
+    func setTriggers(controller index: UInt16, left: MoonlightTriggerEffect?, right: MoonlightTriggerEffect?) {
+        guard options.adaptiveTriggers, options.playStationFeatures else { return }
+        onPad(index) { pad in
+            guard let dualSense = pad.gamepad as? GCDualSenseGamepad else { return }
+            left?.apply(to: dualSense.leftTrigger)
+            right?.apply(to: dualSense.rightTrigger)
+        }
+    }
+
+    // MARK: A DualSense on a USB cable (Mac)
+
+    #if os(macOS)
+    /// The sound device appears a moment after the controller does, and comes and goes with the cable.
+    private func watchUSBOutputs() {
+        guard options.wantsHapticSamples || options.speaker == .controller, usbListener == nil else { return }
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.updateUSBOutputs() }
+        usbListener = listener
+        var address = Self.usbAddress
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
+        updateUSBOutputs()
+    }
+
+    private static let usbAddress = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+                                                               mElement: kAudioObjectPropertyElementMain)
+
+    private func updateUSBOutputs() {
+        guard connected, usbListener != nil else { return }
+        let slots = pads.keys.sorted().filter { pads[$0]?.gamepad is GCDualSenseGamepad }
+        let devices = slots.isEmpty ? [] : MoonlightControllerUSBAudio.connected()
+        // Nothing tells which sound device belongs to which controller: only sure when every DualSense has one.
+        let pairs = devices.count >= slots.count ? Array(zip(slots, devices)) : []
+        for (slot, output) in usbOutputs where !pairs.contains(where: { $0.0 == slot && $0.1 == output.device }) {
+            audio.setOutput(nil, slot: slot)
+            output.stop()
+            usbOutputs.removeValue(forKey: slot)
+        }
+        for (slot, device) in pairs {
+            let output = usbOutputs[slot] ?? MoonlightControllerUSBAudio(device: device)
+            usbOutputs[slot] = output
+            audio.setOutput(output, slot: slot)
+        }
+    }
+
+    private func stopUSBOutputs() {
+        if let usbListener {
+            var address = Self.usbAddress
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, usbListener)
+        }
+        usbListener = nil
+        for (slot, output) in usbOutputs {
+            audio.setOutput(nil, slot: slot)
+            output.stop()
+        }
+        usbOutputs.removeAll()
+    }
+    #endif
+
+    // MARK: Attaching
 
     /// Internal for tests; connected controllers arrive through `start` and the connect notification.
     func attach(_ controller: GCController) {
@@ -189,19 +384,27 @@ final class MoonlightControllerBridge {
             guard let slot = (0..<4).first(where: { controllers[$0] == nil && $0 != virtualSlot }) else { return }
             slots[key] = slot
             controllers[slot] = controller
-            let type: Int32
-            if pad is GCXboxGamepad { type = LI_CTYPE_XBOX }
-            else if pad is GCDualShockGamepad || pad is GCDualSenseGamepad { type = LI_CTYPE_PS }
-            else if controller.productCategory.localizedCaseInsensitiveContains("switch") || controller.productCategory.localizedCaseInsensitiveContains("nintendo") { type = LI_CTYPE_NINTENDO }
-            else { type = LI_CTYPE_UNKNOWN }
-            var capabilities = Int32(LI_CCAP_ANALOG_TRIGGERS)
-            if controller.haptics != nil { capabilities |= LI_CCAP_RUMBLE }
-            var supported = A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG | RB_FLAG
-                | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG
-            if pad is GCDualShockGamepad || pad is GCDualSenseGamepad { supported |= TOUCHPAD_FLAG }
-            LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(type), UInt32(supported), UInt16(capabilities))
+            let kind: MoonlightControllerProfile.Kind
+            if pad is GCXboxGamepad { kind = .xbox }
+            else if pad is GCDualSenseGamepad { kind = .dualSense }
+            else if pad is GCDualShockGamepad { kind = .dualShock }
+            else if controller.productCategory.localizedCaseInsensitiveContains("switch") || controller.productCategory.localizedCaseInsensitiveContains("nintendo") { kind = .nintendo }
+            else { kind = .other }
+            let profile = MoonlightControllerProfile(kind: kind, rumble: controller.haptics != nil,
+                                                     triggerRumble: MoonlightControllerHaptics.hasTriggerMotors(controller),
+                                                     gyro: controller.motion?.hasRotationRate == true, accelerometer: controller.motion != nil,
+                                                     light: controller.light != nil, battery: controller.battery != nil, options: options)
+            let entry = Pad(controller: controller, gamepad: pad, profile: profile)
+            if controller.haptics != nil, options.vibration { entry.haptics = MoonlightControllerHaptics(controller: controller) }
+            if let motion = controller.motion, entry.has(LI_CCAP_GYRO) || entry.has(LI_CCAP_ACCEL) {
+                entry.motion = MoonlightMotionForwarder(slot: slot, motion: motion)
+            }
+            pads[slot] = entry
             pad.valueChangedHandler = { [weak self] pad, _ in self?.send(pad, slot: slot) }
-            send(pad, slot: slot)
+            announce(slot)
+            #if os(macOS)
+            updateUSBOutputs()
+            #endif
             onPhysicalControllersChanged?(controllers.count)
         } else if let micro = controller.microGamepad {
             attachRemote(controller, micro)
@@ -214,13 +417,32 @@ final class MoonlightControllerBridge {
         // A Siri Remote has no gamepad slot to report gone.
         guard slot >= 0 else { remotes.removeValue(forKey: key); remoteLastPoint = nil; return }
         controllers.removeValue(forKey: slot)
-        rumblers.removeValue(forKey: slot)?.stop()
+        audio.detach(slot: slot)
+        pads.removeValue(forKey: slot)?.restore()
+        #if os(macOS)
+        updateUSBOutputs()
+        #endif
         // Zeroed state with the updated mask tells the host the pad is gone.
-        LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0)
+        if connected { LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0) }
         onPhysicalControllersChanged?(controllers.count)
     }
 
+    /// Fingers on a PlayStation controller's touchpad.
+    private func sendTouches(_ pad: GCExtendedGamepad, slot: Int) {
+        guard let entry = pads[slot], entry.has(LI_CCAP_TOUCHPAD) else { return }
+        let fingers: [GCControllerDirectionPad]
+        if let dualSense = pad as? GCDualSenseGamepad { fingers = [dualSense.touchpadPrimary, dualSense.touchpadSecondary] }
+        else if let dualShock = pad as? GCDualShockGamepad { fingers = [dualShock.touchpadPrimary, dualShock.touchpadSecondary] }
+        else { return }
+        for (index, finger) in fingers.enumerated() {
+            guard let touch = entry.touches[index].update(x: finger.xAxis.value, y: finger.yAxis.value) else { continue }
+            LiSendControllerTouchEvent(UInt8(slot), touch.event.rawValue, UInt32(index), touch.x, touch.y, touch.event == .up ? 0 : 1)
+        }
+    }
+
     private func send(_ pad: GCExtendedGamepad, slot: Int) {
+        guard connected else { return }
+        sendTouches(pad, slot: slot)
         var flags: Int32 = 0
         if pad.buttonA.isPressed { flags |= A_FLAG }
         if pad.buttonB.isPressed { flags |= B_FLAG }
@@ -237,8 +459,10 @@ final class MoonlightControllerBridge {
         if pad.buttonHome?.isPressed == true { flags |= SPECIAL_FLAG }
         if pad.leftThumbstickButton?.isPressed == true { flags |= LS_CLK_FLAG }
         if pad.rightThumbstickButton?.isPressed == true { flags |= RS_CLK_FLAG }
-        if let dualShock = pad as? GCDualShockGamepad, dualShock.touchpadButton.isPressed { flags |= TOUCHPAD_FLAG }
-        if let dualSense = pad as? GCDualSenseGamepad, dualSense.touchpadButton.isPressed { flags |= TOUCHPAD_FLAG }
+        if options.playStationFeatures {
+            if let dualShock = pad as? GCDualShockGamepad, dualShock.touchpadButton.isPressed { flags |= TOUCHPAD_FLAG }
+            if let dualSense = pad as? GCDualSenseGamepad, dualSense.touchpadButton.isPressed { flags |= TOUCHPAD_FLAG }
+        }
 
         func trigger(_ value: Float) -> UInt8 { UInt8(max(0, min(255, (value * 255).rounded()))) }
         func axis(_ value: Float) -> Int16 { Int16(max(-32768, min(32767, (value * 32767).rounded()))) }
@@ -268,53 +492,4 @@ final class MoonlightControllerBridge {
         let dy = Int(((last.y - point.y) * 900).rounded())
         if dx != 0 || dy != 0 { LiSendMouseMoveEvent(Int16(clamping: dx), Int16(clamping: dy)) }
     }
-}
-
-/// Continuous haptic player driven by the host's rumble values.
-final class MoonlightRumble {
-    #if canImport(CoreHaptics)
-    private var engine: CHHapticEngine?
-    private var player: CHHapticAdvancedPatternPlayer?
-    private var playing = false
-
-    init(controller: GCController) {
-        engine = controller.haptics?.createEngine(withLocality: .default)
-        try? engine?.start()
-    }
-
-    func set(intensity: Float) {
-        guard let engine else { return }
-        if intensity <= 0.02 {
-            if playing { try? player?.stop(atTime: CHHapticTimeImmediate); playing = false }
-            return
-        }
-        if player == nil {
-            let event = CHHapticEvent(eventType: .hapticContinuous,
-                                      parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
-                                                   CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.4)],
-                                      relativeTime: 0, duration: 3600)
-            if let pattern = try? CHHapticPattern(events: [event], parameters: []) {
-                player = try? engine.makeAdvancedPlayer(with: pattern)
-            }
-        }
-        guard let player else { return }
-        if !playing {
-            try? engine.start()
-            try? player.start(atTime: CHHapticTimeImmediate)
-            playing = true
-        }
-        try? player.sendParameters([CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: intensity, relativeTime: 0)],
-                                   atTime: CHHapticTimeImmediate)
-    }
-
-    func stop() {
-        try? player?.stop(atTime: CHHapticTimeImmediate)
-        engine?.stop(completionHandler: nil)
-        playing = false
-    }
-    #else
-    init(controller: GCController) {}
-    func set(intensity: Float) {}
-    func stop() {}
-    #endif
 }

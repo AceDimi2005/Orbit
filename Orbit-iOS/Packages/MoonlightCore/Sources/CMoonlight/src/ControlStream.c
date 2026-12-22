@@ -1,4 +1,5 @@
 #include "Limelight-internal.h"
+#include "OrbitMoonlightBridge.h"
 
 // This is a private header, but it just contains some time macros
 #include <enet/time.h>
@@ -1288,6 +1289,12 @@ static void controlReceiveThreadFunc(void* context) {
                 }
 
                 hdrEnabled = (enableByte != 0);
+            }
+
+            // Orbit: DualSense haptics and speaker samples go straight to their ring buffers
+            if (OrbitHandleControllerAudioPacket((uint16_t)ctlHdr->type, (const uint8_t*)(ctlHdr + 1), packetLength - (int)sizeof(*ctlHdr))) {
+                free(ctlHdr);
+                continue;
             }
 
             // Process client callbacks in a separate thread

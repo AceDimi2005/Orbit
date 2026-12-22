@@ -42,6 +42,10 @@ final class StreamSettingsTests: XCTestCase {
         settings.trackpadSensitivity = 1.7
         settings.unlockBitrate = true
         settings.onScreenController = .always
+        settings.playStationFeatures = false
+        settings.adaptiveTriggers = false
+        settings.controllerVibration = false
+        settings.controllerSpeaker = .off
         return settings
     }
 

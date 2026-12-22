@@ -1,4 +1,5 @@
 #include "Limelight-internal.h"
+#include "OrbitMoonlightBridge.h"
 
 static SOCKET inputSock = INVALID_SOCKET;
 static unsigned char currentAesIv[16];
@@ -69,6 +70,7 @@ typedef struct _PACKET_HOLDER {
         SS_TOUCH_PACKET touch;
         SS_PEN_PACKET pen;
         SS_CONTROLLER_ARRIVAL_PACKET controllerArrival;
+        ORBIT_SPEAKER_BINDING_PACKET speakerBinding;
         SS_CONTROLLER_TOUCH_PACKET controllerTouch;
         SS_CONTROLLER_MOTION_PACKET controllerMotion;
         SS_CONTROLLER_BATTERY_PACKET controllerBattery;
@@ -1460,6 +1462,48 @@ int LiSendPenEvent(uint8_t eventType, uint8_t toolType, uint8_t penButtons,
     memset(holder->packet.pen.zero2, 0, sizeof(holder->packet.pen.zero2));
     floatToNetfloat(contactAreaMajor, holder->packet.pen.contactAreaMajor);
     floatToNetfloat(contactAreaMinor, holder->packet.pen.contactAreaMinor);
+
+    err = LbqOfferQueueItem(&packetQueue, holder, &holder->entry);
+    if (err != LBQ_SUCCESS) {
+        LC_ASSERT(err == LBQ_BOUND_EXCEEDED);
+        Limelog("Input queue reached maximum size limit\n");
+        freePacketHolder(holder);
+    }
+
+    return err;
+}
+
+_Static_assert(sizeof(ORBIT_SPEAKER_BINDING_PACKET) == 20, "speaker binding packet layout");
+
+int OrbitSendControllerSpeakerBinding(uint8_t controllerNumber, uint64_t owner) {
+    PPACKET_HOLDER holder;
+    int err;
+
+    if (!initialized) {
+        return -2;
+    }
+
+    if (!IS_SUNSHINE() || owner == 0) {
+        return LI_ERR_UNSUPPORTED;
+    }
+
+    controllerNumber %= MAX_GAMEPADS;
+
+    holder = allocatePacketHolder(0);
+    if (holder == NULL) {
+        return -1;
+    }
+
+    // The same reliable channel as the arrival event that follows, so the host reads this one first
+    holder->channelId = CTRL_CHANNEL_GAMEPAD_BASE + controllerNumber;
+    holder->enetPacketFlags = ENET_PACKET_FLAG_RELIABLE;
+
+    holder->packet.speakerBinding.header.size = BE32(sizeof(ORBIT_SPEAKER_BINDING_PACKET) - sizeof(uint32_t));
+    holder->packet.speakerBinding.header.magic = LE32(ORBIT_SPEAKER_BINDING_MAGIC);
+    holder->packet.speakerBinding.controllerNumber = LE16(controllerNumber);
+    holder->packet.speakerBinding.version = LE16(1);
+    holder->packet.speakerBinding.ownerLow = LE32((uint32_t)owner);
+    holder->packet.speakerBinding.ownerHigh = LE32((uint32_t)(owner >> 32));
 
     err = LbqOfferQueueItem(&packetQueue, holder, &holder->entry);
     if (err != LBQ_SUCCESS) {

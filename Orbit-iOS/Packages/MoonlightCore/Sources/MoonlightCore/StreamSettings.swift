@@ -159,6 +159,32 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         }
     }
 
+    /// Where a game's controller-speaker sounds play (DualSense).
+    public enum ControllerSpeaker: String, Codable, CaseIterable, Identifiable, Sendable {
+        /// Mixed into the stream's own sound.
+        case device
+        /// The controller's own speaker: a DualSense on a USB cable, on the Mac. Apple's systems send no sound to a
+        /// controller over Bluetooth.
+        case controller
+        case off
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .device: return "With the stream"
+            case .controller: return "Controller (USB)"
+            case .off: return "Off"
+            }
+        }
+        /// The choices this device can carry out.
+        public static var available: [ControllerSpeaker] {
+            #if os(macOS)
+            return allCases
+            #else
+            return [.device, .off]
+            #endif
+        }
+    }
+
     public var resolution: Resolution = .hd1080
     /// 16:9 or this screen's shape. Apple TV always streams 16:9 (see `effectiveAspect`).
     public var aspect: AspectMode = .widescreen
@@ -187,6 +213,17 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
     /// The on-screen game controller on iPhone and iPad. Off by default: most Orbit streams are the PC's desktop,
     /// and the Controller button in the stream's controls shows it whenever it is wanted.
     public var onScreenController: OnScreenControllerMode = .off
+    /// The PC sees a PlayStation controller with touchpad, motion, light, adaptive triggers and haptics. Off, it sees
+    /// an Xbox one, for games that only know that.
+    public var playStationFeatures = true
+    public var adaptiveTriggers = true
+    /// Rumble and the DualSense's haptics, for every controller.
+    public var controllerVibration = true
+    public var controllerSpeaker: ControllerSpeaker = .device
+    /// `controllerSpeaker`, or the nearest thing this device can do (the settings may come from a Mac).
+    public var effectiveControllerSpeaker: ControllerSpeaker {
+        ControllerSpeaker.available.contains(controllerSpeaker) ? controllerSpeaker : .device
+    }
 
     /// Every frame rate Orbit offers; `MoonlightDeviceCapabilities.frameRateOptions` keeps those this display can show.
     public static let frameRateOptions = [30, 60, 90, 120, 144, 165, 240]
@@ -204,7 +241,7 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case resolution, aspect, frameRate, customBitrateKbps, usesRecommendedBitrate, codec, hdr, audio, playAudioOnHost,
              optimizeGameSettings, framePacing, quitAppOnDisconnect, showStatistics, touchMode, packetSize, trackpadSensitivity,
-             unlockBitrate, onScreenController
+             unlockBitrate, onScreenController, playStationFeatures, adaptiveTriggers, controllerVibration, controllerSpeaker
     }
 
     /// Every field is read on its own: a value this build cannot read (a choice added by a newer build, a value of
@@ -241,6 +278,25 @@ public struct MoonlightStreamSettings: Codable, Equatable, Sendable {
         trackpadSensitivity = sensitivity.isFinite ? sensitivity : defaults.trackpadSensitivity
         unlockBitrate = value(.unlockBitrate, defaults.unlockBitrate)
         onScreenController = value(.onScreenController, defaults.onScreenController)
+        playStationFeatures = value(.playStationFeatures, defaults.playStationFeatures)
+        adaptiveTriggers = value(.adaptiveTriggers, defaults.adaptiveTriggers)
+        controllerVibration = value(.controllerVibration, defaults.controllerVibration)
+        controllerSpeaker = value(.controllerSpeaker, defaults.controllerSpeaker)
+    }
+
+    /// The Connection choice for a stream to `address`. "Home" means full-size packets, which do not fit through
+    /// Tailscale's tunnel (1280 bytes): a stream that reached the PC over Tailscale lets the library decide instead.
+    public func packetSize(for address: String) -> PacketSize {
+        packetSize == .home && Self.isTailscale(address) ? .auto : packetSize
+    }
+
+    /// 100.64.0.0/10, Tailscale's IPv6 prefix, or a MagicDNS name.
+    static func isTailscale(_ address: String) -> Bool {
+        let host = address.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        if host.hasPrefix("fd7a:115c:a1e0:") || host.hasSuffix(".ts.net") { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard parts.count == 4, !parts.contains(nil), parts[0] == 100, let second = parts[1] else { return false }
+        return (64...127).contains(second)
     }
 
     /// The shape actually streamed: Apple TV only offers 16:9.

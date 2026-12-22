@@ -154,6 +154,16 @@ typedef struct _SS_PEN_PACKET {
     netfloat contactAreaMinor;
 } SS_PEN_PACKET, *PSS_PEN_PACKET;
 
+// Orbit: names the owner of a controller's speaker data (OrbitMoonlightBridge.h)
+#define ORBIT_SPEAKER_BINDING_MAGIC 0x55000009
+typedef struct _ORBIT_SPEAKER_BINDING_PACKET {
+    NV_INPUT_HEADER header;
+    uint16_t controllerNumber;
+    uint16_t version;
+    uint32_t ownerLow;
+    uint32_t ownerHigh;
+} ORBIT_SPEAKER_BINDING_PACKET, *PORBIT_SPEAKER_BINDING_PACKET;
+
 #define SS_CONTROLLER_ARRIVAL_MAGIC 0x55000004
 typedef struct _SS_CONTROLLER_ARRIVAL_PACKET {
     NV_INPUT_HEADER header;
