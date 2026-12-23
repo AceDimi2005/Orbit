@@ -75,6 +75,14 @@ struct MoonlightClientTests {
         let free = try await MoonlightClient.serverInfo(transport, secure: true)
         precondition(!free.isBusy, "host free after cancel")
 
+        // How a stream begins: the desktop's session ends first when controllers of an earlier stream are left, never a game's.
+        for (app, running, quits, left, expected): (MoonlightApp, Int, Bool, Bool, MoonlightStreamStart) in [
+            (apps[0], 0, false, true, .launch), (apps[0], 1, false, false, .resume), (apps[0], 1, false, true, .quitAndLaunch),
+            (apps[1], 2, false, true, .resume), (apps[1], 1, false, true, .ask), (apps[1], 1, true, false, .quitAndLaunch)] {
+            let start = await MoonlightStreamStart.of(app, runningAppID: running, quitRunningApp: quits, controllersAreLeft: { left })
+            precondition(start == expected, "\(app.title) while \(running) runs: \(start)")
+        }
+
         // Persistence helpers use an isolated defaults domain.
         let defaults = UserDefaults(suiteName: "orbit.moonlight.tests.\(UUID().uuidString)")!
         let uniqueID = MoonlightHostStore.uniqueID(defaults: defaults)
@@ -87,6 +95,8 @@ struct MoonlightClientTests {
         MoonlightHostStore.remove(pcID: "pc-1", defaults: defaults)
         precondition(MoonlightHostStore.record(for: "pc-1", defaults: defaults) == nil, "record removed")
         precondition((try? MoonlightEndpoints.standard(host: "bad/host")) == nil && (try? MoonlightEndpoints.standard(host: "192.168.1.50")) != nil, "host validation")
+
+        try await refreshing(port: port)
 
         // A refused client certificate ends the pairing: Sunshine's XML 401 over HTTPS and an HTTP 401.
         let refused = MoonlightTransport(endpoints: MoonlightEndpoints(http: base, https: base), uniqueID: "REFUSED000000000",
@@ -231,4 +241,61 @@ struct MoonlightClientTests {
                      && !MoonlightHostCoordinator.mayAnswerElsewhere(MoonlightError.untrustedClient), "only unanswered requests move to the other address")
         precondition(MoonlightHostStore.record(for: "secondary-test") == nil, "nothing stored for an unpaired host on either address")
     }
+
+    /// The PC changes, or the view that asked goes away, while Sunshine is being asked.
+    @MainActor
+    static func refreshing(port: Int) async throws {
+        // Nothing answers there: a request lasts until its timeout.
+        let silent = try SilentServer()
+        let host = MoonlightHostCoordinator()
+        host.configure(pcID: "silent", address: "127.0.0.1", httpPort: silent.port, httpsPort: silent.port)
+        let first = Task { await host.refresh() }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        precondition(host.isRefreshing, "asking the silent PC")
+        host.configure(pcID: "mock", address: "127.0.0.1", httpPort: port, httpsPort: port)
+        precondition(!host.isRefreshing, "another PC starts from nothing")
+        await host.refresh()
+        precondition(host.reachable && !host.isRefreshing && host.info?.hostname == "MockSunshine", "the new PC is asked while the old one hangs")
+        await first.value
+        precondition(host.reachable && !host.isRefreshing, "the old PC's end changes nothing")
+
+        let cancelled = Task { await host.refresh() }
+        await Task.yield()
+        cancelled.cancel()
+        await host.refresh()
+        precondition(host.reachable && host.lastError == nil && !host.isRefreshing, "a cancelled view doesn't cut the answer short: \(host.lastError ?? "")")
+
+        // The PC's second address became known meanwhile: the pass that didn't know it is not the last word.
+        host.configure(pcID: "late", address: "127.0.0.2", httpPort: port, httpsPort: port)
+        let early = Task { await host.refresh() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        host.configure(pcID: "late", address: "127.0.0.2", secondaryAddress: "127.0.0.1", httpPort: port, httpsPort: port)
+        await host.refresh()
+        await early.value
+        precondition(host.reachable && host.isUsingSecondary, "the second address is asked too: \(host.lastError ?? "")")
+    }
+}
+
+/// Accepts connections and never answers.
+final class SilentServer {
+    let port: Int
+    private let descriptor: Int32
+
+    init() throws {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        self.descriptor = descriptor
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { pointer in
+                Darwin.bind(descriptor, pointer, length) == 0 && listen(descriptor, 8) == 0 && getsockname(descriptor, pointer, &length) == 0
+            }
+        }
+        guard bound else { throw MoonlightError(message: "no silent server") }
+        port = Int(UInt16(bigEndian: address.sin_port))
+    }
+
+    deinit { close(descriptor) }
 }

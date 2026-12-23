@@ -593,6 +593,26 @@ struct MoonlightApp: Identifiable, Equatable, Hashable, Codable {
     let id: Int
     let title: String
     let supportsHDR: Bool
+
+    /// Sunshine's own entry for the whole screen. It starts no program.
+    var isDesktop: Bool { title.caseInsensitiveCompare("Desktop") == .orderedSame }
+}
+
+/// How a stream of one app begins, given what Sunshine still runs.
+enum MoonlightStreamStart: Equatable {
+    case launch, resume, quitAndLaunch
+    /// Another app runs: the user decides.
+    case ask
+
+    /// `controllersAreLeft`: the PC still has controllers of an earlier stream, which this one's DualSense must not share
+    /// games with. Sunshine keeps every device's controllers until its session ends, and only that removes another
+    /// device's. Ending the desktop closes nothing; a game that Sunshine started is resumed as it is.
+    static func of(_ app: MoonlightApp, runningAppID: Int, quitRunningApp: Bool, controllersAreLeft: () async -> Bool) async -> MoonlightStreamStart {
+        if runningAppID == 0 { return .launch }
+        guard runningAppID == app.id else { return quitRunningApp ? .quitAndLaunch : .ask }
+        guard app.isDesktop else { return .resume }
+        return await controllersAreLeft() ? .quitAndLaunch : .resume
+    }
 }
 
 /// Everything Orbit remembers about one paired Sunshine host, keyed by the PC profile.
@@ -924,6 +944,8 @@ final class MoonlightHostCoordinator: ObservableObject {
     private var httpPort = 47989
     private var httpsPort = 47984
     private var generation = 0
+    /// The pass in flight, and the addresses it was started for.
+    private var pass: (task: Task<Void, Never>, addresses: [String])?
     /// The secondary address did not answer while the LAN address did: not first again before this.
     private var secondaryRetry: Date = .distantPast
     /// Whether an address is only reached by a detour, with the PC's secondary one; the tests answer for themselves.
@@ -977,6 +999,9 @@ final class MoonlightHostCoordinator: ObservableObject {
             return
         }
         generation += 1
+        pass?.task.cancel()
+        pass = nil
+        isRefreshing = false
         cancelPairing()
         self.pcID = pcID
         self.address = cleanAddress
@@ -1128,13 +1153,28 @@ final class MoonlightHostCoordinator: ObservableObject {
     }
 
     /// Reads server info (and the app list when paired). Never throws; errors land in `lastError`.
+    ///
+    /// Everyone who asks meanwhile gets the same answer. The pass doesn't end with the view that asked first: a view
+    /// starts over whenever the PC's route changes, and a pass cut short then would leave Sunshine as not answering.
     func refresh() async {
-        guard isConfigured, !isRefreshing, !isPairing else { return }
-        let version = generation
+        guard isConfigured, !isPairing else { return }
+        let version = generation, addresses = [address, secondaryAddress]
+        if let pass {
+            await pass.task.value
+            // It didn't know the PC's new address yet.
+            guard pass.addresses != addresses, version == generation, !Task.isCancelled else { return }
+            if let newer = self.pass { return await newer.task.value }
+        }
         isRefreshing = true
-        defer { if version == generation { isRefreshing = false } }
-        // A pairing found under another profile id is used right away.
-        if await refreshOnce(version: version) { _ = await refreshOnce(version: version) }
+        let task = Task {
+            // A pairing found under another profile id is used right away.
+            if await refreshOnce(version: version) { _ = await refreshOnce(version: version) }
+            guard version == generation else { return }
+            pass = nil
+            isRefreshing = false
+        }
+        pass = (task, addresses)
+        await task.value
     }
 
     /// One server info (+ app list) pass. Returns true when it adopted a pairing and should run again.
