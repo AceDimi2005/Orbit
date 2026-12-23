@@ -284,6 +284,7 @@ public final class MoonlightStreamSession: ObservableObject {
     public func stop() {
         guard let core, !stopping else { return }
         stopping = true
+        core.controllers.releaseHostControllers()
         LiInterruptConnection()
         statisticsTimer?.invalidate()
         statisticsTimer = nil

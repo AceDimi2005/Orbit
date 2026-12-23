@@ -81,7 +81,7 @@ try:
 except (ImportError, OSError):
     HAS_PYCAW = False
 
-AGENT_VERSION = "4.8.0b2"
+AGENT_VERSION = "4.8.0b3"
 set_agent_version(AGENT_VERSION)
 LOGGER = logging.getLogger("orbit")
 API_TOKEN = ""
@@ -1601,7 +1601,8 @@ register_feature("webcam")
 # The phone's DualSense as a wired one, for adaptive triggers and haptics: GET /api/dualsense,
 # POST /api/dualsense/install and /uninstall, WS /ws/dualsense (orbit_dualsense.py).
 app.include_router(orbit_dualsense.create_dualsense_router(verify_token, require_https, require_windows, authorized,
-                                                           boot_mode=lambda: BOOT_MODE))
+                                                           boot_mode=lambda: BOOT_MODE,
+                                                           streaming=lambda: STREAM_DISPLAY.activity().streaming))
 register_feature("dualsense")
 
 

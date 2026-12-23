@@ -54,15 +54,15 @@ func unitChecks() async throws {
     // Decoding: the whole answer, and one with nothing in it.
     let full = """
     {"status": "waitingForApproval", "supported": true, "installed": true, "version": "0.9.7", "ready": false, "needsRestart": true,
-     "needsUpdate": true, "active": true, "reason": "Why", "warning": "Anti-cheat", "installing": true, "uninstalling": false,
+     "needsUpdate": true, "active": true, "leftoverControllers": 2, "reason": "Why", "warning": "Anti-cheat", "installing": true, "uninstalling": false,
      "installStage": "downloading", "installError": null, "driverName": "usbip-win2", "driverVersion": "0.9.8.1", "driverPage": "https://x"}
     """
     let decoded = try JSONDecoder().decode(OrbitDualSensePCStatus.self, from: Data(full.utf8))
-    expect(decoded.installed && !decoded.ready && decoded.needsRestart && decoded.needsUpdate && decoded.active && decoded.isWorking
+    expect(decoded.installed && !decoded.ready && decoded.needsRestart && decoded.needsUpdate && decoded.active && decoded.leftoverControllers == 2 && decoded.isWorking
            && decoded.version == "0.9.7" && decoded.reason == "Why" && decoded.warning == "Anti-cheat" && decoded.installStage == "downloading"
            && decoded.installError == nil && decoded.driverVersion == "0.9.8.1", "the PC's whole answer", "\(decoded)")
     let empty = try JSONDecoder().decode(OrbitDualSensePCStatus.self, from: Data("{}".utf8))
-    expect(empty == OrbitDualSensePCStatus() && !empty.ready, "an empty answer is not ready")
+    expect(empty == OrbitDualSensePCStatus() && !empty.ready && empty.leftoverControllers == 0, "an empty answer is not ready")
 
     // Reading: ready, offline, an older agent, no answer.
     var service = ScriptedPC([.success(ready)])

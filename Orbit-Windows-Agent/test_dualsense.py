@@ -479,7 +479,65 @@ class HostTests(HostCase):
         self.assertIn("detach", self.driver.calls)
 
 
-def make_app(host, installer, state=lambda: READY, boot=False, windows=True):
+class FakeDeviceTree:
+    """cfgmgr32 with one gamepad bus and the controllers on it."""
+
+    BUS, FIRST = 100, 200
+
+    def __init__(self, controllers=0, driver=True):
+        self.controllers, self.name = controllers, "ROOT\\SYSTEM\\0002\0\0" if driver else "\0"
+
+        class Function:  # ctypes functions carry argtypes and restype
+            def __init__(self, body):
+                self.body = body
+
+            def __call__(self, *arguments):
+                return self.body(*arguments)
+
+        for name in ("CM_Get_Device_ID_List_SizeW", "CM_Get_Device_ID_ListW", "CM_Locate_DevNodeW", "CM_Get_Child",
+                     "CM_Get_Sibling"):
+            setattr(self, name, Function(getattr(self, name.lower())))
+
+    def cm_get_device_id_list_sizew(self, size, service, flags):
+        assert (service, flags) == ("ViGEmBus", 0x102)
+        size._obj.value = len(self.name)
+        return 0
+
+    def cm_get_device_id_listw(self, service, names, size, flags):
+        for index, character in enumerate(self.name):
+            names[index] = character
+        return 0
+
+    def cm_locate_devnodew(self, node, name, flags):
+        node._obj.value = self.BUS
+        return 0 if name == "ROOT\\SYSTEM\\0002" else 13
+
+    def cm_get_child(self, node, parent, flags):
+        node._obj.value = self.FIRST
+        return 0 if parent == self.BUS and self.controllers else 13
+
+    def cm_get_sibling(self, node, before, flags):
+        node._obj.value = before + 1
+        return 0 if before + 1 < self.FIRST + self.controllers else 13
+
+
+class LeftoverTests(unittest.TestCase):
+    def test_controllers_on_sunshines_bus_are_counted(self):
+        for controllers in (0, 1, 3):
+            self.assertEqual(dualsense.software_gamepads(FakeDeviceTree(controllers)), controllers)
+        self.assertEqual(dualsense.software_gamepads(FakeDeviceTree(2, driver=False)), 0)
+        with self.assertLogs(dualsense.LOGGER, "ERROR"):
+            self.assertEqual(dualsense.software_gamepads(object()), 0)
+
+    def test_they_are_leftovers_only_when_surely_nobody_streams(self):
+        self.assertEqual([dualsense.leftover_gamepads(lambda: streaming, lambda: 2) for streaming in (False, True, None)],
+                         [2, 0, 0])
+        streaming = Mock(return_value=False)
+        self.assertEqual(dualsense.leftover_gamepads(streaming, lambda: 0), 0)
+        streaming.assert_not_called()  # looking for a stream costs more than counting
+
+
+def make_app(host, installer, state=lambda: READY, boot=False, windows=True, streaming=lambda: None, gamepads=lambda: 0):
     app = FastAPI()
 
     def verify(authorization: str = Header(None)):
@@ -495,7 +553,7 @@ def make_app(host, installer, state=lambda: READY, boot=False, windows=True):
             raise HTTPException(status_code=501, detail="PC controls require Windows")
     app.include_router(dualsense.create_dualsense_router(
         verify, require_https, require_windows, lambda header: header == f"Bearer {TOKEN}", boot_mode=lambda: boot,
-        host=host, installer=installer, state=state, warning=lambda: None))
+        host=host, installer=installer, state=state, warning=lambda: None, streaming=streaming, gamepads=gamepads))
     return app
 
 
@@ -619,6 +677,9 @@ class RouteTests(HostCase):
         body = self.client(boot=True).get("/api/dualsense").json()
         self.assertEqual((body["ready"], body["reason"]), (False, dualsense.NOT_SIGNED_IN))
         self.assertEqual(self.client(windows=False).get("/api/dualsense").status_code, 501)
+        for streaming, leftover in ((False, 2), (True, 0), (None, 0)):
+            client = self.client(streaming=lambda: streaming, gamepads=lambda: 2)
+            self.assertEqual(client.get("/api/dualsense").json()["leftoverControllers"], leftover)
 
     def test_install_waits_joins_and_reports(self):
         self.assertEqual(self.client().post("/api/dualsense/install").json()["status"], "installed")

@@ -260,6 +260,34 @@ final class DualSenseLinkTests: XCTestCase {
         XCTAssertEqual(bridge.cleared, [own] + Array((own + 2)..<4), "also the PS4 controller Sunshine kept for the DualSense")
     }
 
+    func testTheEndOfAStreamTakesItsControllersOffAPCWithTheSoftwareDualSense() {
+        let bridge = MoonlightControllerBridge()
+        bridge.start()
+        defer { bridge.stop() }
+        let own = bridge.physicalControllerCount
+        guard own < 3 else { return }
+        bridge.attach(GCController.withExtendedGamepad())
+        bridge.attach(GCController.withExtendedGamepad())
+        let link = FakeLink()
+        link.answer = { _ in .ready }
+        bridge.startRelay(slot: own, link: link, timing: Self.quick)
+        bridge.connectionEstablished()
+        bridge.releaseHostControllers()
+        XCTAssertEqual(bridge.released, Array(0..<own) + [own + 1], "what Sunshine has, and nothing it doesn't")
+        bridge.releaseHostControllers()
+        XCTAssertEqual(bridge.released, Array(0..<own) + [own + 1], "once")
+    }
+
+    func testControllersStayOnAPCWithoutTheSoftwareDualSense() {
+        let bridge = MoonlightControllerBridge()
+        bridge.start()
+        defer { bridge.stop() }
+        bridge.attach(GCController.withExtendedGamepad())
+        bridge.connectionEstablished()
+        bridge.releaseHostControllers()
+        XCTAssertEqual(bridge.released, [], "Sunshine gives them back to the next stream")
+    }
+
     func testDualSenseOnlyNeverGivesTheControllerToSunshine() {
         let bridge = MoonlightControllerBridge(options: MoonlightControllerOptions(dualSenseOnly: true))
         bridge.start()

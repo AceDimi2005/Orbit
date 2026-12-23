@@ -129,6 +129,11 @@ struct OrbitDualSenseSetupView: View {
         let canInstall = status.supported && (!status.installed || status.needsUpdate)
         Section {
             OrbitDisplayOutcomeRow(title: title(status), message: detail(status), isError: !status.ready)
+            if status.leftoverControllers > 0 {
+                OrbitDisplayOutcomeRow(title: "A controller from an earlier stream is still connected",
+                                       message: "Games may listen to it instead of your DualSense. Streaming the desktop with your DualSense removes it. If a game that Sunshine started is still running, quit it first.",
+                                       isError: true)
+            }
             if let warning = status.warning {
                 OrbitDisplayOutcomeRow(title: "Anti-cheat on this PC", message: warning, isError: true)
             }
@@ -232,6 +237,17 @@ struct OrbitControllerCheckView: View {
             } footer: {
                 Text("Hold the controller. Orbit shakes its left side, then its right, makes R2 and L2 push back, and changes the light. Nothing goes through the PC, so what you feel here is what this device can do with the controller.")
             }
+            if check.hasAdaptiveTriggers {
+                Section {
+                    feelPicker("R2", $check.rightFeel)
+                    feelPicker("L2", $check.leftFeel)
+                } header: {
+                    Text("Trigger effects")
+                } footer: {
+                    Text("Choose an effect, then press the trigger. Resistance pushes back all the way, Weapon gives way like a gun's trigger, and Vibration shakes while you press. The effect stays until you choose Off or leave this page.")
+                }
+                .disabled(check.isRunning)
+            }
             if check.name != nil {
                 Section {
                     ForEach(MoonlightControllerCheck.Part.allCases) { part in row(part) }
@@ -249,6 +265,21 @@ struct OrbitControllerCheckView: View {
         #endif
         .tint(accent)
         .onDisappear { check.stop() }
+    }
+
+    private func feelPicker(_ trigger: String, _ feel: Binding<MoonlightControllerCheck.TriggerFeel>) -> some View {
+        Picker(trigger, selection: feel) {
+            ForEach(MoonlightControllerCheck.TriggerFeel.allCases) { Text(title($0)).tag($0) }
+        }
+    }
+
+    private func title(_ feel: MoonlightControllerCheck.TriggerFeel) -> String {
+        switch feel {
+        case .off: "Off"
+        case .resistance: "Resistance"
+        case .weapon: "Weapon"
+        case .vibration: "Vibration"
+        }
     }
 
     private func row(_ part: MoonlightControllerCheck.Part) -> some View {

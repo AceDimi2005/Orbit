@@ -18,6 +18,9 @@ struct OrbitDualSensePCStatus: Decodable, Equatable, Sendable {
     var needsUpdate = false
     /// Somebody plays with it right now.
     var active = false
+    /// Controllers Sunshine keeps on the PC for a device that may come back, although nobody streams. A game may
+    /// listen to one of them instead of the DualSense; ending Sunshine's session removes them.
+    var leftoverControllers = 0
     /// Why it cannot be used, in the PC's own words.
     var reason: String?
     /// Anti-cheat software on the PC that may object to the driver.
@@ -34,7 +37,7 @@ struct OrbitDualSensePCStatus: Decodable, Equatable, Sendable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case supported, installed, version, ready, needsRestart, needsUpdate, active, reason, warning, installing, uninstalling
+        case supported, installed, version, ready, needsRestart, needsUpdate, active, leftoverControllers, reason, warning, installing, uninstalling
         case installStage, installError, driverName, driverVersion, driverPage
     }
 
@@ -49,6 +52,7 @@ struct OrbitDualSensePCStatus: Decodable, Equatable, Sendable {
         needsRestart = flag(.needsRestart)
         needsUpdate = flag(.needsUpdate)
         active = flag(.active)
+        leftoverControllers = max(0, (try? values.decodeIfPresent(Int.self, forKey: .leftoverControllers)) ?? 0)
         reason = text(.reason)
         warning = text(.warning)
         installing = flag(.installing)

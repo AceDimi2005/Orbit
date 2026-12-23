@@ -55,6 +55,12 @@ final class MoonlightControllerBridge {
     private(set) var announced = 0
     /// Slots the host was told to empty when the connection came up (for tests).
     private(set) var cleared: [Int] = []
+    /// Slots Sunshine has a controller for in this stream.
+    private var hosted: Set<Int> = []
+    /// The slots emptied again before the stream ended (for tests).
+    private(set) var released: [Int] = []
+    /// The PC can plug in a software DualSense, so a controller Sunshine keeps after this stream would sit beside it.
+    private var sharesPC = false
     private var batteryTimer: Timer?
     #if os(macOS)
     private var usbOutputs: [Int: MoonlightControllerUSBAudio] = [:]
@@ -196,6 +202,8 @@ final class MoonlightControllerBridge {
         pads.values.forEach { $0.restore() }
         pads.removeAll()
         connected = false
+        hosted = []
+        sharesPC = false
         controllers.removeAll()
         remotes.removeAll()
         slots.removeAll()
@@ -225,6 +233,7 @@ final class MoonlightControllerBridge {
 
     private func announceVirtual() {
         guard connected, let slot = virtualSlot else { return }
+        hosted.insert(slot)
         LiSendControllerArrivalEvent(UInt8(slot), UInt16(bitPattern: activeMask), UInt8(LI_CTYPE_XBOX),
                                      UInt32(MoonlightControllerProfile.standardButtons), UInt16(LI_CCAP_ANALOG_TRIGGERS))
         sendVirtual()
@@ -251,6 +260,7 @@ final class MoonlightControllerBridge {
         virtualState = MoonlightGamepadState()
         // Zeroed state with the updated mask tells the host the pad is gone (as for a physical controller).
         if connected { LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0) }
+        hosted.remove(slot)
     }
 
     // MARK: Connection
@@ -260,6 +270,7 @@ final class MoonlightControllerBridge {
     func connectionEstablished() {
         guard active, !connected else { return }
         connected = true
+        sharesPC = dualSenseLink != nil || relay != nil
         startRelay()
         clearLeftovers()
         pads.keys.sorted().forEach(announce)
@@ -277,6 +288,19 @@ final class MoonlightControllerBridge {
         let mask = activeMask
         cleared = (0..<4).filter { mask & Int16(1 << $0) == 0 }
         for slot in cleared { LiSendMultiControllerEvent(Int16(slot), mask, 0, 0, 0, 0, 0, 0, 0) }
+    }
+
+    /// Right before the stream ends, while the host still listens: takes this device's controllers off the PC. Sunshine
+    /// would keep them for the next stream from this device, and no other device could remove them: a DualSense played
+    /// from there would get a PS4 controller at its side. On a PC without the software DualSense they may stay.
+    @MainActor
+    func releaseHostControllers() {
+        guard connected, sharesPC else { return }
+        connected = false
+        pads.values.forEach { $0.motion?.stop() }
+        released = hosted.sorted()
+        hosted = []
+        for slot in released { LiSendMultiControllerEvent(Int16(slot), 0, 0, 0, 0, 0, 0, 0, 0) }
     }
 
     // MARK: The DualSense that PC Companion plugs in
@@ -308,6 +332,8 @@ final class MoonlightControllerBridge {
             apply: { [weak self] in self?.apply($0, slot: slot) },
             changed: { [weak self] in self?.relayChanged($0, slot: slot) })
         relay = (slot, driver)
+        // Sunshine asked for the motion of the PS4 controller it had here. Nothing takes it now.
+        pad.motion?.stop()
         if let motion = pad.controller.motion, motion.sensorsRequireManualActivation { motion.sensorsActive = true }
         driver.start()
     }
@@ -360,6 +386,7 @@ final class MoonlightControllerBridge {
     private func announce(_ slot: Int) {
         guard connected, slot != relay?.slot, let pad = pads[slot] else { return }
         announced += 1
+        hosted.insert(slot)
         let owner = MoonlightControllerAudio.newOwner()
         if pad.has(Int32(ORBIT_CCAP_CONTROLLER_HAPTICS)) || pad.has(Int32(ORBIT_CCAP_CONTROLLER_SPEAKER)) {
             let haptics = pad.haptics
@@ -385,9 +412,11 @@ final class MoonlightControllerBridge {
 
     // MARK: What the game does to the controller (called from library threads)
 
+    /// Not for the DualSense that PC Companion has: Sunshine may still speak for the PS4 controller it once made for
+    /// it, and that one's light, rumble and motion requests would get in the way of the game's own.
     private func onPad(_ index: UInt16, _ body: @escaping (Pad) -> Void) {
         DispatchQueue.main.async { [self] in
-            guard active, let pad = pads[Int(index)] else { return }
+            guard active, relay?.slot != Int(index), let pad = pads[Int(index)] else { return }
             body(pad)
         }
     }
@@ -528,6 +557,7 @@ final class MoonlightControllerBridge {
         #endif
         // Zeroed state with the updated mask tells the host the pad is gone.
         if connected, !relayed { LiSendMultiControllerEvent(Int16(slot), activeMask, 0, 0, 0, 0, 0, 0, 0) }
+        hosted.remove(slot)
         onPhysicalControllersChanged?(controllers.count)
     }
 

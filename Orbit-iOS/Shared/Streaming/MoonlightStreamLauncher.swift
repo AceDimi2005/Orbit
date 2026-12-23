@@ -88,41 +88,42 @@ extension MoonlightClient {
 extension MoonlightHostCoordinator {
     /// Target for the "Stream PC" button: Sunshine's Desktop entry, else the first app.
     var desktopApp: MoonlightApp? {
-        apps.first { $0.title.caseInsensitiveCompare("Desktop") == .orderedSame } ?? apps.first
+        apps.first(where: \.isDesktop) ?? apps.first
     }
 
     /// Launches (or resumes) `app` on the host at `size` (kept within H.264's limit when the host no longer
     /// offers HEVC) and returns what the engine needs to connect, including the size actually requested.
-    /// When another app is running, `quitRunningApp` decides whether to end it first.
-    func prepareStream(app: MoonlightApp, settings: MoonlightStreamSettings, size: MoonlightStreamSize, quitRunningApp: Bool) async throws -> MoonlightConnectionParameters {
+    /// When another app is running, `quitRunningApp` decides whether to end it first. `controllersAreLeft` says whether
+    /// the PC still has controllers of an earlier stream that this one's DualSense must not share games with.
+    func prepareStream(app: MoonlightApp, settings: MoonlightStreamSettings, size: MoonlightStreamSize, quitRunningApp: Bool,
+                       controllersAreLeft: () async -> Bool = { false }) async throws -> MoonlightConnectionParameters {
         do {
-            return try await launchForStream(app: app, settings: settings, size: size, quitRunningApp: quitRunningApp)
+            return try await launchForStream(app: app, settings: settings, size: size, quitRunningApp: quitRunningApp, controllersAreLeft: controllersAreLeft)
         } catch let error as MoonlightError where error.untrusted {
             pairingWasRefused(error)
             throw error
         }
     }
 
-    private func launchForStream(app: MoonlightApp, settings: MoonlightStreamSettings, size: MoonlightStreamSize, quitRunningApp: Bool) async throws -> MoonlightConnectionParameters {
+    private func launchForStream(app: MoonlightApp, settings: MoonlightStreamSettings, size: MoonlightStreamSize, quitRunningApp: Bool,
+                                 controllersAreLeft: () async -> Bool) async throws -> MoonlightConnectionParameters {
         // The PC's LAN address, or its secondary address (for example Tailscale) when only that answers; the stream uses it too.
         let (transport, info, hostAddress) = try await streamingConnection()
         // `size` was chosen from what the host reported earlier. One that has stopped offering HEVC since then
         // streams H.264, which ends at 4096 pixels per side; `/launch` and the session both get the result.
         let streamSize = MoonlightStreamSettings.size(size, forHostSupportingHEVC: info.supportsHEVC)
-        var resume = false
-        if info.currentGame != 0 {
-            if info.currentGame == app.id {
-                resume = true
-            } else if quitRunningApp {
-                try await MoonlightClient.quit(transport)
-                try await Task.sleep(nanoseconds: 800_000_000)
-            } else {
-                throw MoonlightStreamBusyError(runningAppID: info.currentGame, runningTitle: apps.first { $0.id == info.currentGame }?.title)
-            }
+        let start = await MoonlightStreamStart.of(app, runningAppID: info.currentGame, quitRunningApp: quitRunningApp, controllersAreLeft: controllersAreLeft)
+        switch start {
+        case .launch, .resume: break
+        case .quitAndLaunch:
+            try await MoonlightClient.quit(transport)
+            try await Task.sleep(nanoseconds: 800_000_000)
+        case .ask:
+            throw MoonlightStreamBusyError(runningAppID: info.currentGame, runningTitle: apps.first { $0.id == info.currentGame }?.title)
         }
         let key = MoonlightCrypto.random(16)
         let keyID = UInt32.random(in: 1..<UInt32(Int32.max))
-        let result = try await MoonlightClient.launch(transport, appID: app.id, settings: settings, size: streamSize, remoteInputKey: key, remoteInputKeyID: keyID, resume: resume)
+        let result = try await MoonlightClient.launch(transport, appID: app.id, settings: settings, size: streamSize, remoteInputKey: key, remoteInputKeyID: keyID, resume: start == .resume)
         Task { await refresh() }
         return MoonlightConnectionParameters(
             address: hostAddress, appVersion: info.appVersion, gfeVersion: info.gfeVersion, rtspSessionURL: result.rtspSessionURL,
@@ -344,11 +345,15 @@ final class MoonlightStreamController: ObservableObject {
         launchTask = Task { [weak self] in
             defer { self?.isLaunching = false }
             // Asked while Sunshine starts the app, so it costs the stream no time.
-            async let dualSense = Self.dualSenseClient(for: request, companion: self?.companionClient)
+            let companion = self?.companionClient
+            let dualSense = Task { await Self.dualSensePC(for: request, companion: companion) }
             do {
                 let parameters = try await request.host.prepareStream(app: request.app, settings: request.settings, size: request.target.size,
-                                                                      quitRunningApp: request.quitRunningApp)
-                let dualSenseClient = await dualSense
+                                                                      quitRunningApp: request.quitRunningApp) {
+                    guard MoonlightControllerCheck.hasDualSense else { return false }
+                    return (await dualSense.value?.leftoverControllers ?? 0) > 0
+                }
+                let dualSenseClient = await dualSense.value?.client
                 guard let self, !Task.isCancelled, self.request?.id == request.id else { return }
                 let session = MoonlightStreamSession(settings: request.settings)
                 session.dualSenseLink = dualSenseClient.flatMap { try? OrbitDualSenseLink(client: $0) }
@@ -368,11 +373,12 @@ final class MoonlightStreamController: ObservableObject {
 
     /// PC Companion, when it can plug in a software DualSense for this stream. Without one, a DualSense goes through Sunshine
     /// like every other controller.
-    private static func dualSenseClient(for request: Request, companion: (@MainActor (String) -> OrbitAPIClient?)?) async -> OrbitAPIClient? {
+    private static func dualSensePC(for request: Request, companion: (@MainActor (String) -> OrbitAPIClient?)?) async -> (client: OrbitAPIClient, leftoverControllers: Int)? {
         guard request.settings.playStationFeatures, let client = companion?(request.host.configuredPCID) else { return nil }
         let answer: Result<OrbitDualSensePCStatus, Error>
         do { answer = .success(try await OrbitDualSenseHTTPService(client: client).status()) } catch { answer = .failure(error) }
-        return OrbitDualSenseLink.isWorthIt(answer, dualSenseOnly: request.settings.dualSenseOnly) ? client : nil
+        guard OrbitDualSenseLink.isWorthIt(answer, dualSenseOnly: request.settings.dualSenseOnly) else { return nil }
+        return (client, (try? answer.get())?.leftoverControllers ?? 0)
     }
 
     /// Types the password once `session` streams (Windows then shows its sign-in screen), or drops it

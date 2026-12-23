@@ -21,6 +21,9 @@ GET /api/dualsense -> 200
      "needsRestart": bool,   installed, but Windows has to restart before the driver runs
      "needsUpdate": bool,    an older driver than Orbit needs
      "active": bool,         a phone's controller is plugged in now
+     "leftoverControllers": int,  controllers Sunshine still shows Windows although nobody streams: it keeps
+                             them for a device that comes back, and games may listen to one of them instead of the
+                             DualSense. Ending Sunshine's session removes them. 0 while somebody streams.
      "reason": str | null,   plain-words reason it cannot be used now; null when ready
      "warning": str | null,  plain words about anti-cheat software on this PC that may object
      "installing": bool, "uninstalling": bool,
@@ -215,6 +218,55 @@ def driver_state(registry=None, present=None):
     current = version_numbers(version) >= MINIMUM_VERSION
     return DriverState(installed=True, version=version, current=current,
                        present=current and bool((present or _device_present)()))
+
+
+# Controllers of earlier streams -------------------------------------------------------------------------
+
+GAMEPAD_BUS_SERVICE = "ViGEmBus"  # the driver behind Sunshine's controllers
+CM_GETIDLIST_FILTER_SERVICE, CM_GETIDLIST_FILTER_PRESENT = 0x2, 0x100
+
+
+def software_gamepads(cfgmgr=None):
+    """How many controllers Sunshine's gamepad driver shows Windows now (no administrator rights)."""
+    try:
+        cfgmgr = cfgmgr or ctypes.WinDLL("cfgmgr32")
+        number, text, flags = ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_uint32
+        def call(name, *types):
+            function = getattr(cfgmgr, name)
+            function.argtypes, function.restype = list(types), ctypes.c_uint32
+            return function
+        list_size = call("CM_Get_Device_ID_List_SizeW", ctypes.POINTER(number), text, flags)
+        list_buses = call("CM_Get_Device_ID_ListW", text, ctypes.c_void_p, number, flags)
+        locate = call("CM_Locate_DevNodeW", ctypes.POINTER(number), text, flags)
+        first_child = call("CM_Get_Child", ctypes.POINTER(number), number, flags)
+        next_sibling = call("CM_Get_Sibling", ctypes.POINTER(number), number, flags)
+        wanted, size = CM_GETIDLIST_FILTER_SERVICE | CM_GETIDLIST_FILTER_PRESENT, number(0)
+        if list_size(ctypes.byref(size), GAMEPAD_BUS_SERVICE, wanted) != 0 or size.value < 2:
+            return 0  # no such driver
+        names = ctypes.create_unicode_buffer(size.value)
+        if list_buses(GAMEPAD_BUS_SERVICE, names, size.value, wanted) != 0:
+            return 0
+        found = 0
+        for bus in filter(None, names[:].split("\0")):
+            parent, node = number(0), number(0)
+            if locate(ctypes.byref(parent), bus, 0) != 0 or first_child(ctypes.byref(node), parent.value, 0) != 0:
+                continue
+            while found < 64:
+                found += 1
+                following = number(0)
+                if next_sibling(ctypes.byref(following), node.value, 0) != 0:
+                    break
+                node = following
+        return found
+    except Exception:
+        LOGGER.exception("Sunshine's controllers could not be counted")
+        return 0
+
+
+def leftover_gamepads(streaming, count=software_gamepads):
+    """Those left from an earlier stream. `streaming()`: True, False, or None when nobody can tell."""
+    found = count()
+    return found if found and streaming() is False else 0
 
 
 def anti_cheat_warning(registry=None):
@@ -941,27 +993,31 @@ HOST = DualSenseHost()
 INSTALLER = DriverInstaller()
 
 
-def status_payload(host, installer, boot_mode=False, state=driver_state, warning=anti_cheat_warning):
+def status_payload(host, installer, boot_mode=False, state=driver_state, warning=anti_cheat_warning,
+                   leftovers=lambda: 0):
     """`GET /api/dualsense` (see the module docstring)."""
     driver = state()
     reason = NOT_SIGNED_IN if boot_mode else driver.reason
     return {"supported": driver.supported, "installed": driver.installed, "version": driver.version,
             "ready": driver.ready and not boot_mode, "needsRestart": driver.needs_restart,
             "needsUpdate": driver.needs_update, "active": host.active, "reason": reason, "warning": warning(),
+            "leftoverControllers": leftovers(),
             "installing": installer.installing, "uninstalling": installer.uninstalling, "installStage": installer.stage,
             "installError": installer.last_error, "driverName": DRIVER_NAME, "driverVersion": DRIVER_VERSION,
             "driverPage": DRIVER_PAGE}
 
 
 def create_dualsense_router(verify_control, require_https, require_windows, authorized, boot_mode=lambda: False,
-                            host=None, installer=None, state=driver_state, warning=anti_cheat_warning):
+                            host=None, installer=None, state=driver_state, warning=anti_cheat_warning,
+                            streaming=lambda: None, gamepads=software_gamepads):
     """`GET /api/dualsense`, `POST /api/dualsense/install`, `POST /api/dualsense/uninstall`, `WS /ws/dualsense`."""
     controller, setup = host or HOST, installer or INSTALLER
     router = APIRouter()
     guards = [Depends(verify_control), Depends(require_https)]
 
     def payload():
-        return status_payload(controller, setup, bool(boot_mode()), state, warning)
+        return status_payload(controller, setup, bool(boot_mode()), state, warning,
+                              lambda: leftover_gamepads(streaming, gamepads))
 
     def run(operation, response):
         require_windows()

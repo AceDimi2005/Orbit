@@ -198,8 +198,9 @@ final class MoonlightDualSenseRelay: @unchecked Sendable {
     struct Timing {
         /// How long a stream's first connection may take before Sunshine gets the controller.
         var connect: TimeInterval = 6
-        /// The PC keeps the controller plugged in for 10 s after a dropout.
-        var reconnect: TimeInterval = 8
+        /// The PC keeps the controller plugged in for 10 s after a dropout. Sunshine may only have it afterwards, or games
+        /// see two.
+        var reconnect: TimeInterval = 10.5
         var pause: TimeInterval = 0.5
         /// Between attempts once the time is up, `exclusive` only.
         var patience: TimeInterval = 2
