@@ -102,7 +102,7 @@ struct ClassicPCProfilesView: View {
         }
         .sheet(isPresented: $showsDiscovery) { PCDiscoveryView(vm: vm) }
         .sheet(isPresented: $showsProPaywall) { OrbitProPaywallView() }
-        .confirmationDialog("Remove \(removing?.name ?? "this PC")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+        .orbitConfirmation("Remove \(removing?.name ?? "this PC")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             if let profile = removing {
                 Button("Remove saved PC", role: .destructive) {
                     vm.removePC(profile)

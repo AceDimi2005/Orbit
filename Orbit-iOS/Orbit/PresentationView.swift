@@ -770,7 +770,7 @@ struct PresentationView: View {
         } message: {
             Text(goToMessage)
         }
-        .confirmationDialog("End the slide show?", isPresented: $confirmsEnd, titleVisibility: .visible) {
+        .orbitConfirmation("End the slide show?", isPresented: $confirmsEnd, titleVisibility: .visible) {
             Button("End Slide Show", role: .destructive) { store.send(.end) }
             Button("Cancel", role: .cancel) {}
         } message: {

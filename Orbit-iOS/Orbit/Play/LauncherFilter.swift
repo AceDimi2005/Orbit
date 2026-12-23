@@ -22,12 +22,14 @@ struct LauncherFilterBar: View {
                 .padding(.horizontal, gutter)
                 .padding(.vertical, 2)
             }
+            .scrollClipDisabled(PadNavigator.shared.isOn)
             .mask {
                 HStack(spacing: 0) {
                     Rectangle()
                     LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .leading, endPoint: .trailing)
                         .frame(width: 24)
                 }
+                .padding(.vertical, -8)
             }
             .onAppear { proxy.scrollTo(selection.storage, anchor: .center) }
             .onChange(of: selection) { _, new in

@@ -205,7 +205,7 @@ struct ClassicSettingsView: View {
                 }
                 .classicAppearance()
             }
-            .alert("Live Activity unavailable", isPresented: Binding(get: { vm.liveActivityError != nil }, set: { if !$0 { vm.liveActivityError = nil } })) {
+            .orbitAlert("Live Activity unavailable", isPresented: Binding(get: { vm.liveActivityError != nil }, set: { if !$0 { vm.liveActivityError = nil } })) {
                 Button("OK") { vm.liveActivityError = nil }
             } message: {
                 Text(vm.liveActivityError ?? "Live Activities could not be started.")

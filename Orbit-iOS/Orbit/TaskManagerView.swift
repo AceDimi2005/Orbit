@@ -120,7 +120,7 @@ struct TaskManagerView: View {
             }
         }
         .onChange(of: vm.connectionID) { _, _ in selectedProcess = nil; watchResult = nil; sleepConfirmation = nil }
-        .confirmationDialog("End \(selectedProcess?.name ?? "this application")?", isPresented: Binding(
+        .orbitConfirmation("End \(selectedProcess?.name ?? "this application")?", isPresented: Binding(
             get: { selectedProcess != nil }, set: { if !$0 { selectedProcess = nil } }
         ), titleVisibility: .visible) {
             if let process = selectedProcess {

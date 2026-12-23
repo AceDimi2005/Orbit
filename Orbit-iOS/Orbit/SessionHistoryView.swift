@@ -317,7 +317,7 @@ struct SessionHistoryView: View {
         } message: {
             Text("A manual recording continues on the PC until you stop it or the agent closes. Starting one completes the current automatic game session.")
         }
-        .confirmationDialog("Delete this session?", isPresented: Binding(
+        .orbitConfirmation("Delete this session?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), titleVisibility: .visible) {
             if let session = pendingDelete {

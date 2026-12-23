@@ -101,7 +101,7 @@ struct SecondScreenView: View {
                 .presentationDetents([.large])
                 .presentationBackground(theme.background)
         }
-        .confirmationDialog("Turn off the second screen?", isPresented: $confirmStop, titleVisibility: .visible) {
+        .orbitConfirmation("Turn off the second screen?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Turn Off", role: .destructive) { session.stop(context: context, host: sunshine) }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -442,7 +442,7 @@ struct SecondScreenView: View {
                     .accessibilityHint("Turns Fill Screen and the second screen off and puts Sunshine's display settings back")
                     .padding(.top, 4)
                     // On iPad the dialog points at this button.
-                    .confirmationDialog("Undo Orbit's changes on \(pcName)?", isPresented: $confirmRevert, titleVisibility: .visible) {
+                    .orbitConfirmation("Undo Orbit's changes on \(pcName)?", isPresented: $confirmRevert, titleVisibility: .visible) {
                         Button("Undo Changes", role: .destructive) { session.revert(context: context) }
                         Button("Cancel", role: .cancel) {}
                     } message: {

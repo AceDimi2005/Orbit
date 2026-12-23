@@ -189,6 +189,7 @@ private struct ClickHalfBody: View {
             .foregroundStyle(palette.text1)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
+            .orbitFocusShape(.innerCapsule)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .frame(minHeight: 56)
             .background(configuration.isPressed ? palette.surface3 : Color.clear)

@@ -51,9 +51,10 @@ struct DeckEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(Array(draft.enumerated()), id: \.element.id) { index, button in
-                        NavigationLink(value: DeckEditorRoute.edit(button.id)) {
+                        SwiftUI.NavigationLink(value: DeckEditorRoute.edit(button.id)) {
                             DeckButtonRow(button: button, locked: !proStore.isProUnlocked && !OrbitDeckLimits.isIncludedForFree(index: index))
                         }
+                        .padTarget { path.append(.edit(button.id)) }
                     }
                     .onMove { draft.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { draft.remove(atOffsets: $0) }
@@ -133,7 +134,7 @@ struct DeckEditorView: View {
                     }
                 }
             }
-            .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            .orbitConfirmation("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
@@ -557,7 +558,7 @@ private struct DeckButtonEditor: View {
                     Button("Delete Button", role: .destructive) { confirmDelete = true }
                 }
                 .orbitRow()
-                .confirmationDialog("Delete “\(button.displayTitle)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                .orbitConfirmation("Delete “\(button.displayTitle)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete Button", role: .destructive) { onDelete() }
                     Button("Cancel", role: .cancel) {}
                 } message: {

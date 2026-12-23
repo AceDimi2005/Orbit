@@ -31,6 +31,9 @@ struct ContentView: View {
         .orbitActivityAccessory(vm: vm)
         .modifier(OrbitTabBarMinimizesOnScroll())
         .onChange(of: selectedTab) { _, _ in OrbitHaptics.selection() }
+        // A game controller moves around the app (Orbit/Controller); L1 and R1 change the tab.
+        .onPadPress(.previousTab) { stepTab(-1) }
+        .onPadPress(.nextTab) { stepTab(1) }
         // A narrow Stage Manager window or Slide Over shows the tab bar, which has no room for the PC pages:
         // the page moves onto the PC tab's stack.
         .onChange(of: sizeClass) { _, size in
@@ -77,6 +80,7 @@ struct ContentView: View {
             if !vm.hasCompletedOnboarding { vm.showOnboarding = true }
             vm.connectStreamsToCompanion()
             OrbitProStore.shared.start()
+            PadNavigator.shared.start()
         }
         .onChange(of: scenePhase) { _, phase in
             vm.setAppActive(phase == .active)
@@ -114,7 +118,7 @@ struct ContentView: View {
         // A tapped first-day or weekly digest, or `orbit://digest?range=&date=`: the Summary page.
         .sheet(item: $notificationRouter.digestRequest) { request in SummaryDashboardSheet(vm: vm, request: request) }
         .onOpenURL { url in open(url) }
-        .alert("Wake \(vm.selectedPCName)?", isPresented: $confirmsLinkedWake) {
+        .orbitAlert("Wake \(vm.selectedPCName)?", isPresented: $confirmsLinkedWake) {
             Button("Cancel", role: .cancel) {}
             Button("Wake") { Task { await vm.wakePC() } }
         } message: {
@@ -218,6 +222,12 @@ struct ContentView: View {
                 }
             }
         )
+    }
+
+    private func stepTab(_ step: Int) {
+        let tabs: [OrbitTab] = [.pc, .play, .remote, .files]
+        guard let index = tabs.firstIndex(of: selectedTab) else { return }
+        select(tabs[(index + step + tabs.count) % tabs.count])
     }
 
     /// Selects a tab, leaving any PC page chosen in the sidebar.

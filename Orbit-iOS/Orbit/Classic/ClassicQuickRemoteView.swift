@@ -233,7 +233,7 @@ struct ClassicQuickRemoteView: View {
                     Button("Done") { keyboardFocused = false }
                 }
             }
-            .confirmationDialog("Close the active game?", isPresented: $confirmCloseApp, titleVisibility: .visible) {
+            .orbitConfirmation("Close the active game?", isPresented: $confirmCloseApp, titleVisibility: .visible) {
                 Button("Close Game", role: .destructive) { Task { await vm.sendPowerAction("kill_game") } }
                 Button("Cancel", role: .cancel) {}
             } message: {

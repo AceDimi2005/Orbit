@@ -82,7 +82,7 @@ struct PCView: View {
             .sheet(item: $detail) { detail in MetricDetailSheet(vm: vm, detail: detail) }
             .sheet(isPresented: $showsEditor) { ReadingsEditorView(vm: vm) }
             .sheet(isPresented: $showsDiscovery) { PCDiscoveryView(vm: vm) }
-            .alert("Live Activity unavailable", isPresented: Binding(
+            .orbitAlert("Live Activity unavailable", isPresented: Binding(
                 get: { vm.liveActivityError != nil && !vm.isShowingIPConfigSheet },
                 set: { if !$0 { vm.liveActivityError = nil } }
             )) {

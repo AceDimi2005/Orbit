@@ -6,6 +6,7 @@ import SwiftUI
 struct DemoCoverArt: View {
     let game: OrbitLibraryGame
     var shape: GameArtwork.Shape = .portrait
+    var showsMarks = true
 
     var body: some View {
         let hue = Self.hue(for: game.title)
@@ -19,7 +20,7 @@ struct DemoCoverArt: View {
         )
         .overlay {
             // Sized from the art itself, so the initials fit a 56 pt thumbnail as well as a full cover.
-            GeometryReader { proxy in
+            if showsMarks { GeometryReader { proxy in
                 let side = min(proxy.size.width, proxy.size.height)
                 let small = proxy.size.width < 90
                 ZStack(alignment: .bottomTrailing) {
@@ -37,7 +38,7 @@ struct DemoCoverArt: View {
                             .padding(10)
                     }
                 }
-            }
+            } }
         }
     }
 

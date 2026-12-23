@@ -64,6 +64,7 @@ struct GameDetailSheet: View {
                         Label(streamTitle, systemImage: availability == .needsPairing ? "link" : "play.fill")
                     }
                     .buttonStyle(OrbitPrimaryButtonStyle())
+                    .padPreferred()
                     .disabled(availability == .offline || availability == .sunshineUnavailable)
 
                     Button(action: onLaunch) {
@@ -109,7 +110,7 @@ struct GameDetailSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(palette.bg0.ignoresSafeArea())
-        .confirmationDialog(Text("Quit \(game.title) on \(pcName)?"), isPresented: $confirmsQuit, titleVisibility: .visible) {
+        .orbitConfirmation(Text("Quit \(game.title) on \(pcName)?"), isPresented: $confirmsQuit, titleVisibility: .visible) {
             Button("Quit game", role: .destructive, action: onQuit)
             Button("Cancel", role: .cancel) {}
         } message: {

@@ -671,6 +671,7 @@ private struct OrbitButtonBody: View {
         .allowsTightening(true)
         .scaleEffect(pressed && !reduceMotion ? OrbitMotion.pressScale : 1)
         .opacity(isEnabled ? (pressed ? OrbitMotion.pressOpacity : (hovered && kind == .text ? 0.8 : 1)) : 1)
+        .orbitFocusShape(.capsule)
         .animation(OrbitMotion.quick, value: pressed)
         .orbitPointerHover($hovered)
         .sensoryFeedback(.impact(weight: .light), trigger: pressed) { _, isDown in
@@ -705,6 +706,47 @@ extension View {
         #else
         self
         #endif
+    }
+}
+
+/// How the ring of a game controller's choice sits on a control. Only the iPhone and iPad app draws one (Orbit/Controller).
+struct OrbitFocusShape: Equatable {
+    /// Nil is a capsule.
+    var radius: CGFloat?
+    /// How far outside the control the ring runs; negative is inside, for rows in a clipped group.
+    var outset: CGFloat
+
+    /// Concentric with the group's own corners.
+    static let row = OrbitFocusShape(radius: OrbitRadius.card - 4, outset: -4)
+    static let capsule = OrbitFocusShape(radius: nil, outset: 5)
+    /// For the halves of a clipped capsule.
+    static let innerCapsule = OrbitFocusShape(radius: nil, outset: -4)
+    /// Around a bar that text sits close to.
+    static let slider = OrbitFocusShape(radius: nil, outset: 1)
+    /// Around a tile or a card.
+    static let tile = OrbitFocusShape(radius: OrbitRadius.tile + 5, outset: 5)
+}
+
+enum OrbitFocusRing: Equatable {
+    /// From the control's size and place.
+    case automatic
+    case shape(OrbitFocusShape)
+    /// The label shows the choice itself.
+    case none
+}
+
+struct OrbitFocusRingKey: PreferenceKey {
+    static let defaultValue = OrbitFocusRing.automatic
+    static func reduce(value: inout OrbitFocusRing, nextValue: () -> OrbitFocusRing) {
+        let next = nextValue()
+        if next != .automatic { value = next }
+    }
+}
+
+extension View {
+    /// The ring's shape on the control this is the label of; nil for a label that shows the choice itself.
+    func orbitFocusShape(_ shape: OrbitFocusShape?) -> some View {
+        preference(key: OrbitFocusRingKey.self, value: shape.map(OrbitFocusRing.shape) ?? .none)
     }
 }
 
@@ -777,6 +819,7 @@ private struct OrbitIconButtonBody: View {
             .opacity(!isEnabled ? OrbitMotion.disabledOpacity : (pressed ? OrbitMotion.pressOpacity : 1))
             .animation(OrbitMotion.quick, value: pressed)
             .orbitPointerHover($hovered)
+            .orbitFocusShape(.capsule)
     }
 }
 
@@ -1138,6 +1181,7 @@ private struct OrbitRowButtonBody: View {
             .opacity(isEnabled ? 1 : OrbitMotion.disabledOpacity)
             .animation(OrbitMotion.quick, value: configuration.isPressed)
             .orbitPointerHover($hovered)
+            .orbitFocusShape(.row)
     }
 }
 

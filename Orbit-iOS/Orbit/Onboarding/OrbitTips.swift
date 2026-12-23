@@ -95,6 +95,7 @@ struct OrbitTipSequence: View {
             TipView(tip)
                 .tipBackground(palette.surface1)
                 .tint(palette.accentText)
+                .padTarget { tip.invalidate(reason: .tipClosed) }
         )
     }
 }

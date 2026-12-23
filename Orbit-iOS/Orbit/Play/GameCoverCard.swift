@@ -11,6 +11,8 @@ struct GameArtwork: View {
     @ObservedObject var icons: OrbitAppIconStore
     var sunshineArt: UIImage?
     var shape: Shape = .portrait
+    /// Initials and the launcher's symbol on art made here. A backdrop wants the colours alone.
+    var showsMarks = true
     @Environment(\.orbitPalette) private var palette
 
     var body: some View {
@@ -35,9 +37,9 @@ struct GameArtwork: View {
                             .frame(width: shape == .portrait ? 56 : 64, height: shape == .portrait ? 56 : 64)
                     }
             } else if covers.showsGeneratedArt {
-                DemoCoverArt(game: game, shape: shape)
+                DemoCoverArt(game: game, shape: shape, showsMarks: showsMarks)
             } else {
-                monogramTile(showsInitials: true)
+                monogramTile(showsInitials: showsMarks)
             }
         }
         .animation(.easeOut(duration: 0.2), value: covers.image(for: game) != nil)
@@ -62,10 +64,12 @@ struct GameArtwork: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: game.source.symbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(palette.glyph)
-                    .padding(10)
+                if showsMarks {
+                    Image(systemName: game.source.symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(palette.glyph)
+                        .padding(10)
+                }
             }
     }
 }
@@ -88,6 +92,7 @@ struct GameCoverCard: View {
                     .overlay { GameArtwork(game: game, covers: covers, icons: icons, sunshineArt: sunshineArt, shape: .portrait) }
                     .clipShape(RoundedRectangle(cornerRadius: OrbitRadius.cover, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: OrbitRadius.cover, style: .continuous).strokeBorder(palette.hairline, lineWidth: 1))
+                    .modifier(GameFocusLook(radius: OrbitRadius.cover))
                 VStack(alignment: .leading, spacing: 2) {
                     ZStack(alignment: .topLeading) {
                         // Two invisible lines keep every title the same height.

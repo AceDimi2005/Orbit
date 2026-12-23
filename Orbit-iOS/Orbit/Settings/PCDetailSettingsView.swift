@@ -48,7 +48,7 @@ struct PCDetailSettingsView: View {
         .navigationBarBackButtonHidden(isDirty || isNew)
         .toolbar { toolbar }
         .navigationDestination(isPresented: $showsSensors) { MonitoringSourcesView(vm: vm) }
-        .confirmationDialog(String(localized: "Remove \(original.name)?"), isPresented: $confirmsRemove, titleVisibility: .visible) {
+        .orbitConfirmation(String(localized: "Remove \(original.name)?"), isPresented: $confirmsRemove, titleVisibility: .visible) {
             Button("Remove PC", role: .destructive, action: remove)
         } message: {
             Text("This removes its saved connection from this device. Nothing changes on the PC.")

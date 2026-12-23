@@ -108,13 +108,13 @@ struct WebcamView: View {
         .onChange(of: vm.selectedPCID) { _, _ in model.configure(vm) }
         .onChange(of: vm.isDemoMode) { _, _ in model.configure(vm) }
         .onChange(of: vm.metrics.isOnline) { _, online in model.onlineChanged(online) }
-        .alert("Set up the webcam on \(pcName)?", isPresented: $confirmsSetup) {
+        .orbitAlert("Set up the webcam on \(pcName)?", isPresented: $confirmsSetup) {
             Button("Set Up") { model.installOnPC() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Orbit installs Softcam, a small open-source virtual camera, on the PC. Windows shows one administrator prompt on the PC's screen: choose Yes there. Setup can take up to 2 minutes.")
         }
-        .alert("Remove the webcam from \(pcName)?", isPresented: $confirmsRemoval) {
+        .orbitAlert("Remove the webcam from \(pcName)?", isPresented: $confirmsRemoval) {
             Button("Remove", role: .destructive) { model.removeFromPC() }
             Button("Cancel", role: .cancel) {}
         } message: {

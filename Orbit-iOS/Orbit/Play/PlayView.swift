@@ -27,9 +27,15 @@ struct PlayView: View {
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
     @State private var width: CGFloat = 393
+    /// The game a controller has chosen; its art and name fill the page (GamesView.swift).
+    @State private var spotlight: String?
     @Environment(\.orbitPalette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// A controller is connected: large covers and the chosen game's art, instead of the touch layout.
+    private var usesController: Bool { PadNavigator.shared.isOn }
 
     // MARK: State
 
@@ -92,6 +98,8 @@ struct PlayView: View {
     private var columns: [GridItem] {
         if dynamicTypeSize.isAccessibilitySize { return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 2) }
         if sizeClass == .regular { return [GridItem(.adaptive(minimum: 140, maximum: 180), spacing: 12, alignment: .top)] }
+        // An iPhone on its side: three across would make each cover taller than the screen.
+        if verticalSize == .compact { return [GridItem(.adaptive(minimum: 112, maximum: 150), spacing: 12, alignment: .top)] }
         return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
     }
 
@@ -110,14 +118,18 @@ struct PlayView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     SecondScreenLeftOnBanner(vm: vm, host: sunshine)
                         .padding(.horizontal, gutter)
-                    OrbitTipSequence(tips: [PlayTip()])
-                        .padding(.horizontal, gutter)
-                        .padding(.bottom, OrbitSpacing.s)
+                    if !usesController {
+                        OrbitTipSequence(tips: [PlayTip()])
+                            .padding(.horizontal, gutter)
+                            .padding(.bottom, OrbitSpacing.s)
+                    }
                     if showsOffline {
                         offlineState
                     }
                     Group {
-                        if !continueGames.isEmpty, searchText.isEmpty {
+                        if usesController, searchText.isEmpty {
+                            gamesShelf
+                        } else if !continueGames.isEmpty, searchText.isEmpty {
                             continueShelf
                         }
                         desktopSection
@@ -134,13 +146,24 @@ struct PlayView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .background { if usesController { GameBackdrop(game: spotlightGame, covers: covers, icons: vm.appIcons, sunshineArt: sunshineArt(for:)) } }
             .orbitCanvas()
             .navigationTitle("Play")
+            .navigationBarTitleDisplayMode(usesController ? .inline : .automatic)
             .searchable(text: $searchText, prompt: Text(searchPrompt))
             .toolbar { toolbarContent }
             .refreshable { await refresh(rescan: true) }
             .overlay(alignment: .bottom) { toastView }
+            // An inset, not an overlay: the chosen row scrolls to above it.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if usesController, PadNavigator.shared.showsRing {
+                    hints.padding(.bottom, 10).frame(maxWidth: .infinity).transition(.opacity)
+                }
+            }
         }
+        .onPadPress(.previousFilter) { stepFilter(-1) }
+        .onPadPress(.nextFilter) { stepFilter(1) }
+        .onPadPress(.menu) { showsStreamSettings = true }
         .task(id: sunshineKey) { await syncSunshine() }
         .task(id: libraryKey) { await libraryLoop() }
         .task(id: vm.streamDisplayContext.identity) { await secondScreen.checkIfLeftOn(context: vm.streamDisplayContext) }
@@ -232,6 +255,53 @@ struct PlayView: View {
         }
         .padding(.horizontal, gutter)
         .padding(.bottom, 8)
+    }
+
+    // MARK: With a controller
+
+    private var spotlightGame: OrbitLibraryGame? {
+        allGames.first { $0.id == spotlight } ?? continueGames.first ?? visibleGames.first
+    }
+
+    /// The chosen game's name over a shelf of large covers: what was played last, or the library's first games.
+    @ViewBuilder
+    private var gamesShelf: some View {
+        let games = continueGames.isEmpty ? Array(visibleGames.prefix(8)) : continueGames
+        if !games.isEmpty {
+            VStack(alignment: .leading, spacing: 18) {
+                GameSpotlight(game: spotlightGame)
+                    .padding(.horizontal, gutter)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 18) {
+                        ForEach(games) { game in
+                            GameShelfCard(game: game, covers: covers, icons: vm.appIcons, sunshineArt: sunshineArt(for: game),
+                                          width: verticalSize == .compact ? 116 : 168) { open(game) }
+                                .modifier(PadGame(isFirst: game.id == games.first?.id, choose: { spotlight = game.id }, stream: { streamGame(game) }))
+                                .onAppear { loadSunshineArt(for: game) }
+                        }
+                    }
+                    .padding(.vertical, 14)
+                }
+                .scrollClipDisabled()
+                .contentMargins(.horizontal, gutter, for: .scrollContent)
+            }
+            .padding(.bottom, OrbitSpacing.item)
+        }
+    }
+
+    private var hints: some View {
+        let glyphs = PadNavigator.shared.glyphs
+        return PadHintBar(hints: [.init(symbols: [glyphs.confirm], text: "Open"), .init(symbols: [glyphs.quick], text: "Stream"),
+                                  .init(symbols: [glyphs.previousTab, glyphs.nextTab], text: "Tabs"),
+                                  .init(symbols: [glyphs.previousFilter, glyphs.nextFilter], text: "Launchers")])
+    }
+
+    /// L2 and R2: the launcher chip before or after the chosen one.
+    private func stepFilter(_ step: Int) {
+        let filters = filterOptions.map(\.filter)
+        guard filters.count > 2, let index = filters.firstIndex(of: activeFilter) else { return }
+        OrbitHaptics.selection()
+        withAnimation(OrbitMotion.state) { filterStorage = filters[(index + step + filters.count) % filters.count].storage }
     }
 
     private var continueShelf: some View {
@@ -385,6 +455,7 @@ struct PlayView: View {
                     GameCoverCard(game: game, covers: covers, icons: vm.appIcons, sunshineArt: sunshineArt(for: game)) {
                         open(game)
                     }
+                    .modifier(PadGame(isFirst: false, choose: { spotlight = game.id }, stream: { streamGame(game) }))
                     .contextMenu { contextMenu(for: game) }
                     .onAppear { loadSunshineArt(for: game) }
                 }
@@ -683,6 +754,17 @@ struct PlayView: View {
         // A password typed for Unlock goes with the stream if it starts, and is released with the check if not.
         if let check = OrbitSecondScreenStreamCheck(pcID: vm.streamDisplayContext.pcID, start: begin) { secondScreenCheck = check; return }
         begin()
+    }
+}
+
+/// A game's buttons on a controller: choosing it puts it in the spotlight, Square streams it right away.
+private struct PadGame: ViewModifier {
+    let isFirst: Bool
+    let choose: () -> Void
+    let stream: () -> Void
+
+    func body(content: Content) -> some View {
+        content.padPreferred(isFirst).onPadFocus(choose).padQuick(stream)
     }
 }
 

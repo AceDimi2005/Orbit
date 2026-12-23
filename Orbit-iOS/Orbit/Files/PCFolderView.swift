@@ -106,7 +106,7 @@ struct PCFolderView: View {
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photos, maxSelectionCount: 50, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: keepOriginalPhotos ? .current : .compatible)
-        .confirmationDialog(recycleTitle, isPresented: $confirmRecycle, titleVisibility: .visible) {
+        .orbitConfirmation(recycleTitle, isPresented: $confirmRecycle, titleVisibility: .visible) {
             Button("Recycle", role: .destructive) {
                 store.recycle(actionEntries, in: route.path)
                 endSelection()

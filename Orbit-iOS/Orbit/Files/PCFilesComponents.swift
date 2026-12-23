@@ -171,6 +171,7 @@ struct PCFilesSortMenu: View {
                     ForEach(Self.keys) { key in Text(Self.title(key)).tag(key) }
                 }
                 .pickerStyle(.inline)
+                .padHasHeading()
             }
             Section("Order") {
                 Picker("Order", selection: Binding(get: { sorting.ascending }, set: { value in OrbitHaptics.selection(); sorting.ascending = value })) {
@@ -180,6 +181,7 @@ struct PCFilesSortMenu: View {
                     }
                 }
                 .pickerStyle(.inline)
+                .padHasHeading()
             }
             Section {
                 Toggle("Folders on top", isOn: $sorting.foldersFirst)

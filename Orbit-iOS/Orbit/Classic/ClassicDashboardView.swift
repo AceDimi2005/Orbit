@@ -150,7 +150,7 @@ struct ClassicDashboardView: View {
                 .classicAppearance()
             }
             .sheet(isPresented: $isShowingDiscovery) { PCDiscoveryView(vm: vm) }
-            .confirmationDialog(pendingAction?.title ?? "Confirm action", isPresented: Binding(
+            .orbitConfirmation(pendingAction?.title ?? "Confirm action", isPresented: Binding(
                 get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }
             ), titleVisibility: .visible) {
                 if let action = pendingAction {

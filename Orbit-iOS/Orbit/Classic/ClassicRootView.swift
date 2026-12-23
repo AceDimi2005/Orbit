@@ -19,6 +19,13 @@ struct ClassicRootView: View {
     @State private var selectedTab = 0
     @Environment(\.scenePhase) private var scenePhase
 
+    /// L1 and R1 on a game controller (Orbit/Controller), in the order of the tab bar.
+    private func stepTab(_ step: Int) {
+        let tabs = [0, 1, 4, 2, 3]
+        guard let index = tabs.firstIndex(of: selectedTab) else { return }
+        selectedTab = tabs[(index + step + tabs.count) % tabs.count]
+    }
+
     var body: some View {
         TabView(selection: $selectedTab) {
             ClassicDashboardView(vm: vm)
@@ -54,6 +61,8 @@ struct ClassicRootView: View {
         }
         .orbitActivityAccessory(vm: vm)
         .onChange(of: selectedTab) { _, _ in OrbitHaptics.selection() }
+        .onPadPress(.previousTab) { stepTab(-1) }
+        .onPadPress(.nextTab) { stepTab(1) }
         .overlay {
             if vm.smartLaunchStep != .idle {
                 SmartLaunchOverlay(vm: vm)
@@ -85,6 +94,7 @@ struct ClassicRootView: View {
             NavigationStack { WebcamScreen(vm: vm, showsDoneButton: true) }
         }
         .onAppear {
+            PadNavigator.shared.start()
             OrbitAfterFirstFrame.rootViewDidAppear()
             vm.setAppActive(scenePhase == .active)
             if !vm.hasCompletedOnboarding { vm.showOnboarding = true }
@@ -119,7 +129,7 @@ struct ClassicRootView: View {
             }
         }
         .onOpenURL { url in open(url) }
-        .alert(linkedPowerTitle, isPresented: Binding(get: { linkedPowerAction != nil }, set: { if !$0 { linkedPowerAction = nil } })) {
+        .orbitAlert(linkedPowerTitle, isPresented: Binding(get: { linkedPowerAction != nil }, set: { if !$0 { linkedPowerAction = nil } })) {
             Button("Cancel", role: .cancel) { linkedPowerAction = nil }
             Button(linkedPowerButton, role: linkedPowerAction == "wake" ? nil : .destructive) {
                 if linkedPowerAction == "wake" {

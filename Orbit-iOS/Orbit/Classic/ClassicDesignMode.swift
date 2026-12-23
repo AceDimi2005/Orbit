@@ -150,7 +150,7 @@ struct ClassicDesignToggleSection: View {
             Text(footerText)
         }
         .orbitRow()
-        .alert(alertTitle, isPresented: $showsRestartAlert) {
+        .orbitAlert(alertTitle, isPresented: $showsRestartAlert) {
             Button("Restart now") {
                 OrbitHaptics.press()
                 design.restartNow()
@@ -189,7 +189,7 @@ struct ClassicDesignToggleSection: View {
             Text(footerText)
         }
         .classicRow()
-        .alert(alertTitle, isPresented: $showsRestartAlert) {
+        .orbitAlert(alertTitle, isPresented: $showsRestartAlert) {
             Button("Restart now") {
                 OrbitHaptics.press()
                 design.restartNow()

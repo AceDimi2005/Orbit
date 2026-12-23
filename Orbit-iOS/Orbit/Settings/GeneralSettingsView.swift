@@ -5,6 +5,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var vm: OrbitViewModel
     @AppStorage(OrbitCloudSyncSwitch.key) private var iCloudSyncOn = true
     @AppStorage("orbit.haptics") private var hapticsEnabled = true
+    @AppStorage(PadNavigator.settingKey) private var controllerNavigation = true
     @State private var tipsReset = false
     @Environment(\.orbitPalette) private var palette
 
@@ -21,6 +22,9 @@ struct GeneralSettingsView: View {
             Section {
                 OrbitSettingsToggleRow(title: String(localized: "Haptic feedback"), systemImage: "hand.tap", isOn: $hapticsEnabled)
                     .onChange(of: hapticsEnabled) { _, _ in OrbitHaptics.selection() }
+                OrbitSettingsToggleRow(title: String(localized: "Use a controller in Orbit"), systemImage: "gamecontroller",
+                                       subtitle: String(localized: "D-pad or left stick to move, Cross or A to open, Circle or B to go back, L1 and R1 for tabs. During a stream the controller belongs to the PC."),
+                                       isOn: $controllerNavigation)
                 OrbitSettingsToggleRow(title: String(localized: "Demo mode"), systemImage: "desktopcomputer",
                                        subtitle: String(localized: "A sample PC with made-up readings, to try Orbit without a PC."),
                                        isOn: Binding(get: { vm.isDemoMode }, set: { vm.setDemoMode($0) }))

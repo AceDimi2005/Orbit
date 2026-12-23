@@ -164,7 +164,7 @@ struct StreamLaunchCard: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground(theme.background)
         }
-        .confirmationDialog(quitTitle, isPresented: $confirmsQuit, titleVisibility: .visible) {
+        .orbitConfirmation(quitTitle, isPresented: $confirmsQuit, titleVisibility: .visible) {
             Button("Quit game", role: .destructive) { quitGame() }
             Button("Cancel", role: .cancel) {}
         } message: {
