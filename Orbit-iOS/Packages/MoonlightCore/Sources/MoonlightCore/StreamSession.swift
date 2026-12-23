@@ -284,7 +284,8 @@ public final class MoonlightStreamSession: ObservableObject {
     public func stop() {
         guard let core, !stopping else { return }
         stopping = true
-        core.controllers.releaseHostControllers()
+        // The library has one connection: these would be another stream's controllers.
+        if MoonlightSessionCore.current === core { core.controllers.releaseHostControllers() }
         LiInterruptConnection()
         statisticsTimer?.invalidate()
         statisticsTimer = nil

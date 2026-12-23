@@ -416,7 +416,7 @@ final class MoonlightControllerBridge {
     /// it, and that one's light, rumble and motion requests would get in the way of the game's own.
     private func onPad(_ index: UInt16, _ body: @escaping (Pad) -> Void) {
         DispatchQueue.main.async { [self] in
-            guard active, relay?.slot != Int(index), let pad = pads[Int(index)] else { return }
+            guard active, connected, relay?.slot != Int(index), let pad = pads[Int(index)] else { return }
             body(pad)
         }
     }

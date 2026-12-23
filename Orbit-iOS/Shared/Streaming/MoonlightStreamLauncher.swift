@@ -112,14 +112,20 @@ extension MoonlightHostCoordinator {
         // `size` was chosen from what the host reported earlier. One that has stopped offering HEVC since then
         // streams H.264, which ends at 4096 pixels per side; `/launch` and the session both get the result.
         let streamSize = MoonlightStreamSettings.size(size, forHostSupportingHEVC: info.supportsHEVC)
-        let start = await MoonlightStreamStart.of(app, runningAppID: info.currentGame, quitRunningApp: quitRunningApp, controllersAreLeft: controllersAreLeft)
+        var running = info.currentGame
+        var start = await MoonlightStreamStart.of(app, runningAppID: running, quitRunningApp: quitRunningApp, controllersAreLeft: controllersAreLeft)
+        if start == .quitAndLaunch, running == app.id {
+            // Only the desktop's own session may end unasked, and asking about its controllers took a moment.
+            running = try await MoonlightClient.serverInfo(transport, secure: true).currentGame
+            start = await MoonlightStreamStart.of(app, runningAppID: running, quitRunningApp: quitRunningApp, controllersAreLeft: { true })
+        }
         switch start {
         case .launch, .resume: break
         case .quitAndLaunch:
             try await MoonlightClient.quit(transport)
             try await Task.sleep(nanoseconds: 800_000_000)
         case .ask:
-            throw MoonlightStreamBusyError(runningAppID: info.currentGame, runningTitle: apps.first { $0.id == info.currentGame }?.title)
+            throw MoonlightStreamBusyError(runningAppID: running, runningTitle: apps.first { $0.id == running }?.title)
         }
         let key = MoonlightCrypto.random(16)
         let keyID = UInt32.random(in: 1..<UInt32(Int32.max))
@@ -350,8 +356,9 @@ final class MoonlightStreamController: ObservableObject {
             do {
                 let parameters = try await request.host.prepareStream(app: request.app, settings: request.settings, size: request.target.size,
                                                                       quitRunningApp: request.quitRunningApp) {
-                    guard MoonlightControllerCheck.hasDualSense else { return false }
-                    return (await dualSense.value?.leftoverControllers ?? 0) > 0
+                    guard MoonlightControllerCheck.hasDualSense, let pc = await dualSense.value, pc.leftoverControllers > 0 else { return false }
+                    // Asked again right before that session ends: another device may have started to watch since.
+                    return ((try? await OrbitDualSenseHTTPService(client: pc.client).status())?.leftoverControllers ?? 0) > 0
                 }
                 let dualSenseClient = await dualSense.value?.client
                 guard let self, !Task.isCancelled, self.request?.id == request.id else { return }

@@ -273,6 +273,21 @@ struct MoonlightClientTests {
         await host.refresh()
         await early.value
         precondition(host.reachable && host.isUsingSecondary, "the second address is asked too: \(host.lastError ?? "")")
+
+        // Same two addresses, but the PC only answers at the second one now: it is asked at once, not after the first is
+        // given up, and what the first request still brings changes nothing.
+        let slow = MoonlightHostCoordinator()
+        slow.configure(pcID: "order", address: "127.0.0.1", secondaryAddress: "localhost", httpPort: silent.port, httpsPort: silent.port)
+        let old = Task { await slow.refresh() }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        precondition(!slow.isUsingSecondary && slow.isRefreshing, "the first address is asked first")
+        slow.configure(pcID: "order", address: "127.0.0.1", secondaryAddress: "localhost", preferSecondary: true, httpPort: silent.port, httpsPort: silent.port)
+        let new = Task { await slow.refresh() }
+        await old.value
+        precondition(slow.isRefreshing && slow.isUsingSecondary, "the old pass ends early and leaves the new one alone")
+        new.cancel()
+        slow.configure(pcID: "", address: "")
+        await new.value
     }
 }
 

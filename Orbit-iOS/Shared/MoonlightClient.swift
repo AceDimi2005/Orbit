@@ -944,8 +944,11 @@ final class MoonlightHostCoordinator: ObservableObject {
     private var httpPort = 47989
     private var httpsPort = 47984
     private var generation = 0
-    /// The pass in flight, and the addresses it was started for.
-    private var pass: (task: Task<Void, Never>, addresses: [String])?
+    /// The pass in flight, and the `route` it was started for.
+    private var pass: (task: Task<Void, Never>, route: Int)?
+    /// Counts what `configure` changed about the same host's addresses: another one, or another one to try first.
+    private var route = 0
+    private var asksSecondaryFirst = false
     /// The secondary address did not answer while the LAN address did: not first again before this.
     private var secondaryRetry: Date = .distantPast
     /// Whether an address is only reached by a detour, with the PC's secondary one; the tests answer for themselves.
@@ -994,6 +997,8 @@ final class MoonlightHostCoordinator: ObservableObject {
         let cleanSecondary = Self.cleanedSecondary(secondaryAddress, primary: cleanAddress)
         guard pcID != self.pcID || cleanAddress != self.address || httpPort != self.httpPort || httpsPort != self.httpsPort else {
             // Same host: only its secondary address, or which of its addresses to try first, may have changed.
+            if cleanSecondary != self.secondaryAddress || preferSecondary != asksSecondaryFirst { route += 1 }
+            asksSecondaryFirst = preferSecondary
             self.secondaryAddress = cleanSecondary
             preferAddress(secondary: preferSecondary)
             return
@@ -1006,6 +1011,7 @@ final class MoonlightHostCoordinator: ObservableObject {
         self.pcID = pcID
         self.address = cleanAddress
         self.secondaryAddress = cleanSecondary
+        asksSecondaryFirst = preferSecondary
         self.httpPort = httpPort
         self.httpsPort = httpsPort
         activeAddress = cleanAddress
@@ -1106,7 +1112,7 @@ final class MoonlightHostCoordinator: ObservableObject {
                 let transport = try makeTransport(identity: identity, uniqueID: uniqueID, host: candidate)
                 // With another address left to try (the PC's Tailscale one), a silent LAN address is given up sooner.
                 let info = try await MoonlightClient.serverInfo(transport, secure: secure, timeout: index + 1 < candidates.count ? 3.5 : 8)
-                if version == generation {
+                if isCurrent(version) {
                     if activeAddress != candidate { activeAddress = candidate }
                     if index > 0, candidate == address { secondaryRetry = Date().addingTimeInterval(OrbitAddressRoute.secondaryRetryInterval) }
                 }
@@ -1118,6 +1124,9 @@ final class MoonlightHostCoordinator: ObservableObject {
         }
         throw firstError ?? MoonlightError(message: "Sunshine did not answer.")
     }
+
+    /// Whether what a request started for `version` found out still counts: same PC, and nobody asked again since.
+    private func isCurrent(_ version: Int) -> Bool { version == generation && !Task.isCancelled }
 
     /// The request did not reach the PC (timeout, refused, unreachable, TLS failure, another device): another address may work.
     nonisolated static func mayAnswerElsewhere(_ error: Error) -> Bool {
@@ -1156,41 +1165,42 @@ final class MoonlightHostCoordinator: ObservableObject {
     ///
     /// Everyone who asks meanwhile gets the same answer. The pass doesn't end with the view that asked first: a view
     /// starts over whenever the PC's route changes, and a pass cut short then would leave Sunshine as not answering.
+    /// A pass that didn't know the PC's new route yet makes way for one that does.
     func refresh() async {
         guard isConfigured, !isPairing else { return }
-        let version = generation, addresses = [address, secondaryAddress]
+        let version = generation
         if let pass {
-            await pass.task.value
-            // It didn't know the PC's new address yet.
-            guard pass.addresses != addresses, version == generation, !Task.isCancelled else { return }
-            if let newer = self.pass { return await newer.task.value }
+            if pass.route == route { return await pass.task.value }
+            pass.task.cancel()
         }
         isRefreshing = true
         let task = Task {
             // A pairing found under another profile id is used right away.
-            if await refreshOnce(version: version) { _ = await refreshOnce(version: version) }
-            guard version == generation else { return }
+            if await refreshOnce(version: version), isCurrent(version) { _ = await refreshOnce(version: version) }
+            guard isCurrent(version) else { return }
             pass = nil
             isRefreshing = false
         }
-        pass = (task, addresses)
+        pass = (task, route)
         await task.value
     }
 
     /// One server info (+ app list) pass. Returns true when it adopted a pairing and should run again.
     private func refreshOnce(version: Int) async -> Bool {
+        var answered = false
         do {
             let identity = isPaired ? try await pairedIdentity() : nil
-            guard version == generation else { return false }
+            guard isCurrent(version) else { return false }
             if isPaired {
                 do {
                     let (transport, secure, _) = try await answeringHost(identity: identity, secure: true, version: version)
-                    guard version == generation else { return false }
+                    guard isCurrent(version) else { return false }
                     info = secure
                     reachable = true
+                    answered = true
                     lastError = nil
                     let fetched = try await MoonlightClient.appList(transport)
-                    guard version == generation else { return false }
+                    guard isCurrent(version) else { return false }
                     apps = fetched
                     if var stored = record {
                         stored.apps = fetched; stored.hostname = secure.hostname; stored.appVersion = secure.appVersion
@@ -1200,12 +1210,13 @@ final class MoonlightHostCoordinator: ObservableObject {
                     }
                 } catch let error as MoonlightError where error.untrusted {
                     // Sunshine dropped, disabled or duplicated this certificate: offer pairing again.
+                    guard isCurrent(version) else { return false }
                     pairingWasRefused(error)
                     reachable = true
                 }
             } else {
                 let (_, plain, _) = try await answeringHost(identity: nil, secure: false, version: version)
-                guard version == generation else { return false }
+                guard isCurrent(version) else { return false }
                 info = plain
                 reachable = true
                 lastError = nil
@@ -1219,12 +1230,13 @@ final class MoonlightHostCoordinator: ObservableObject {
         } catch let error as MoonlightError where error.untrusted {
             // The identity this host was paired with is gone from the Keychain (for example after
             // restoring a backup on another device): pairing again is the only way back.
-            guard version == generation else { return false }
+            guard isCurrent(version) else { return false }
             pairingWasRefused(error)
         } catch {
-            guard version == generation else { return false }
-            reachable = false
-            info = nil
+            guard isCurrent(version) else { return false }
+            // Sunshine answers, only its list of apps didn't come: the one from last time is still good.
+            reachable = answered
+            if !answered { info = nil }
             lastError = (error as? MoonlightError)?.message ?? error.localizedDescription
         }
         return false
